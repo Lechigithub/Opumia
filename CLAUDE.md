@@ -89,7 +89,10 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
    three rounds), fixes seams, mixes, answers every FIX in `FIXES.md`, runs the gate.
 7. **Fresh eyes** (`after.ts`, in parallel): the viewer QA agent (`qa.md`), the picture referee, the packaging agent
    (`packaging.md`: title, thumbnail from real pictures, description, tags, pinned comment). Their issues go back to
-   the finisher once (`TELLS.md`).
+   the finisher once (`TELLS.md`). Every thumbnail render is **taste-polished** (`thumb-polish.ts`, no model): hero
+   size, mirroring, glow and the channel's finish (`tools/thumb/finish.py`), kept only where the trained thumbnail taste
+   rises; a 9:16 cover takes its thumbnail's mirroring, glow and finish. Proof: `dev/thumb-polish-test.ts` (Eiffel draft
+   5.9 → 6.9; the hand-made Eiffel thumbnail with the same moves 7.5 vs the original's 7.2).
 8. **Gate passes → the film is registered** (`register.ts`): `data/produced.json`, `asset-usage.json` (pictures by
    source, beds, effects — the cooldown), `film-kits.json`, its type look and world profile, music credits in
    `LICENSES.md`.

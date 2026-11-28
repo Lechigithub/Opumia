@@ -55,6 +55,20 @@ const cases: Case[] = [
     const w = (s: typeof t, seg: string, k: number) => s.segments.find((x) => x.id === seg)!.words[k]!;
     return w(r.script, "l03", 0).startS - w(r.script, "l01", 14).endS <= 0.65 && Boolean(r.breath && r.breath.endS - r.breath.startS >= 1.5);
   } },
+  { id: "thumb-polish", defect: "Eiffel thumbnail: taste 6.2 against the original's 7.2 (small hero, flat finish); a hand-tuned hero blown up over its SOLD tag read \"•SO\" — polish enlarges and mirrors the hero but never over a picture or word drawn before it, and the 9:16 cover takes the thumbnail's mirroring and glow", run: async () => {
+    const { layoutVariants, applyMoves, heroIndex } = await import("@opumia/agents");
+    const pics = [{ aspect: 0.6, face: false, kind: "cutout" }, { aspect: 0.9, face: true, kind: "cutout" }];
+    const el = (o: Record<string, unknown>) => ({ type: "cutout", x: 0, y: 0, w: 0.2, ...o }) as never;
+    // a tag (slot 0) drawn before the hero, right beside it: enlarging the hero would bury it
+    const buried = { elements: [el({ slot: 0, x: 0.22, y: 0.3, w: 0.12 }), el({ slot: 1, x: 0.34, y: 0.2, w: 0.32 })] };
+    const vb = layoutVariants(buried, pics, { maxLayouts: 99 });
+    // the same tag drawn after the hero stays on top: enlarging is allowed
+    const onTop = { elements: [el({ slot: 1, x: 0.34, y: 0.2, w: 0.32 }), el({ slot: 0, x: 0.22, y: 0.3, w: 0.12 })] };
+    const vt = layoutVariants(onTop, pics, { maxLayouts: 99 });
+    const cover = applyMoves({ elements: [el({ slot: 0 }), el({ slot: 1, w: 0.7 })] }, pics, { flip: true, glow: "#ff3c28", hdr: 0.8, sat: 1.5 });
+    const h = cover.elements[1] as unknown as { flip?: boolean; glowColor?: string };
+    return heroIndex(buried, pics) === 1 && !vb.some((v) => v.name.includes("×")) && vt.some((v) => v.name.includes("×1.4")) && vt[0]!.name === "as designed" && h.flip === true && h.glowColor === "#ff3c28" && !(cover.elements[0] as unknown as { flip?: boolean }).flip;
+  } },
 ];
 let failed = 0;
 for (const c of cases) {

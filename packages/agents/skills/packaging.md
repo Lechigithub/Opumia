@@ -61,6 +61,8 @@ the **same concept and the same pictures**, re-laid for a tall frame, not squeez
   A tall frame is twice as easy to leave empty.
 - The same loud colour and brightness band as the thumbnail. Look at it at feed size (180 px wide): the idea must
   still read.
+- It takes the polish its thumbnail won (the hero's mirroring and glow, the finish) automatically — keep the same
+  concept id so it does.
 
 ## How to work
 
@@ -88,6 +90,11 @@ the **same concept and the same pictures**, re-laid for a tall frame, not squeez
 5. **Design, render, look.** `render_thumbnail` shows you the thumbnail full size and at phone size, and measures it
    against the channel: hero size, words, text size, background, colour, brightness, expression. Fix what it says.
    Try at least two different ideas — not one idea polished.
+   Every render is then **polished automatically** (no call of yours): the hero (your largest face cut-out) is tried
+   larger and cropped by the frame, mirrored, and lit from behind, then given the channel's clarity and saturation;
+   whichever the trained taste scores highest is what you see, and the result says what changed. So draw the hero
+   **before** the pictures and words that must stay on top of it (polish never enlarges it over anything drawn
+   earlier), and design your next render from the polished one.
 6. **Compare and fix** (`critique_thumbnail`): it is set next to the three real thumbnails whose ideas are nearest;
    apply its fixes, most important first.
 7. **Test it blind** (`imposter_test`, three runs). Fix what gave it away.

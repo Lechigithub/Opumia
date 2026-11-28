@@ -11,12 +11,13 @@
  *  band     data/thumbnail-profile/<channel>.json (thumbnail-measure.ts)
  */
 import { readMemory } from "./lessons.js";
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { appendFile, copyFile, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { FactSheet, FilmDesignSystem, SceneElement, TimedScript } from "@opumia/contracts";
 import { craftIssues, designIssues, measureCraft, measureDesign, measureLook, run } from "@opumia/senses";
 import { loadTaste, scoreTaste } from "./taste.js";
+import { applyMoves, finishInPlace, polishThumbnail, type PolishMoves } from "./thumb-polish.js";
 import type { ChannelId } from "@opumia/contracts";
 import type { QualityBand } from "./quality-band.js";
 import * as z from "zod/v4";
@@ -68,6 +69,8 @@ export interface ThumbRender {
   /** Build list 5, item 29: words measured on the render (the labeller's count), and why it carries none if so. */
   words?: number;
   noWordsBecause?: string;
+  /** Taste polish (thumb-polish.ts): the trained taste before and after, and what it changed. */
+  polish?: { before: number; after: number; changed: string[]; moves?: PolishMoves };
 }
 export interface PackagingReport {
   pass: boolean;
@@ -647,7 +650,19 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
         const built = build(d, o.design, o.pictures.pics);
         const id = `r${renders.length + 1}`;
         const file = path.join(outDir, `${id}.jpg`);
-        await o.render({ spec: built.spec, finish: built.finish, design: built.design, slots: o.pictures.slotMap(), fresh: o.pictures.takeDirty() || renders.length === 0, out: file, grain: clamp(d.finish?.grain, 0, 1, 0.5), sharpen: clamp(d.finish?.sharpen, 0, 1, 0.5) });
+        const renderWith = (spec: unknown, out: string, fresh: boolean) => o.render({ spec, finish: built.finish, design: built.design, slots: o.pictures.slotMap(), fresh, out, grain: clamp(d.finish?.grain, 0, 1, 0.5), sharpen: clamp(d.finish?.sharpen, 0, 1, 0.5) });
+        await renderWith(built.spec, file, o.pictures.takeDirty() || renders.length === 0);
+        // Taste polish: hero size, mirroring, glow and the channel's finish, kept only where the trained taste rises.
+        const tasteData = o.memoryDir ? path.dirname(path.dirname(o.memoryDir)) : null;
+        let polish: ThumbRender["polish"];
+        if (tasteData) {
+          const pr = await polishThumbnail({ root: process.cwd(), data: tasteData, channel: o.channel, dir: path.join(outDir, "polish", id), base: file, spec: built.spec as never, pics: o.pictures.pics, render: (spec, out) => renderWith(spec, out, false), log }).catch((e) => (log(`      polish failed: ${String(e).slice(0, 100)}`), null));
+          if (pr && pr.changed.length) {
+            await copyFile(pr.file, file);
+            built.spec = pr.spec as unknown as typeof built.spec;
+          }
+          if (pr) polish = { before: pr.before, after: pr.after, changed: pr.changed, moves: pr.moves };
+        }
         const phone = path.join(outDir, `${id}.phone.jpg`);
         await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", file, "-filter_complex", "[0]scale=360:-2[a];[0]scale=168:-2,pad=168:202:0:0:0x202020[b];[a]pad=376:202:0:0:0x202020[a2];[a2][b]hstack=inputs=2", "-frames:v", "1", "-update", "1", phone]);
         const [label] = await labelThumbnails([file]);
@@ -657,7 +672,6 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
         const dz = o.quality?.design ? await measureDesign(file).catch(() => null) : null;
         const pxIssues = [...(px && o.quality ? craftIssues(px, o.quality.thumbs, "thumbnail", { grain: true }) : []), ...(dz && o.quality?.design ? designIssues(dz, o.quality.design.thumbs, "thumbnail") : [])];
         // D14: the trained taste (SigLIP heads learned from the reference) — distance to the real thumbnails, no model call.
-        const tasteData = o.memoryDir ? path.dirname(path.dirname(o.memoryDir)) : null;
         const tm = tasteData ? await loadTaste(tasteData, o.channel as ChannelId, "thumb") : null;
         const ts = tm && tasteData ? (await scoreTaste({ root: process.cwd(), data: tasteData, channel: o.channel as ChannelId, kind: "thumb", items: [{ file }] }).catch(() => [null]))[0] ?? null : null;
         if (ts && tm) pxIssues.push(...(ts.score < tm.calibration.real.p10 ? [{ kind: "taste_far", detail: `trained taste ${ts.score}/10 — below the channel's lowest tenth (${tm.calibration.real.p10}; its median ${tm.calibration.real.median}); ${ts.verdict}. Nearest real: ${ts.nearest.slice(0, 2).map((n) => n.what).join("; ")}.` }] : []));
@@ -666,10 +680,10 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
         // Build list 5, item 29: words where the channel uses words.
         const words = label ? label.words : built.texts.join(" ").split(/\s+/).filter(Boolean).length;
         if (words === 0 && !(wordlessAllowed() && d.noWordsBecause?.trim())) issues.push({ kind: "no_words", detail: `the thumbnail carries no words; ${pc(1 - b.words.noTextShare)} of the channel's thumbnails do (median ${b.words.median}, up to ${b.words.p90})${wordlessAllowed() ? " — a wordless one is allowed only with noWordsBecause: why the idea needs none" : ` and our recent films are already at the channel's share of wordless ones (${o.recentWordless?.wordless ?? 0} of ${o.recentWordless?.films ?? 0})`}. Add 1–${Math.max(2, b.words.p90)} words that say what the picture does not (the turn), large.` });
-        const r: ThumbRender = { id, file, phone, concept: d.concept, conceptId: d.conceptId, empty, spec: built.spec, finish: built.finish, design: built.design, slots: built.used, issues, colourfulness: look.colourfulness, words, ...(d.noWordsBecause ? { noWordsBecause: d.noWordsBecause } : {}) };
+        const r: ThumbRender = { id, file, phone, concept: d.concept, conceptId: d.conceptId, empty, spec: built.spec, finish: built.finish, design: built.design, slots: built.used, issues, colourfulness: look.colourfulness, words, ...(d.noWordsBecause ? { noWordsBecause: d.noWordsBecause } : {}), ...(polish ? { polish } : {}) };
         renders.push(r);
         log(`    ${id}: "${d.concept.slice(0, 70)}" — ${issues.length ? issues.map((x) => x.kind).join(", ") : "inside the band"}`);
-        const head = `${id}: ${label ? `measured — hero ${label.hero} ${pc(label.heroShare)}, background ${label.background}, ${label.words} word(s)${label.words ? ` drawn ${label.textStyle.replace("_", " ")} (${label.textLook})` : ""}, text ${pc(label.textHeight)} high, ${label.elements} focal elements, marks ${label.marks.join(", ") || "none"}, face ${label.expression}; ` : ""}${ts && tm ? `trained taste ${ts.score}/10 (real median ${tm.calibration.real.median}, ours so far ${tm.calibration.ours.median}); ` : ""}colourfulness ${Math.round(look.colourfulness)}, brightness ${look.luma.toFixed(2)}, empty ${pc(empty)}${px ? `; detail: sharpest ${Math.round(px.sharpTop)}, typical ${Math.round(px.sharpMedian)}, grain ${px.grain}${o.quality ? ` (channel medians ${Math.round(o.quality.thumbs.sharpTop.median)} / ${Math.round(o.quality.thumbs.sharpMedian.median)} / ${o.quality.thumbs.grain.median})` : ""}` : ""}.${built.dropped.length ? `\nDropped: ${built.dropped.join("; ")}.` : ""}\n${issues.length ? `OUTSIDE THE CHANNEL'S BAND:\n${issues.map((x) => `- [${x.kind}] ${x.detail}`).join("\n")}` : "Inside the channel's band. Now compare it with the real ones (critique_thumbnail) and test it blind (imposter_test)."}`;
+        const head = `${id}: ${label ? `measured — hero ${label.hero} ${pc(label.heroShare)}, background ${label.background}, ${label.words} word(s)${label.words ? ` drawn ${label.textStyle.replace("_", " ")} (${label.textLook})` : ""}, text ${pc(label.textHeight)} high, ${label.elements} focal elements, marks ${label.marks.join(", ") || "none"}, face ${label.expression}; ` : ""}${ts && tm ? `trained taste ${ts.score}/10 (real median ${tm.calibration.real.median}, ours so far ${tm.calibration.ours.median}); ` : ""}colourfulness ${Math.round(look.colourfulness)}, brightness ${look.luma.toFixed(2)}, empty ${pc(empty)}${px ? `; detail: sharpest ${Math.round(px.sharpTop)}, typical ${Math.round(px.sharpMedian)}, grain ${px.grain}${o.quality ? ` (channel medians ${Math.round(o.quality.thumbs.sharpTop.median)} / ${Math.round(o.quality.thumbs.sharpMedian.median)} / ${o.quality.thumbs.grain.median})` : ""}` : ""}.${polish?.changed.length ? `\nPolished automatically (trained taste ${polish.before} → ${polish.after}): ${polish.changed.join("; ")} — the picture shown is the polished one; design the next render from it.` : ""}${built.dropped.length ? `\nDropped: ${built.dropped.join("; ")}.` : ""}\n${issues.length ? `OUTSIDE THE CHANNEL'S BAND:\n${issues.map((x) => `- [${x.kind}] ${x.detail}`).join("\n")}` : "Inside the channel's band. Now compare it with the real ones (critique_thumbnail) and test it blind (imposter_test)."}`;
         return [{ type: "text", text: head }, await img(file), { type: "text", text: "At phone size (home feed 360 px, suggested 168 px):" }, await img(phone)];
       },
     },
@@ -684,7 +698,12 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
         const built = build(d, o.design, o.pictures.pics, frame);
         const id = `c${covers.length + 1}`;
         const file = path.join(outDir, `${id}.jpg`);
+        // The cover carries its thumbnail's polish (no vertical taste model exists; the channel has no 9:16 covers):
+        // the latest polished render of the same concept lends its mirroring, glow and finish — not its scale.
+        const moves = [...renders].reverse().find((x) => x.conceptId === d.conceptId && x.polish?.changed.length)?.polish?.moves;
+        if (moves) built.spec = applyMoves(built.spec as never, o.pictures.pics, moves) as unknown as typeof built.spec;
         await o.render({ spec: built.spec, finish: built.finish, design: built.design, slots: o.pictures.slotMap(), fresh: o.pictures.takeDirty() || covers.length === 0, out: file, grain: clamp(d.finish?.grain, 0, 1, 0.5), sharpen: clamp(d.finish?.sharpen, 0, 1, 0.5), ...frame });
+        if (moves) await finishInPlace(process.cwd(), file, moves.hdr, moves.sat).catch((e) => log(`      cover finish failed: ${String(e).slice(0, 100)}`));
         const phone = path.join(outDir, `${id}.phone.jpg`);
         await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", file, "-filter_complex", "[0]scale=360:-2[a];[0]scale=180:-2,pad=180:640:0:0:0x202020[b];[a][b]hstack=inputs=2", "-frames:v", "1", "-update", "1", phone]);
         const look = await measureLook(file, { fps: 1 });
