@@ -2,7 +2,8 @@
 
 Opumia makes finished documentaries, topic to rendered, checked and packaged film, in the style of one reference
 channel (MagnatesMedia today), in **16:9 and 9:16, at any length**. This file describes the platform as it is now.
-How it got here (the old `produce` pipeline, every measurement and dead end) is in `docs/HISTORY.md`; the audit that
+How it got here (the old `produce` pipeline, every measurement and dead end) is in `docs/HISTORY.md`; the hand-built
+FedEx short and Eiffel film, whose method the agents' skills now carry, are recorded in `docs/HAND-FILMS-2.md`; the audit that
 retired the old pipeline is `docs/PLATFORM-AUDIT.md`. History is never instructions.
 
 ## Owner decisions (current; older ones are in docs/HISTORY.md and no longer apply)
@@ -110,10 +111,10 @@ colour, type, case and camera move is set by the film) and each agent's lessons 
 look for every film or name an earlier film of ours as the model.
 
 ### `film-tools` (the agents' commands, `tools.ts`, `TOOLS.md`)
-`ref` (list / watch / similar / technique — the channel's real shots, held-back films hidden), `watch`, `press`,
+`ref` (list / watch / similar / technique / beats — the channel's real shots, held-back films hidden; `beats` maps a twin film and sets ours beside it), `watch`, `press`,
 `clip` (≤ 8.5 s, muted, logged; a moment a recent film used is refused), `screenshot`, `commons`, `stock`,
 `stock-get`, `films` (public-domain), `credit`, `cutout`, `depth`, `render`, `referee`, `rank`, `scene-check`,
-`beds` / `sfx` (licensed and off cooldown only), `mix`, `type-check`, `world-check`, `gate`, `lesson`, `spend`.
+`beds` / `sfx` (licensed and off cooldown only), `mix`, `type-check`, `world-check`, `gate`, `taste` (thumbnail taste), `lesson`, `spend`.
 
 ### Checks
 | Where | Checks |
@@ -126,7 +127,7 @@ look for every film or name an earlier film of ours as the model.
 ### The mix (`mix.ts`)
 Voice through the broadcast chain at −16 LUFS; room tone 27 dB under it; beds **not ducked** (the channels duck
 0.2 dB), 17.3 dB under the voice in the cold open and 20.6 dB in the body; cues and drop-outs from `mix.json`;
-master −12.5 LUFS, limiter. Only beds and effects with a recorded licence in `data/library-index.json` (56 of 127 beds).
+master −12.5 LUFS, limiter, and a second limiter pass after encoding when AAC lifts the true peak over −1.5 dB. Only beds and effects with a recorded licence in `data/library-index.json` (56 of 127 beds).
 
 ## Referees and measures (the reference decides; built locally, no model at scoring time)
 - **Picture referee** (`apps/cli/src/referee/`, `data/referee/magnates-media-taste.json`): SigLIP heads; film bar 4.9,

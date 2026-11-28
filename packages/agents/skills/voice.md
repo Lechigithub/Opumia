@@ -44,5 +44,10 @@ What you could not fix is reported as unresolved; do not hide it.
 5. `hear_line` to compare; `choose_take` only when the candidate is better. Keep the original otherwise.
 6. `submit_delivery` with what you changed and what is still not right.
 
+**Pauses the twin film takes** (long films): the title card after the hook and each chapter card are music only.
+The channel holds them for 14–21 s in a 21-minute film; a 6-minute film held 9 s after the hook and 5 s at each
+later card (hand Eiffel, 2026-11-28). These are placed between takes, never by stretching a take; the gap is set when
+the takes are assembled, so a changed pause never needs new takes.
+
 Never retake to fix pronunciation or a wrong word — names are solved before the first take, and the listen-back
 after you handles the rest.

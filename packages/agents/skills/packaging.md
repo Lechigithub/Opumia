@@ -142,7 +142,16 @@ of a blurred one) and `finish.grain` / `finish.sharpen`. Never blur a background
   halves of two faces (`half`) to show a change; tint one side of a split cold and the other warm.
 - **Faces:** a named person is shown only with a picture that is verifiably them. A stock face never stands in for a
   real person. If the only photo of someone is flat, a frame from the press footage usually has a stronger moment.
-- **Logos** sit on a part of the background they contrast with, fully inside the frame.
+- **Measured on the channel's 37 thumbnails and two hand rebuilds (2026-11-28, `film-tools taste`):** its highest
+  (8.2, 7.7, 7.6, 7.6) share one build — one face or one object huge and centred, cropped by the frame edge (never a
+  flat edge where the source photo ends), a hot colour glow behind it, props on both sides that tell the turn (two
+  towers, each tagged SOLD), saturated colour and heavy clarity. A small hero on a flat haze scored 6.2; the same idea
+  rebuilt that way 7.5 (the channel's own thumbnail for that story: 7.2). Hand-tuning the layout reached 7.3; a sweep
+  of variants scored in one batch found the rest — the polish now does this for every render.
+- **Period and fact on the face:** a period story's hero wears that period (a stock figure in steampunk goggles for a
+  1925 con man is wrong); check every prop on the hero against the year.
+- **Logos** sit on a part of the background they contrast with, fully inside the frame. Use the cleanest source
+  (the official SVG at 4K); a small JPG keyed out of its background looks cut.
 - **Readability at phone size:** at most four focal elements; nothing small; strong contrast between the hero and
   what is behind it — dim and blur a background photo, or put a glow behind the hero.
 - **Fire, smoke and light overlays** sell drama with real footage: under the hero (behind it) or over the edges —

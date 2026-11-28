@@ -28,6 +28,9 @@ export interface ScenePlan {
   year?: number;
   /** a story turn, or the film's biggest line (the sound draft puts a riser, hit or drop-out there) */
   mark?: "turn" | "biggest" | "chapter";
+  /** exposure of the scene's pictures (never its words): the twin film's brightness for this part over its brightest
+   *  part (`film-tools ref beats`); 1 = as shot. The channel darkens later chapters (hand Eiffel twin: 0.32 → 0.19). */
+  expo?: number;
 }
 export interface FilmPlan {
   title?: string; world: string; signatureObject: string; scenes: ScenePlan[];
@@ -112,6 +115,7 @@ export function validatePlan(plan: FilmPlan | null, lengthS: number, narrationS:
   if (!plan) return ["plan.json is missing or not valid JSON"];
   const e: string[] = [];
   if (!plan.world?.trim()) e.push("world: describe the film's world (grade, type, texture, devices)");
+  for (const sc of plan.scenes ?? []) if (sc.expo !== undefined && !(sc.expo >= 0.4 && sc.expo <= 1.2)) e.push(`${sc.id}: expo ${sc.expo} — exposure of its pictures, 0.4–1.2 (1 = as shot)`);
   if (!plan.signatureObject?.trim()) e.push("signatureObject: one real thing this story owns, returning 2–3 times");
   else { const d = drawnObject(plan.signatureObject); if (d) e.push(`signatureObject: ${d}`); }
   const sc = plan.scenes ?? [];

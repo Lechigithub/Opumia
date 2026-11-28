@@ -13,6 +13,10 @@ This is macOS: there is no `timeout` command (every film-tools command ends on i
   here: build it the way the channel showed that kind of line, with this film's own material.
 - `film-tools ref technique "<technique or words>"` — a technique's definition and real moments of it (sheets, and the
   `ref watch` command to see each one move). With no words: all 90 techniques the channel uses.
+- `film-tools ref beats "<name part>" [--win 20] [--ours film_16x9.mp4]` — the twin film's beat map, window by window:
+  cuts, mean shot length, brightness (luma, p5), saturation, share of shots with a face and with words, silences
+  ≥ 1.4 s (title breaths, chapter cards) and the first words spoken. With `--ours`, your film cut into the same number
+  of windows over its own length and measured the same way — match each beat's brightness, pace and faces.
 Eight of the channel's films are held back for the referee and never shown here.
 
 ## Your film
@@ -34,6 +38,8 @@ Eight of the channel's films are held back for the referee and never shown here.
   the channel. Footage decides most of a scene's score (the same untouched frames ranged 2.4–6.2); choose among the
   pictures that show your line from the top of this list.
 - `film-tools gate` — the hard rules. Must print GATE PASSED.
+- `film-tools taste <thumbnail.jpg> [more …]` — the trained thumbnail taste, 0–10 against the channel's real thumbnails
+  (its median and lowest tenth printed), and the nearest real ones. Score every variant; keep the highest.
 
 ## Pictures
 - `film-tools press "<query>" [--person "Full Name"] [--world "Company"] [--film] [--n 8]` — real news reports

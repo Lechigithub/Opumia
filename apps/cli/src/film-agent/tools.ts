@@ -137,7 +137,17 @@ async function main() {
         console.log(`sheets: ${readdirSync(out).filter((f) => f.includes("_v_")).map((f) => path.join(out, f)).join("\n")}`);
         return;
       }
-      console.log("film-tools ref list | ref watch <name part> <fromS> <toS> [--fps 6|12] | ref similar \"<a line of your narration>\" [--n 6] | ref technique \"<technique name or words>\" [--n 4]");
+      if (args[0] === "beats") {
+        // the twin film's beat map (tools/world/beats.py): cuts, shot length, brightness, faces, words and silences per
+        // window — and ours beside it with --ours, the twin's structure scaled to our length
+        const film = films.find((f) => f.toLowerCase().includes(String(args[1] ?? "").toLowerCase()));
+        if (!film || !args[1]) { console.log(`no reference film matching "${args[1] ?? ""}" (film-tools ref list)`); return; }
+        const ours = opt("--ours");
+        const r = spawnSync(PY, ["-I", path.join(ROOT, "tools", "world", "beats.py"), path.join(REF_DIR, film), "--win", opt("--win") ?? "20", ...(ours ? ["--ours", path.resolve(JOB, ours)] : [])], { encoding: "utf8", cwd: ROOT, maxBuffer: 1 << 26 });
+        console.log((r.stdout || r.stderr).trim());
+        return;
+      }
+      console.log("film-tools ref list | ref watch <name part> <fromS> <toS> [--fps 6|12] | ref beats <name part> [--win 20] [--ours film_16x9.mp4] | ref similar \"<a line of your narration>\" [--n 6] | ref technique \"<technique name or words>\" [--n 4]");
       return;
     }
     case "watch": {
@@ -398,6 +408,19 @@ async function main() {
       return;
     }
     // ---- memory and spend
+    case "taste": {
+      // the trained thumbnail taste (packages/agents/src/taste.ts): 0–10 against the channel's real thumbnails
+      const files = args.filter((a) => !a.startsWith("--"));
+      if (!files.length) { console.log("film-tools taste <thumbnail.jpg> [more.jpg …]"); return; }
+      const { scoreTaste, loadTaste } = await import("@opumia/agents");
+      const data = path.join(ROOT, "data");
+      const m = await loadTaste(data, CHANNEL as never, "thumb");
+      if (!m) { console.log("no thumbnail taste model (data/taste/)"); return; }
+      const r = await scoreTaste({ root: ROOT, data, channel: CHANNEL as never, kind: "thumb", items: files.map((f) => ({ file: path.resolve(JOB, f) })) });
+      console.log(`the channel's real thumbnails: median ${m.calibration.real.median}, lowest tenth ${m.calibration.real.p10}; ours so far median ${m.calibration.ours.median}`);
+      r.forEach((x, i) => console.log(x ? `${x.score.toFixed(1)}  ${files[i]} — ${x.verdict}; nearest real: ${x.nearest.slice(0, 2).map((n) => n.what).join("; ")}` : `-  ${files[i]} (could not be read)`));
+      return;
+    }
     case "lesson": {
       const f = path.join(ensure(path.join(ROOT, "data", "agents", "film-agent")), `${CHANNEL}.md`);
       appendFileSync(f, `- (${path.basename(JOB)}${SCENE ? ` ${SCENE}` : ""}, ${new Date().toISOString().slice(0, 10)}) ${args.join(" ").replace(/\s+/g, " ").slice(0, 500)}\n`);

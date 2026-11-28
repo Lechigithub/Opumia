@@ -25,6 +25,15 @@ are its editor and supervisor: you watch it whole, judge it against the referenc
    Juicero). Every stretch marked LOW reads below the channel's weakest moments: run `film-tools ref similar` on its
    words, see how the channel shows such a line, and rebuild that scene that way (REBUILD.json, or yourself). The gate
    refuses a film below the bar every channel film reaches.
+   How LOW stretches were lifted on the hand Eiffel film (4.43 → 4.85 in eight rounds): extract frames of the
+   stretch (`ffmpeg -ss <t> -frames:v 1`) and `film-tools rank` them to find the one shot dragging it down; replace
+   that shot's object, money pile, smoke card or drawn graphic with the best-ranked footage of people that shows
+   the line (a period film clip, a person performing it), and tighten documents and portraits on the face. Darkening
+   never lifted a stretch (3.1–4.3 before and after); chapter cards and document pushes stay the weakest moments,
+   so keep them short and surround them with footage.
+   **Match the twin's brightness and pace**: `film-tools ref beats "<twin>" --ours film_16x9.mp4` puts each part of
+   your film beside the same part of the twin; where yours is brighter or flatter than the twin's part, change that
+   chapter's `expo` (pictures only).
 6. **Gate**: `film-tools type-check`, `film-tools world-check`, `film-tools gate` until it prints `GATE PASSED`
    (after any change to a scene: `film-tools render` again, then `film-tools mix`).
 7. **Review and learn**: REVIEW.md (what worked, what failed, the root cause, what the planner and builders should do

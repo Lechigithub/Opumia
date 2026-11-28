@@ -69,6 +69,16 @@ const cases: Case[] = [
     const h = cover.elements[1] as unknown as { flip?: boolean; glowColor?: string };
     return heroIndex(buried, pics) === 1 && !vb.some((v) => v.name.includes("×")) && vt.some((v) => v.name.includes("×1.4")) && vt[0]!.name === "as designed" && h.flip === true && h.glowColor === "#ff3c28" && !(cover.elements[0] as unknown as { flip?: boolean }).flip;
   } },
+  { id: "twin-beats", defect: "hand Eiffel: the twin film's structure and per-part brightness were read by hand (look2.py) — film-tools ref beats maps a reference film by windows (cuts, brightness, silences), and plan.json refuses an exposure outside 0.4–1.2", run: async () => {
+    const dir = readdirSync("Reference/MagnatesMedia").find((f) => f.includes("Eiffel"));
+    if (!dir) return true;
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const r = spawnSync(py, ["-I", "tools/world/beats.py", path.join("Reference/MagnatesMedia", dir), "--win", "120"], { encoding: "utf8" });
+    const rows = (r.stdout ?? "").split("\n").filter((l) => /^\s+\d+-\d+/.test(l));
+    const { validatePlan } = await import("../film-agent/plan.js");
+    const bad = validatePlan({ world: "x", signatureObject: "the real ledger", scenes: [{ id: "s01", from: 0, to: 5, words: "w", idea: "i", seen: "s", expo: 0.1 }] } as never, 5, 5);
+    return rows.length >= 10 && /32–34/.test(r.stdout ?? "") && bad.some((e: string) => e.includes("expo"));
+  } },
 ];
 let failed = 0;
 for (const c of cases) {

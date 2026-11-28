@@ -68,6 +68,18 @@ code). You build one scene, to the plan, in the film's world, as well as the cha
    times a minute. Ours pushed in 42–49 % of the time and pulled out 6–16 %. If the scene before yours pushes in,
    pull out, drift sideways or whip in; always set the move yourself (every `@craft` plate takes its scale range),
    never the same slow push-in every scene.
+   **From the two hand films (2026-11-28), measured or caught by eye:**
+   - The scene's `expo` (plan.json) darkens or lifts its pictures only — wrap footage and photos, never the words.
+   - A real document is shown at its own aspect (measure the scan; never assume 4:3) and its proof is marked where it
+     really is: find the line on a gridded crop of the scan before placing the red underline or box.
+   - A company's mark comes from its cleanest source (the official SVG rendered at 4K), never a small JPG keyed out
+     of its background.
+   - A film clip with a watermark: `film-tools clip … --crop "crop=iw*0.84:ih*0.84:iw*0.16:0"` (or another crop
+     that frames it out); a clip whose mark cannot be cropped is not used.
+   - A designed record (a newspaper page, a letter) never carries a real masthead or brand: a neutral header and a
+     date ("PARIS — MAI 1925"), noted as designed in your notes.
+   - A 3D object (`@remotion/three`) needs a camera aimed at it (`useThree().camera.lookAt`), key, fill and rim
+     light and a real-footage backdrop, or it renders black.
 6. **Look at it**: `film-tools render --stills t1,t2,t3` (film seconds; your stills land in `stills/<id>/`) and read
    the images. For motion: `film-tools render` writes `scene_<id>.mp4`; `film-tools watch scene_<id>.mp4 …`.
    Fix what is wrong: wrong footage, a stranger for a named person, unreadable or crowded words, a dead frame, a

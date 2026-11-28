@@ -632,6 +632,21 @@ The FTX film was built by hand (v24–v33) until its opening read like the chann
 - **v34, the minute rebuilt after watching Ponzi at 12 fps** (`dev/hand/watch.ts`: dense frame sheets, spectrogram, words, onsets, cuts, loudness): one performed shot per sentence, key words huge and building word by word, flashes instead of cuts, a title card, a continuous bed. Taught: craft `BuildWords` / `GradedPlate` / `FlashCut` / `LightWash` / `LightLayer`; `MusicCue.duckDb`; `narration/refit.ts:shapeColdOpen` (pauses ≤ 0.6 s, a 2 s title breath after the hook for long films → `TimedScript.titleCard`, drawn by the kit's chapter role); `agents/bed-level.ts:levelBeds` (from each bed's measured loudness; build list 6 corrected the targets to the channel's 37-film medians: cold open ≈ 15.8 dB under the voice, body ≈ 19.1 dB — the first ones came from Ponzi alone); preflight `bed_gap`, `dead_air` on the plan's stems.
 - **Not yet proven on an agent film** (needs the API).
 
+## Hand films 2 and 3: FedEx short and Eiffel (2026-11-28, `docs/HAND-FILMS-2.md`)
+
+Two bar-for-bar remakes of channel films, by hand with the platform's tools and no Claude API: the FedEx 9:16 short
+(42.6 s, referee 4.11, thumbnail taste 6.6) and the Eiffel film (16:9, 6:03, referee 4.85 against the bar 4.9,
+thumbnail taste 7.5 against the channel's own 7.2). What they taught is now the agents':
+- **Twin film** (planner): one channel film of the nearest story shape gives the structure — beats, music-only
+  pauses, pace, per-part brightness; `film-tools ref beats` maps it and sets ours beside it; plan.json `expo`.
+- **Footage of people decides the referee** (planner, builder, finisher): ranked film clips 6.1–7.9, people stock
+  6.0–6.4, period photos 4.9–5.6, objects/graphics 3.1–4.5; LOW stretches lifted only by swapping footage
+  (4.43 → 4.85), never by grade. Reenactments cast like the real person.
+- **Write to length** (writer): compressing a passed script failed it (0.94 → 0.87). **Shorts are hook-first** and loop.
+- **Thumbnails** (packaging): the channel's top thumbnails share one build; a scored sweep beat hand-tuning; became
+  the taste polish (ed32102) and `film-tools taste`.
+- **mix.ts true peak**: AAC lifted peaks to −0.6 dB on both films; a second limiter pass after encoding now runs.
+
 ## Footage first, words in the picture (Wirecard v5 → v7, 2026-11-26)
 
 The owner rejected v5 (a picture per sentence, generic push-ins) and v6 (every shot a designed card: "still looks like a

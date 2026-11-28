@@ -55,6 +55,12 @@ reference and it holds up. This playbook is a method, not a look: how a moment l
 - **16:9** (1920×1080) and **9:16** (1080×1920, `job.json` says which; `src/length.json` carries the frame). In 9:16
   the subject sits in the centre column, words stay inside the vertical safe area (clear of the top 12 % and bottom
   20 %), and the spoken words are burned in as captions — a vertical short is watched without sound.
+- **Vertical shorts (9:16)** have their own shape: the stakes spoken from the first second, a picture change every
+  1–2 s, a turn every 8–10 s, no teaser or title card, captions burned in word by word, and an ending that leads back
+  to the opening (the owner caught a short built in long-form order). The channel makes no shorts, so its craft
+  (pictures, grade, type, sound) is matched and the shape is the short's. The referee and type bands are long-form
+  16:9: on a 9:16 film the referee read 4.11 where the channel's own film cropped to 9:16 reads 4.64, and burned
+  captions put words on ~90 % of frames — judge a short against the cropped channel film, not the 16:9 bar.
 - **Long films:** the script carries chapters; each chapter opens on a scene marked `"chapter"` (the channel's
   chapter card, about every 3 minutes), checked in code. Length never changes the craft: the same rules hold for a
   60 s film and a 30 min one.
@@ -73,6 +79,17 @@ reference and it holds up. This playbook is a method, not a look: how a moment l
   has a recorded licence (`film-tools beds` / `sfx` list only those).
 - The narration stays at the voice's natural pace (±12 %), word error ≤ 1 %.
 - Never `Library/moments`, `bank`, `thumb_cache`, and never a cut or copy from `Reference/` (the channel's material).
+
+## The method that worked by hand (two films, 2026-11-28 — the record is docs/HAND-FILMS-2.md)
+1. **One twin film** of the channel with the nearest story shape: its beats, pauses, pace and per-part brightness
+   (`film-tools ref beats`) are the film's structure; never its sentences, frames or graphics.
+2. **Real material first**: documents, archive photos and real footage of the people; period feature-film clips for
+   the scenes nobody filmed; people-stock that performs the line; objects and graphics last (ranked 3.1–4.5).
+3. **Rank before placing** (`film-tools rank`): every candidate, every round.
+4. **Stills before renders**: 30–40 still points on contact sheets catch most faults in minutes; a full render of
+   six minutes takes 25–35 minutes (`--concurrency 4`; more layers of video crash the page).
+5. **Lift weak stretches with footage, never with grade** (see the finisher's method).
+6. **Score the thumbnail** with `film-tools taste`: many variants, keep the highest.
 
 ## How you work (never get stuck)
 - Read errors in full and fix the cause, not the symptom. If a tool is missing, write a small script in your

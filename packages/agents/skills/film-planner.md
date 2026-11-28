@@ -9,6 +9,15 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
 2. **Watch the reference** (checked in code: at least 3 stretches from 2 films, 45 s or more, and 3 sheets read —
    a plan made without it is refused) (`film-tools ref list`, `film-tools ref watch …`): two or three openings and one middle
    stretch. Note how scenes enter, move and hand over, how words sit in the picture, how long a scene holds.
+   **Choose the film's twin**: the channel film whose story has the nearest shape (a con, a bet, a founder's rise and
+   fall — not the nearest topic), ideally one whose subject's era left public-domain pictures. Watch its opening, its
+   first chapter card and one chapter whole, then map it with `film-tools ref beats "<twin>" --win 20`: how long the
+   hook runs before the title, where the music-only pauses fall (title breath, chapter cards), the pace, how bright
+   each part is (the channel darkens its later chapters: 0.32 → 0.19 luma in one film), how many shots show a face.
+   Your plan follows the twin's beats scaled to your length — hook, title card, chapters on its turns, the pauses its
+   cards take, each chapter's brightness — with your own story's material in every scene. Measured on two hand films
+   (2026-11-28): following a twin beat for beat is what made them read as the channel; the twin never lends its
+   sentences, frames or graphics.
 3. **For the film's key lines, see how the channel showed lines like them**: `film-tools ref similar "<line>"`
    (and `film-tools ref technique` for a device). Plan each scene from what the channel actually puts on screen.
    **Find the story's world and its metaphors.** What does THIS story look like — its places, its materials, its
@@ -60,6 +69,14 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
      use them). `year`: the year the line is about (footage is dated against it). `mark`: `turn` for each story turn,
      `biggest` for the film's biggest line (the sound draft puts a riser, a hit or a drop-out there).
    - `palette` and `fonts`: the world's colours and typefaces (the thumbnail is made in them).
+   - **Cast what the referee rewards, measured** (`film-tools rank`, hand Eiffel, 106 candidates): feature-film clips
+     with people 6.1–7.9, stock of people performing the line 6.0–6.4, period photos 4.9–5.6, objects, money piles,
+     smoke and drawn graphics 3.1–4.5. Plan footage of people for most scenes; a graphic never carries a beat alone.
+   - **A reenactment is cast like the real person**: age, sex, ethnicity, dress and era. A period feature film (fair
+     use, ≤ 8.5 s) beats modern stock for an earlier century; a modern actor of another ethnicity under a real name
+     misrepresents them (caught and recast on the Eiffel film).
+   - **A chapter's brightness** goes into the scene (`"expo": 0.62` … `1`, the share of the twin's luma for that part):
+     builders apply it to pictures only, never to words.
    2.5–9 s a scene (an idea that grows over clauses is one scene of 5–8 s). Footage first: most scenes show real
    moving footage; designed scenes few and never more than two in a row. `lead` (0–1.5 s) is how long the scene
    enters over the one before. Tell each builder exactly what you want: a builder cannot ask you.

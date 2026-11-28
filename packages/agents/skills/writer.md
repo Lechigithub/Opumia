@@ -74,6 +74,19 @@ backwards in the past perfect. The script referee (proven on channel narrations 
 - **No narrator filler.** Phrases that only point at the story ("It sounds absurd", "This is the story of", "Let that
   sink in") are refused: the channel's real narrations never use them. Tell the thing itself.
 
+## Length and shape (measured on two hand films, 2026-11-28)
+
+- **Write to the film's length from the first draft.** The narrator speaks about 166 words a minute; a long film's
+  title breath and chapter cards add music-only time (a 947-word script with four cards ran 6:03), so a 5-minute
+  film with chapters is about 800 words. A script cut after it passed loses what made it human: merging sentences to
+  shorten one dropped the human measure from 0.94 to 0.87 (a fail). Shorten by dropping a beat, never by compressing
+  sentences.
+- **A vertical short (9:16) is not a long film cut down.** It opens on its stakes, spoken from the first second (a
+  year, a number and what was about to be lost, in one line); the stakes are clear by 8 s; a turn arrives every
+  8–10 s; it ends on a line that leads back to its opening, so the loop reads. No music-only teaser, no title card.
+  (The owner caught a short built in long-form order — slow setup, payoff at 20 s; rewritten hook-first, the channel
+  measure rose 0.82 → 0.91.)
+
 ## What you never do
 
 - Add a fact, figure, date, motive, cause or quotation that is not in the fact sheet. "X caused Y" is a claim: the fact sheet must say it, or tell the events in order and hedge the link. Hedge anything marked partially supported.

@@ -9,7 +9,7 @@
 // and the bed present 75 %; master −12.5 LUFS, limiter
 // at −1.8 dBFS so peaks stay ≤ −1.5 dB.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync } from "node:fs";
 import path from "node:path";
 import { coverPath } from "./plan.js";
 
@@ -89,6 +89,18 @@ const outF = path.join(job, opt("--out") ?? (aspect === "9:16" ? "film_9x16.mp4"
 const cover = aspect === "9:16" ? coverPath(job) : null;
 const vMap = cover ? ["-loop", "1", "-i", cover, "-filter_complex", "[2:v][0:v]scale2ref[c][b];[c]setsar=1[c1];[b][c1]overlay=0:0:enable='eq(n,0)':shortest=1[vo]", "-map", "[vo]"] : ["-map", "0:v"];
 if (existsSync(pic)) execFileSync("ffmpeg", ["-v", "error", "-y", "-i", pic, "-i", master, ...vMap, "-map", "1:a", "-c:v", "libx264", "-crf", "20", "-maxrate", "10M", "-bufsize", "20M", "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-shortest", outF]);
-const fin = spawnSync("ffmpeg", ["-hide_banner", "-i", existsSync(outF) ? outF : master, "-af", "ebur128=peak=true", "-f", "null", "-"], { encoding: "utf8" }).stderr;
-const I = /^\s+I:\s+(-?[\d.]+) LUFS/m.exec(fin)?.[1], P = /^\s+Peak:\s+(-?[\d.]+) dBFS/m.exec(fin)?.[1];
+const meter = (f: string) => {
+  const t = spawnSync("ffmpeg", ["-hide_banner", "-i", f, "-af", "ebur128=peak=true", "-f", "null", "-"], { encoding: "utf8" }).stderr;
+  return { I: /^\s+I:\s+(-?[\d.]+) LUFS/m.exec(t)?.[1], P: /^\s+Peak:\s+(-?[\d.]+) dBFS/m.exec(t)?.[1] };
+};
+let { I, P } = meter(existsSync(outF) ? outF : master);
+// AAC encoding lifts inter-sample peaks above the master's limiter (hand FedEx −0.7 dB, hand Eiffel −0.6 dB against the
+// −1.5 dB bar): when the encoded film's true peak is over, its audio is limited once more at −3 dBFS and re-encoded,
+// the picture copied (both films: −2.2/−2.3 dB, loudness unchanged at −12.6 LUFS).
+if (existsSync(outF) && Number(P) > -1.5) {
+  const tp = outF.replace(/\.mp4$/, ".tp.mp4");
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-i", outF, "-c:v", "copy", "-af", "alimiter=limit=0.708:level=false:attack=1:release=50", "-c:a", "aac", "-b:a", "256k", tp]);
+  renameSync(tp, outF);
+  ({ I, P } = meter(outF));
+}
 console.log(`mixed${cover ? " (cover as frame one)" : ""}: voice chain + ${vGain >= 0 ? "+" : ""}${vGain.toFixed(1)} dB → −16 LUFS, room tone ${TONE_UNDER} dB under, ${spec.beds?.length ?? 0} bed(s), ${spec.cues?.length ?? 0} cue(s), ${spec.drops?.length ?? 0} drop-out(s); master ${I} LUFS, peak ${P} dB → ${existsSync(pic) ? path.basename(outF) : "master.wav (no picture.mp4 yet)"}`);
