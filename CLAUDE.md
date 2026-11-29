@@ -27,9 +27,10 @@ retired the old pipeline is `docs/PLATFORM-AUDIT.md`. History is never instructi
     ≥ 0.85 to their real frames) and is never altered in skin tone, features or hair.
   - **The idea is the channel's** (what everyone recognises, fused with one symbol of the twist — see the packaging
     skill), never a layout of parts.
-  - **Disclosed:** YouTube's altered or synthetic content label when a real person is shown, a line in the
-    description, and the thumbnail's credit marked AI-generated (kind `thumbnail` or `cover`; the gate refuses any
-    generated picture used in the film).
+  - **Credited, not labelled:** the thumbnail's credit is marked AI-generated (kind `thumbnail` or `cover`; the gate
+    refuses any generated picture used in the film). YouTube's altered or synthetic content label covers the video,
+    and AI help with a thumbnail needs no disclosure, so it stays off for a film with no AI. The thumbnail must not
+    mislead about what the film delivers (YouTube's spam and clickbait policy).
   - A 9:16 film opens on its cover, so an AI cover is that film's first frame.
 - Audio may be generated; it is marked as such in the credits.
 - **Fair use at the channel's measured practice:** press and film clips ≤ 8.5 s, real footage ≤ 27 % of the runtime,

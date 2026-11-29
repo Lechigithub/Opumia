@@ -72,5 +72,17 @@ export function writeSoundLicences(root: string, job: string): void {
   const f = path.join(job, "LICENSES.md");
   const base = existsSync(f) ? readFileSync(f, "utf8").split("\n## Music and sound effects")[0]!.trimEnd() : "# Licences and sources";
   const { rows } = soundLicences(root, job);
-  writeFileSync(f, `${base}\n\n## Music and sound effects\n\n| File | Licence | Credit | Link |\n|---|---|---|---|\n${rows.map((r) => `| ${r.file} | ${r.license}${r.generated ? " (generated audio)" : ""} | ${(r.attribution ?? "").replace(/\|/g, "/")} | ${r.page ?? ""} |`).join("\n")}\n`);
+  writeFileSync(f, `${base}\n\n## Music and sound effects\n\n| File | Licence | Credit | Link |\n|---|---|---|---|\n${rows.map((r) => `| ${r.file} | ${r.license}${r.generated ? " (generated audio)" : ""} | ${(r.attribution ?? "").replace(/\|/g, "/")} | ${r.page ?? ""} |`).join("\n")}\n${packagingLicences(job)}`);
+}
+
+const GENERATED = /\b(ai[- ]generated|generative|higgsfield|gpt image)\b/i;
+/** The thumbnail and cover credits (kind thumbnail or cover), with the disclosure a generated one needs (owner,
+ *  2026-11-29: thumbnails and covers may be AI-generated, the film never). Empty when there are none. */
+export function packagingLicences(job: string): string {
+  const pack = ledgers<{ file: string; kind: string; source: string; url?: string; license: string; note?: string }>(job, "credits").filter((c) => c.kind === "thumbnail" || c.kind === "cover");
+  if (!pack.length) return "";
+  const esc = (s: string) => s.replace(/\|/g, "/");
+  const ai = pack.filter((c) => GENERATED.test(`${c.source} ${c.license} ${c.note ?? ""}`));
+  return `\n## Thumbnail and cover\n\n| File | Kind | Source | Licence | Note |\n|---|---|---|---|---|\n${pack.map((c) => `| ${c.file} | ${c.kind} | ${esc(c.source)} | ${esc(c.license)} | ${esc(c.note ?? "")} |`).join("\n")}\n`
+    + (ai.length ? `\nNote (AI-generated ${ai.map((c) => c.kind).join(" and ")}): never used in the film, so YouTube's altered or synthetic content label stays off (it covers the video; AI help with a thumbnail needs no disclosure). The thumbnail must not mislead about what the film delivers (YouTube's spam and clickbait policy).\n` : "");
 }

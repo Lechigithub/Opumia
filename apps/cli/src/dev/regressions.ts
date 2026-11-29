@@ -85,6 +85,11 @@ const cases: Case[] = [
     const still = { file: "img/emma_still.png", kind: "stock", source: "Higgsfield", license: "AI-generated" };
     const real = { file: "img/ss_nuance_home.jpg", kind: "screenshot", source: "nuancelabs.ai", license: "fair use" };
     const media = ["img/ss_nuance_home.jpg", "v/r_emma_phone.mp4"];
+    // LICENSES.md is regenerated from the ledgers: the thumbnail's credit and its disclosure must be written every time
+    const { packagingLicences } = await import("../film-agent/register.js");
+    const job = mkdtempSync(path.join(tmpdir(), "pack-")); writeFileSync(path.join(job, "credits.json"), JSON.stringify([thumb, real]));
+    const lic = packagingLicences(job);
+    if (!lic.includes("thumbnail_16x9.jpg") || !lic.includes("never used in the film") || lic.includes("ss_nuance_home")) return false;
     return aiInFilm([thumb, real], media).length === 0          // packaging only: passes
       && aiInFilm([thumb, real], [...media, "img/thumbnail_16x9.jpg"]).length === 1  // the thumbnail used in the film: refused
       && aiInFilm([still, real], [...media, "img/emma_still.png"]).length === 1;    // a generated picture in the film: refused

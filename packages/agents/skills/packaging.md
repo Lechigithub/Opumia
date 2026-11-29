@@ -24,9 +24,10 @@ Whichever way:
   own colours. It must read in a glance with no words. A layout of parts (a face, an arrow and a wall) is slop
   however well it is rendered. Owner's pick for AI Emma: her face sealed in toy packaging as "EMMA / AI COMPANION",
   a price tag, a shelf of her.
-- **Disclose it.** Credit it with kind `thumbnail` or `cover`, marked AI-generated. Add a description line, and
-  YouTube's altered or synthetic content label when a real person is shown. Never put it in the film: the gate
-  refuses any generated picture used there.
+- **Credit it.** Use kind `thumbnail` or `cover`, marked AI-generated. Never put it in the film: the gate refuses
+  any generated picture used there. YouTube's altered or synthetic content label covers the video, not AI help with
+  a thumbnail, so it stays off when the film has no AI. The thumbnail must never mislead about what the film delivers
+  (YouTube's spam and clickbait policy).
 
 ## What the channel's thumbnails do (measured — the numbers you are given are the truth)
 
