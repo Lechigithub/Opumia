@@ -94,6 +94,25 @@ const cases: Case[] = [
       && aiInFilm([thumb, real], [...media, "img/thumbnail_16x9.jpg"]).length === 1  // the thumbnail used in the film: refused
       && aiInFilm([still, real], [...media, "img/emma_still.png"]).length === 1;    // a generated picture in the film: refused
   } },
+  { id: "ai-thumb-generation", defect: "owner (2026-11-29): the packaging agent may generate the thumbnail and cover (GPT Image 2.6), but the measure still refused any render that read as generated (not_real_pictures), nothing kept generation inside the film's spend limit, and nothing held a real person's likeness or looked for slop — generation must be refused without an approved limit or past it, a likeness under 0.85 or unmeasured must block, a slop judge that skipped a part must fail, and the disclosure must flag a real person", run: async () => {
+    const { thumbIssues, thumbBand, paidGeneration, setBudget, likenessIssue, slopVerdict, SLOP_PARTS, aiDisclosure } = await import("@opumia/agents");
+    const label = { hero: "person", heroShare: 0.5, heroCutout: true, faces: 1, expression: "strong", background: "photo_scene", elements: 2, words: 1, textHeight: 0.2, textStyle: "label_box", textLook: "white", marks: [], makeable: "needs_invention", why: "", reach: "face_alteration" };
+    const measured = !thumbIssues(label as never, { colourfulness: 120, luma: 0.4 }, thumbBand("magnates-media", [])).some((x) => x.kind === "not_real_pictures");
+    let sent = 0;
+    const gen = { provider: "Higgsfield", model: "GPT Image 2.6", estimate: async () => 0.25, generate: async () => (sent++, { files: [], usd: 0, model: "GPT Image 2.6" }) };
+    const r = { prompt: "", refs: [], aspect: "16:9" as const, variants: 1, outDir: tmpdir(), id: "g" };
+    setBudget(null);
+    const noLimit = await paidGeneration(gen, r);
+    setBudget(0.1);
+    const over = await paidGeneration(gen, r);
+    setBudget(null);
+    const clean = SLOP_PARTS.map((part) => ({ part, verdict: "clean" as const, detail: "" }));
+    const disc = aiDisclosure([{ kind: "thumbnail", gen: { provider: "Higgsfield", model: "GPT Image 2.6", prompt: "", person: "Emma", likeness: 0.9, source: "" } }]);
+    return measured && !noLimit.ok && !over.ok && sent === 0
+      && likenessIssue("Emma", 0.84) !== null && likenessIssue("Emma", null) !== null && likenessIssue("Emma", 0.85) === null
+      && slopVerdict(clean).clean && !slopVerdict(clean.slice(1)).clean
+      && Boolean(disc?.alteredOrSyntheticLabel && /generative AI/.test(disc.line));
+  } },
   { id: "taste-subject", defect: "AI Emma thumbnail (2026-11-29): laid out 1:1 like the channel's Nestlé thumbnail it scored 3.4 against a quoted 7.2 — the 7.2 was the model scoring a picture it was trained on (held out, Nestlé scores 4.6), and the thumb heads moved with who is pictured (channel head −1.0 logit toward a woman, −1.2 toward youth). The shipped thumb model must carry no weight along the subject axes and score the channel's own thumbnails only by folds that never saw them", run: async () => {
     const f = "data/taste/magnates-media-thumb.json";
     if (!existsSync(f) || !existsSync("data/reference-index/thumbs.jsonl")) return true;

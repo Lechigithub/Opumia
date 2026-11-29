@@ -26,6 +26,7 @@ export * from "./retrieve.js";
 export * from "./reference-index.js";
 export * from "./taste.js";
 export * from "./thumb-polish.js";
+export * from "./thumb-generate.js";
 export * from "./channel-profile.js";
 export * from "./reference-library.js";
 export * from "./lessons.js";

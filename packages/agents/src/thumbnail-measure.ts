@@ -4,8 +4,9 @@
  * behind it, how colourful it is, how many could be made from real pictures alone) and a thumbnail of ours either
  * sits inside it or it does not.
  *
- * `makeable` answers the owner's question directly: a thumbnail that needs an invented scene, an altered face or an
- * illustration cannot be matched without generated imagery — the band says how many of the channel's do.
+ * `makeable` and `reach` describe how a thumbnail was made (real pictures, retouched, an invented scene, artwork) — the
+ * band says how many of the channel's are which. They are descriptions, not refusals: since 2026-11-29 a thumbnail or
+ * cover may be generated (thumb-generate.ts), so a render that reads as generated is not outside the band.
  */
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -17,7 +18,7 @@ export const THUMB_HEROES = ["person", "product", "logo", "object", "building", 
 export const THUMB_BACKGROUNDS = ["colour_field", "gradient", "photo_scene", "split_colour", "pattern", "texture"] as const;
 export const THUMB_MAKEABLE = ["real_pictures", "needs_retouch", "needs_invention", "illustration"] as const;
 export const THUMB_MARKS = ["arrow", "circle", "cross", "strike", "box", "burst", "money", "fire", "glow", "outline"] as const;
-/** What it takes to make a thumbnail like this without any generative model (owner's rule, 2026-11-22). */
+/** What it takes to make a thumbnail like this without any generative model (a description: packaging may be generated, owner 2026-11-29). */
 export const THUMB_REACH = ["reachable", "face_alteration", "new_painting"] as const;
 export const THUMB_TEXT_STYLES = ["none", "label_box", "outlined", "plain", "gradient", "glow"] as const;
 
@@ -180,7 +181,7 @@ export interface ThumbIssue { kind: string; detail: string }
 export function thumbIssues(l: ThumbLabel, look: { colourfulness: number; luma: number }, band: ThumbBand): ThumbIssue[] {
   const out: ThumbIssue[] = [];
   const pct = (x: number) => `${Math.round(x * 100)} %`;
-  if (l.reach !== "reachable") out.push({ kind: "not_real_pictures", detail: `it reads as needing ${l.reach.replace("_", " ")} (${l.why}). Nothing may come from a generative model; a real face may be retouched with deterministic tools.` });
+  // `reach` is not checked: a thumbnail or cover may be generated (owner, 2026-11-29); slop and likeness are checked instead
   if (l.hero !== "text" && l.heroShare < band.heroShare.p10) out.push({ kind: "hero_too_small", detail: `the hero covers ${pct(l.heroShare)} of the frame; the channel's heroes cover ${pct(band.heroShare.p10)}–${pct(band.heroShare.p90)} (median ${pct(band.heroShare.median)}). Make it bigger — crop it with the frame edge if needed.` });
   if (l.words > Math.max(band.words.p90, 1)) out.push({ kind: "too_many_words", detail: `${l.words} words; the channel uses at most ${band.words.p90} on nine thumbnails in ten (median ${band.words.median}, ${pct(band.words.noTextShare)} have none).` });
   if (l.words > 0 && l.textHeight < band.textHeight.p10 * 0.9) out.push({ kind: "text_too_small", detail: `the text is ${pct(l.textHeight)} of the frame height; the channel's biggest text is ${pct(band.textHeight.p10)}+ (median ${pct(band.textHeight.median)}). Fewer words, bigger.` });
@@ -189,6 +190,6 @@ export function thumbIssues(l: ThumbLabel, look: { colourfulness: number; luma: 
   if (look.colourfulness < band.colourfulness.p25) out.push({ kind: "too_dull", detail: `colourfulness ${Math.round(look.colourfulness)}; the channel's thumbnails sit at ${Math.round(band.colourfulness.p25)}–${Math.round(band.colourfulness.p90)} (median ${Math.round(band.colourfulness.median)}). Push the background colour and the subject's own colour, not grey.` });
   if (look.luma < band.luma.p10 * 0.85) out.push({ kind: "too_dark", detail: `brightness ${look.luma.toFixed(2)}; the channel's darkest thumbnails are ${band.luma.p10.toFixed(2)}. Light the hero.` });
   if (l.words > 0 && l.textStyle !== "none" && (band.textStyle[l.textStyle] ?? 0) < 0.15) out.push({ kind: "text_style_unusual", detail: `the text is drawn ${l.textStyle.replace("_", " ")} (${l.textLook}); the channel draws it ${Object.entries(band.textStyle).filter(([k, v]) => k !== "none" && v >= 0.15).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k.replace("_", " ")} ${pct(v)}`).join(", ")} — e.g. ${band.textLooks.slice(0, 4).join("; ")}.` });
-  if (l.faces > 0 && l.expression === "neutral" && band.strongExpressionShare >= 0.3) out.push({ kind: "flat_face", detail: `the face is neutral; ${pct(band.strongExpressionShare)} of the channel's faces show a strong expression. Look for a real frame or photo of this person reacting (film footage, press clips) — never alter a face.` });
+  if (l.faces > 0 && l.expression === "neutral" && band.strongExpressionShare >= 0.3) out.push({ kind: "flat_face", detail: `the face is neutral; ${pct(band.strongExpressionShare)} of the channel's faces show a strong expression. Look for a real frame or photo of this person reacting (film footage, press clips), or generate from their real frames — never change their skin tone, features or hair.` });
   return out;
 }

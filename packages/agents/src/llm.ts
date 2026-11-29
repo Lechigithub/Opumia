@@ -130,6 +130,8 @@ export function setBudget(limitUsd: number | null, o: { spentBefore?: number; re
   budget = limitUsd === null ? null : { limitUsd, reserveUsd: o.reserveUsd ?? 0, repairUsd: o.repairUsd ?? 0, spentBefore: o.spentBefore ?? 0, repairBefore: o.repairBefore ?? 0, from: ledger.length, finishing: false };
   stageCap = null;
 }
+/** The film's approved spend limit (null when none is set: paid work outside Claude then does not run). */
+export const filmLimit = (): number | null => budget?.limitUsd ?? null;
 /** The finish (render, QA, packaging) may use the reserve. */
 export function setFinishing(on: boolean) {
   if (budget) budget.finishing = on;

@@ -1,12 +1,15 @@
 /**
- * The packaging agent: it chooses a film's title and designs its thumbnail from real pictures only — it studies
+ * The packaging agent: it chooses a film's title and designs its thumbnail — composited from real pictures, or
+ * generated with GPT Image 2.6 (owner, 2026-11-29: thumbnails and covers may be generated, the film never) — it studies
  * the channel's real thumbnails, gathers the pictures its idea needs (sources, the film's own footage, library
- * objects and overlays), cuts them out, renders, looks at the result full size and at phone size, measures it
- * against the channel, tests it blind among real thumbnails, and revises — until it submits.
+ * objects and overlays), cuts them out, renders or generates, inspects the result full size and looks at phone size,
+ * measures it against the channel, tests it blind among real thumbnails, and revises — until it submits.
  *
  *  skill    packages/agents/skills/packaging.md
  *  tools    view_reference_thumbnails, list_pictures, find_picture, film_footage, use_film_frame, cut_out,
- *           search_library, add_library, test_titles, render_thumbnail, imposter_test, submit_package, note_lesson
+ *           search_library, add_library, test_titles, render_thumbnail, generate_thumbnail (thumb-generate.ts:
+ *           paid, inside the film's spend limit; a real person's likeness ≥ 0.85), inspect_full_size (slop),
+ *           imposter_test, submit_package, note_lesson
  *  memory   <memoryDir>/<channel>.md (its lessons + a log of every package), owner-notes.md
  *  band     data/thumbnail-profile/<channel>.json (thumbnail-measure.ts)
  */
@@ -26,6 +29,7 @@ import { ensureTitlePromiseBand, packagingCraftMeasures, testTitlesWithPromise, 
 import { fitLayout } from "./scene-designer.js";
 import { critiqueConcepts, critiqueThumbnail, deconText, emptyShare, nearestRefsByMeaning, type ConceptScore, type ThumbConcept, type ThumbCraft, type ThumbCritique } from "./thumbnail-craft.js";
 import { labelThumbnails, THUMB_BACKGROUNDS, THUMB_HEROES, THUMB_MARKS, thumbIssues, type ThumbBand, type ThumbIssue } from "./thumbnail-measure.js";
+import { faceLikeness, generationPrompt, inspectionTiles, likenessIssue, MAX_GENERATIONS, paidGeneration, slopJudge, type GeneratedInfo, type ImageGenerator, type Likeness, type SlopCheck, type SlopVerdict } from "./thumb-generate.js";
 
 /** The picture tools (resolver/thumbnail-tools.ts), handed in as functions. */
 export interface PackagingPicture { slot: number; pub: string; file: string; depicts: string; kind: "photo" | "cutout" | "logo" | "object" | "icon" | "overlay"; aspect: number; width?: number; face: boolean; named: boolean; fit?: number; mean?: string }
@@ -49,6 +53,8 @@ export interface PackagingPictureTools {
   addLibrary: (i: { assetId: string; color?: string }) => Promise<{ ok: true; pic: PackagingPicture } | Fail>;
   slotMap: () => Record<string, string>;
   takeDirty: () => boolean;
+  /** A generated image as a picture (to composite real pixels onto it: the real logo over a faked emblem). */
+  addGenerated?: (i: { file: string; depicts: string; face: boolean; named: boolean; provider: string; model: string }) => Promise<PackagingPicture>;
 }
 
 export interface ThumbRender {
@@ -71,6 +77,12 @@ export interface ThumbRender {
   noWordsBecause?: string;
   /** Taste polish (thumb-polish.ts): the trained taste before and after, and what it changed. */
   polish?: { before: number; after: number; changed: string[]; moves?: PolishMoves };
+  /** Generated pixels in it (generate_thumbnail, or a composite over a generated picture): model, prompt, likeness. */
+  generated?: GeneratedInfo;
+  /** The full-size inspection (inspect_full_size): an independent judge's slop checklist over source-resolution tiles. */
+  inspection?: SlopVerdict & { tiles: string[] };
+  /** The largest file of this render (a generated PNG at source size), the one inspected. */
+  full?: string;
 }
 export interface PackagingReport {
   pass: boolean;
@@ -110,6 +122,14 @@ export interface PackagingAgentOptions {
   memoryDir?: string;
   onReport?: (r: PackagingReport) => void;
   log?: (s: string) => void;
+  /** GPT Image 2.6 (thumb-generate.ts higgsfieldGenerator). Paid: without it, generate_thumbnail is not offered. */
+  generate?: ImageGenerator;
+  /** Face match of a generated real person to their real frames (default: FaceNet, tools/thumb/likeness.py). */
+  likeness?: Likeness;
+  /** The full-size slop judge (default: thumb-generate.ts slopJudge). */
+  slopCheck?: SlopCheck;
+  /** The agent loop (tests drive the tools with a scripted loop). */
+  loop?: typeof agentLoop;
 }
 
 /** Build list 5, item 29: one more wordless thumbnail keeps our share within the channel's measured share. */
@@ -390,7 +410,7 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
     `- focal elements: median ${b.elements.median}, never more than ${b.elements.max}`,
     `- colourfulness ${Math.round(b.colourfulness.p25)}–${Math.round(b.colourfulness.p90)} (median ${Math.round(b.colourfulness.median)}); brightness ${b.luma.p10.toFixed(2)}–${b.luma.p90.toFixed(2)}`,
     ...(craft ? [`- emptiness (flat, dim or blurred share of the frame): median ${pc(craft.emptyShare.median)}, nine in ten ≤ ${pc(craft.emptyShare.p90)} — the channel fills its frames`, `\n## How the channel's best thumbnails work (taken apart)\n${craft.items.slice(0, 12).map((d) => `- ${deconText(d)}`).join("\n")}`] : []),
-    `- made of: real pictures only ${pc(b.makeable.real_pictures)}, retouched ${pc(b.makeable.needs_retouch)}, composited scenes ${pc(b.makeable.needs_invention)}, illustration ${pc(b.makeable.illustration)}; reachable with your tools ${pc(b.reach.reachable)} (the rest alter a real face ${pc(b.reach.face_alteration)} or need new painting ${pc(b.reach.new_painting)} — never do those)`,
+    `- made of: real pictures only ${pc(b.makeable.real_pictures)}, retouched ${pc(b.makeable.needs_retouch)}, composited scenes ${pc(b.makeable.needs_invention)}, illustration ${pc(b.makeable.illustration)}; reachable by compositing real pictures ${pc(b.reach.reachable)}; the rest need a new face ${pc(b.reach.face_alteration)} or new painting ${pc(b.reach.new_painting)}${o.generate ? " — generate those with generate_thumbnail (a real person only from their real frames)" : " — not reachable in this run (no generator)"}`,
   ].join("\n");
   const promiseText = promises ? `\n\n## What the channel's titles promise (measured on ${promises.n})\n- a person ${pc(promises.share.person + promises.share.person_and_turn)}, a turn (surprise, contradiction, dark secret) ${pc(promises.share.turn + promises.share.person_and_turn)}, a plain topic sentence only ${pc(promises.share.topic)} — ${promises.topicAllowed ? "topic titles are allowed" : "a topic sentence fails the title test"}\n- e.g. ${promises.items.filter((x) => x.promise !== "topic").sort((x, y) => (y.views ?? 0) - (x.views ?? 0)).slice(0, 6).map((x) => `"${x.title}" (${x.promise.replace(/_/g, " ")})`).join("; ")}` : "";
   const refTitles = [...o.references].sort((x, y) => (y.views ?? 0) - (x.views ?? 0)).slice(0, 30).map((r) => `- ${r.title} [${r.views ?? "?"}]`).join("\n");
@@ -418,13 +438,60 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
     if (stand.length) out.push({ kind: "stand_in_face", detail: `picture(s) ${stand.map((p) => p.slot).join(", ")} show a face that is not a verified subject of the film; a stranger's face would read as the person this film is about. Use it only blurred as part of a background, or not at all.` });
     return out;
   };
-  const BLOCKERS = new Set(["stand_in_face", "unspoken_figure", "unknown_name", "repeats_title", "no_words"]);
+  const BLOCKERS = new Set(["stand_in_face", "unspoken_figure", "unknown_name", "repeats_title", "no_words", "likeness_low", "likeness_unchecked", "slop"]);
+
+  /** One render (composited or generated) measured against the channel: phone-size view, labels, look, emptiness,
+   *  pixel craft, the trained taste, words. */
+  const measureThumb = async (id: string, file: string, texts: string[], used: number[], noWordsBecause?: string) => {
+    const tasteData = dataDir;
+    const phone = path.join(outDir, `${id}.phone.jpg`);
+    await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", file, "-filter_complex", "[0]scale=360:-2[a];[0]scale=168:-2,pad=168:202:0:0:0x202020[b];[a]pad=376:202:0:0:0x202020[a2];[a2][b]hstack=inputs=2", "-frames:v", "1", "-update", "1", phone]);
+    const [label] = await labelThumbnails([file]);
+    const look = await measureLook(file, { fps: 1 });
+    const empty = await emptyShare(file).catch(() => 0);
+    const px = await measureCraft(file).catch(() => null);
+    const dz = o.quality?.design ? await measureDesign(file).catch(() => null) : null;
+    const pxIssues: ThumbIssue[] = [...(px && o.quality ? craftIssues(px, o.quality.thumbs, "thumbnail", { grain: true }) : []), ...(dz && o.quality?.design ? designIssues(dz, o.quality.design.thumbs, "thumbnail") : [])];
+    // D14: the trained taste (SigLIP heads learned from the reference) — distance to the real thumbnails, no model call.
+    const tm = tasteData ? await loadTaste(tasteData, o.channel as ChannelId, "thumb") : null;
+    const ts = tm && tasteData ? (await scoreTaste({ root: process.cwd(), data: tasteData, channel: o.channel as ChannelId, kind: "thumb", items: [{ file }] }).catch(() => [null]))[0] ?? null : null;
+    if (ts && tm) pxIssues.push(...(ts.score < tm.calibration.real.p10 ? [{ kind: "taste_far", detail: `trained taste ${ts.score}/10 — below the channel's lowest tenth (${tm.calibration.real.p10}; its median ${tm.calibration.real.median}); ${ts.verdict}. Nearest real: ${ts.nearest.slice(0, 2).map((n) => n.what).join("; ")}.` }] : []));
+    const emptyLimit = craft ? Math.max(0.08, craft.emptyShare.p90) : 0.3;
+    const issues: ThumbIssue[] = [...pxIssues, ...(empty > emptyLimit ? [{ kind: "empty_frame", detail: `${pc(empty)} of the frame is flat, dim or blurred; the channel's thumbnails stay at or under ${pc(emptyLimit)} (median ${pc(craft?.emptyShare.median ?? 0)}). Fill it: a pile, a pattern of the subject's own marks, a sharp background, fire, the hero bigger.` }] : []), ...textChecks(texts, used), ...(label ? thumbIssues(label, look, b) : [{ kind: "unmeasured", detail: "the measurement failed; look at it yourself" }])];
+    // Build list 5, item 29: words where the channel uses words.
+    const words = label ? label.words : texts.join(" ").split(/\s+/).filter(Boolean).length;
+    if (words === 0 && !(wordlessAllowed() && noWordsBecause?.trim())) issues.push({ kind: "no_words", detail: `the thumbnail carries no words; ${pc(1 - b.words.noTextShare)} of the channel's thumbnails do (median ${b.words.median}, up to ${b.words.p90})${wordlessAllowed() ? " — a wordless one is allowed only with noWordsBecause: why the idea needs none" : ` and our recent films are already at the channel's share of wordless ones (${o.recentWordless?.wordless ?? 0} of ${o.recentWordless?.films ?? 0})`}. Add 1–${Math.max(2, b.words.p90)} words that say what the picture does not (the turn), large.` });
+    const summary = `${label ? `measured — hero ${label.hero} ${pc(label.heroShare)}, background ${label.background}, ${label.words} word(s)${label.words ? ` drawn ${label.textStyle.replace("_", " ")} (${label.textLook})` : ""}, text ${pc(label.textHeight)} high, ${label.elements} focal elements, marks ${label.marks.join(", ") || "none"}, face ${label.expression}; ` : ""}${ts && tm ? `trained taste ${ts.score}/10 (real median ${tm.calibration.real.median}, ours so far ${tm.calibration.ours.median}); ` : ""}colourfulness ${Math.round(look.colourfulness)}, brightness ${look.luma.toFixed(2)}, empty ${pc(empty)}${px ? `; detail: sharpest ${Math.round(px.sharpTop)}, typical ${Math.round(px.sharpMedian)}, grain ${px.grain}${o.quality ? ` (channel medians ${Math.round(o.quality.thumbs.sharpTop.median)} / ${Math.round(o.quality.thumbs.sharpMedian.median)} / ${o.quality.thumbs.grain.median})` : ""}` : ""}.`;
+    return { phone, label, look, empty, issues, words, summary };
+  };
+  /** The concept gates every render and generation passes: a critiqued concept, strong enough, telling the turn. */
+  const conceptRefusal = (conceptId: string): string | null => {
+    const best = Math.max(0, ...[...concepts.values()].map((c) => c.score?.total ?? 0));
+    if (craft && best < 8 && conceptRounds < 3) return `NOT RENDERED: the best concept so far scores ${best}/10 (8 needed). Study more real ideas and propose better concepts first (round ${conceptRounds + 1} of 3) — fused, instant, surprising.`;
+    if (craft && !concepts.has(conceptId)) return `NOT RENDERED: conceptId "${conceptId}" is not a critiqued concept. Propose concepts first (propose_concepts) and build one of the best.`;
+    const cs = concepts.get(conceptId)?.score;
+    if (craft && cs && cs.story < 6 && conceptRounds < 3) return `NOT RENDERED: concept ${conceptId} tells the film's topic, not its turn (${cs.story}/10). The turn: "${turn.slice(0, 300)}". Propose concepts whose one image is that surprise.`;
+    return null;
+  };
+  const genBySlot = new Map<number, GeneratedInfo>();
+  /** What keeps a render from being shown: no full-size inspection, slop, or a real person's likeness not held. */
+  const uninspected = (r: ThumbRender): string[] => {
+    const out: string[] = [];
+    if (!r.inspection) out.push(`inspect ${r.id} full size first (inspect_full_size)`);
+    else if (!r.inspection.clean) out.push(`${r.id} failed the full-size inspection: ${r.inspection.defects.join("; ")}`);
+    const li = r.generated?.person ? likenessIssue(r.generated.person, r.generated.likeness ?? null) : null;
+    if (li) out.push(li.detail);
+    return out;
+  };
+  let generations = 0;
+  const likeness = o.likeness ?? faceLikeness(process.cwd());
+  const slopCheck = o.slopCheck ?? slopJudge;
 
   const tools: AgentTool[] = [
     {
       name: "view_reference_thumbnails",
       description: "Real thumbnails of the channel with how each is made (hero, background, marks, words, makeable), most viewed first. Filter by what you are planning. Returns up to 6 images.",
-      schema: z.object({ hero: z.enum(THUMB_HEROES).optional(), background: z.enum(THUMB_BACKGROUNDS).optional(), mark: z.enum(THUMB_MARKS).optional(), realOnly: z.boolean().optional().describe("only those your tools can reach without generation"), max: z.number().optional() }),
+      schema: z.object({ hero: z.enum(THUMB_HEROES).optional(), background: z.enum(THUMB_BACKGROUNDS).optional(), mark: z.enum(THUMB_MARKS).optional(), realOnly: z.boolean().optional().describe("only those buildable from real pictures alone, without generation"), max: z.number().optional() }),
       run: async (i: { hero?: string; background?: string; mark?: string; realOnly?: boolean; max?: number }) => {
         const hits = b.items.filter((x) => (!i.hero || x.label.hero === i.hero) && (!i.background || x.label.background === i.background) && (!i.mark || x.label.marks.includes(i.mark as never)) && (!i.realOnly || x.label.reach === "reachable")).sort((x, y) => (y.views ?? 0) - (x.views ?? 0));
         const fresh = [...hits.filter((x) => !seenRefs.has(x.file)), ...hits.filter((x) => seenRefs.has(x.file))].slice(0, clamp(i.max, 1, 6, 4));
@@ -433,7 +500,7 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
         for (const x of fresh) {
           seenRefs.add(x.file);
           const l = x.label;
-          out.push({ type: "text", text: `"${x.title}" — ${x.views ?? "?"} views. hero ${l.hero} ${pc(l.heroShare)}${l.heroCutout ? " cut out" : ""}; background ${l.background}; ${l.words} word(s)${l.words ? ` drawn ${l.textStyle.replace("_", " ")} (${l.textLook})` : ""}; marks ${l.marks.join(", ") || "none"}; ${l.makeable.replace("_", " ")}${l.reach && l.reach !== "reachable" ? ` — NOT for you (${l.reach.replace("_", " ")})` : ""}: ${l.why}` }, await img(x.file));
+          out.push({ type: "text", text: `"${x.title}" — ${x.views ?? "?"} views. hero ${l.hero} ${pc(l.heroShare)}${l.heroCutout ? " cut out" : ""}; background ${l.background}; ${l.words} word(s)${l.words ? ` drawn ${l.textStyle.replace("_", " ")} (${l.textLook})` : ""}; marks ${l.marks.join(", ") || "none"}; ${l.makeable.replace("_", " ")}${l.reach && l.reach !== "reachable" ? ` — needs ${l.reach.replace("_", " ")}${o.generate ? " (generate_thumbnail)" : " (not reachable in this run)"}` : ""}: ${l.why}` }, await img(x.file));
         }
         return out;
       },
@@ -641,12 +708,9 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
       run: async (d: z.infer<typeof Draft>) => {
         // Cost cap: twelve renders. Polishing one weak idea does not reach the channel; a better concept does.
         if (renders.length >= 12) return "NOT RENDERED: twelve renders is the limit. Submit the best one you have.";
-        // A weak idea is not built: until a concept scores 7+, propose better ones (at most three rounds).
-        const best = Math.max(0, ...[...concepts.values()].map((c) => c.score?.total ?? 0));
-        if (craft && best < 8 && conceptRounds < 3) return `NOT RENDERED: the best concept so far scores ${best}/10 (8 needed). Study more real ideas and propose better concepts first (round ${conceptRounds + 1} of 3) — fused, instant, surprising.`;
-        if (craft && !concepts.has(d.conceptId)) return `NOT RENDERED: conceptId "${d.conceptId}" is not a critiqued concept. Propose concepts first (propose_concepts) and build one of the best.`;
-        const cs = concepts.get(d.conceptId)?.score;
-        if (craft && cs && cs.story < 6 && conceptRounds < 3) return `NOT RENDERED: concept ${d.conceptId} tells the film's topic, not its turn (${cs.story}/10). The turn: "${turn.slice(0, 300)}". Propose concepts whose one image is that surprise.`;
+        // A weak idea is not built: until a concept scores 8+, propose better ones (at most three rounds).
+        const refused = conceptRefusal(d.conceptId);
+        if (refused) return refused;
         const built = build(d, o.design, o.pictures.pics);
         const id = `r${renders.length + 1}`;
         const file = path.join(outDir, `${id}.jpg`);
@@ -663,27 +727,15 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
           }
           if (pr) polish = { before: pr.before, after: pr.after, changed: pr.changed, moves: pr.moves };
         }
-        const phone = path.join(outDir, `${id}.phone.jpg`);
-        await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", file, "-filter_complex", "[0]scale=360:-2[a];[0]scale=168:-2,pad=168:202:0:0:0x202020[b];[a]pad=376:202:0:0:0x202020[a2];[a2][b]hstack=inputs=2", "-frames:v", "1", "-update", "1", phone]);
-        const [label] = await labelThumbnails([file]);
-        const look = await measureLook(file, { fps: 1 });
-        const empty = await emptyShare(file).catch(() => 0);
-        const px = await measureCraft(file).catch(() => null);
-        const dz = o.quality?.design ? await measureDesign(file).catch(() => null) : null;
-        const pxIssues = [...(px && o.quality ? craftIssues(px, o.quality.thumbs, "thumbnail", { grain: true }) : []), ...(dz && o.quality?.design ? designIssues(dz, o.quality.design.thumbs, "thumbnail") : [])];
-        // D14: the trained taste (SigLIP heads learned from the reference) — distance to the real thumbnails, no model call.
-        const tm = tasteData ? await loadTaste(tasteData, o.channel as ChannelId, "thumb") : null;
-        const ts = tm && tasteData ? (await scoreTaste({ root: process.cwd(), data: tasteData, channel: o.channel as ChannelId, kind: "thumb", items: [{ file }] }).catch(() => [null]))[0] ?? null : null;
-        if (ts && tm) pxIssues.push(...(ts.score < tm.calibration.real.p10 ? [{ kind: "taste_far", detail: `trained taste ${ts.score}/10 — below the channel's lowest tenth (${tm.calibration.real.p10}; its median ${tm.calibration.real.median}); ${ts.verdict}. Nearest real: ${ts.nearest.slice(0, 2).map((n) => n.what).join("; ")}.` }] : []));
-        const emptyLimit = craft ? Math.max(0.08, craft.emptyShare.p90) : 0.3;
-        const issues = [...pxIssues, ...(empty > emptyLimit ? [{ kind: "empty_frame", detail: `${pc(empty)} of the frame is flat, dim or blurred; the channel's thumbnails stay at or under ${pc(emptyLimit)} (median ${pc(craft?.emptyShare.median ?? 0)}). Fill it: a pile, a pattern of the subject's own marks, a sharp background, fire, the hero bigger.` }] : []),...textChecks(built.texts, built.used), ...(built.soft.length ? [{ kind: "soft_subject", detail: `${built.soft.join("; ")} — it will look soft. Use a larger source (another photo or a sharper frame), show it smaller, or stylise it so softness reads as a look.` }] : []), ...(label ? thumbIssues(label, look, b) : [{ kind: "unmeasured", detail: "the measurement failed; look at it yourself" }])];
-        // Build list 5, item 29: words where the channel uses words.
-        const words = label ? label.words : built.texts.join(" ").split(/\s+/).filter(Boolean).length;
-        if (words === 0 && !(wordlessAllowed() && d.noWordsBecause?.trim())) issues.push({ kind: "no_words", detail: `the thumbnail carries no words; ${pc(1 - b.words.noTextShare)} of the channel's thumbnails do (median ${b.words.median}, up to ${b.words.p90})${wordlessAllowed() ? " — a wordless one is allowed only with noWordsBecause: why the idea needs none" : ` and our recent films are already at the channel's share of wordless ones (${o.recentWordless?.wordless ?? 0} of ${o.recentWordless?.films ?? 0})`}. Add 1–${Math.max(2, b.words.p90)} words that say what the picture does not (the turn), large.` });
-        const r: ThumbRender = { id, file, phone, concept: d.concept, conceptId: d.conceptId, empty, spec: built.spec, finish: built.finish, design: built.design, slots: built.used, issues, colourfulness: look.colourfulness, words, ...(d.noWordsBecause ? { noWordsBecause: d.noWordsBecause } : {}), ...(polish ? { polish } : {}) };
+        const m = await measureThumb(id, file, built.texts, built.used, d.noWordsBecause);
+        const issues = [...m.issues, ...(built.soft.length ? [{ kind: "soft_subject", detail: `${built.soft.join("; ")} — it will look soft. Use a larger source (another photo or a sharper frame), show it smaller, or stylise it so softness reads as a look.` }] : [])];
+        const { phone, look, empty, words } = m;
+        // a composite over a generated picture carries generated pixels: it is inspected and disclosed like one
+        const gen = built.used.map((k) => genBySlot.get(k)).find(Boolean);
+        const r: ThumbRender = { id, file, phone, concept: d.concept, conceptId: d.conceptId, empty, spec: built.spec, finish: built.finish, design: built.design, slots: built.used, issues, colourfulness: look.colourfulness, words, ...(d.noWordsBecause ? { noWordsBecause: d.noWordsBecause } : {}), ...(polish ? { polish } : {}), ...(gen ? { generated: gen } : {}) };
         renders.push(r);
         log(`    ${id}: "${d.concept.slice(0, 70)}" — ${issues.length ? issues.map((x) => x.kind).join(", ") : "inside the band"}`);
-        const head = `${id}: ${label ? `measured — hero ${label.hero} ${pc(label.heroShare)}, background ${label.background}, ${label.words} word(s)${label.words ? ` drawn ${label.textStyle.replace("_", " ")} (${label.textLook})` : ""}, text ${pc(label.textHeight)} high, ${label.elements} focal elements, marks ${label.marks.join(", ") || "none"}, face ${label.expression}; ` : ""}${ts && tm ? `trained taste ${ts.score}/10 (real median ${tm.calibration.real.median}, ours so far ${tm.calibration.ours.median}); ` : ""}colourfulness ${Math.round(look.colourfulness)}, brightness ${look.luma.toFixed(2)}, empty ${pc(empty)}${px ? `; detail: sharpest ${Math.round(px.sharpTop)}, typical ${Math.round(px.sharpMedian)}, grain ${px.grain}${o.quality ? ` (channel medians ${Math.round(o.quality.thumbs.sharpTop.median)} / ${Math.round(o.quality.thumbs.sharpMedian.median)} / ${o.quality.thumbs.grain.median})` : ""}` : ""}.${polish?.changed.length ? `\nPolished automatically (trained taste ${polish.before} → ${polish.after}): ${polish.changed.join("; ")} — the picture shown is the polished one; design the next render from it.` : ""}${built.dropped.length ? `\nDropped: ${built.dropped.join("; ")}.` : ""}\n${issues.length ? `OUTSIDE THE CHANNEL'S BAND:\n${issues.map((x) => `- [${x.kind}] ${x.detail}`).join("\n")}` : "Inside the channel's band. Now compare it with the real ones (critique_thumbnail) and test it blind (imposter_test)."}`;
+        const head = `${id}: ${m.summary}${polish?.changed.length ? `\nPolished automatically (trained taste ${polish.before} → ${polish.after}): ${polish.changed.join("; ")} — the picture shown is the polished one; design the next render from it.` : ""}${built.dropped.length ? `\nDropped: ${built.dropped.join("; ")}.` : ""}\n${issues.length ? `OUTSIDE THE CHANNEL'S BAND:\n${issues.map((x) => `- [${x.kind}] ${x.detail}`).join("\n")}` : "Inside the channel's band. Now inspect it full size (inspect_full_size), compare it with the real ones (critique_thumbnail) and test it blind (imposter_test)."}`;
         return [{ type: "text", text: head }, await img(file), { type: "text", text: "At phone size (home feed 360 px, suggested 168 px):" }, await img(phone)];
       },
     },
@@ -717,13 +769,118 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
           ...(look.luma < b.luma.p10 || look.luma > b.luma.p90 ? [{ kind: look.luma < b.luma.p10 ? "too_dark" : "too_bright", detail: `brightness ${look.luma.toFixed(2)} — the channel's thumbnails sit at ${b.luma.p10.toFixed(2)}–${b.luma.p90.toFixed(2)}` }] : []),
           ...(empty > emptyLimit ? [{ kind: "empty_frame", detail: `${pc(empty)} of the cover is flat, dim or blurred (the channel stays at or under ${pc(emptyLimit)}). A tall frame needs filling: the hero bigger and cropped by the frame, the pile or pattern carried up the frame.` }] : []),
         ];
-        const r: ThumbRender = { id, file, phone, concept: d.concept, conceptId: d.conceptId, empty, spec: built.spec, finish: built.finish, design: built.design, slots: built.used, issues, colourfulness: look.colourfulness, words: built.texts.join(" ").split(/\s+/).filter(Boolean).length };
+        const gen = built.used.map((k) => genBySlot.get(k)).find(Boolean);
+        const r: ThumbRender = { id, file, phone, concept: d.concept, conceptId: d.conceptId, empty, spec: built.spec, finish: built.finish, design: built.design, slots: built.used, issues, colourfulness: look.colourfulness, words: built.texts.join(" ").split(/\s+/).filter(Boolean).length, ...(gen ? { generated: gen } : {}) };
         covers.push(r);
         log(`    ${id} (cover): "${d.concept.slice(0, 60)}" — ${issues.length ? issues.map((x) => x.kind).join(", ") : "inside the band"}`);
-        const head = `${id} (cover 1080×1920): colourfulness ${Math.round(look.colourfulness)}, brightness ${look.luma.toFixed(2)}, empty ${pc(empty)}.${built.dropped.length ? `\nDropped: ${built.dropped.join("; ")}.` : ""}\n${issues.length ? `TO FIX:\n${issues.map((x) => `- [${x.kind}] ${x.detail}`).join("\n")}` : "Inside the channel's band and clear of the feed's buttons. Submit it with the thumbnail (submit_package coverId)."}`;
+        const head = `${id} (cover 1080×1920): colourfulness ${Math.round(look.colourfulness)}, brightness ${look.luma.toFixed(2)}, empty ${pc(empty)}.${built.dropped.length ? `\nDropped: ${built.dropped.join("; ")}.` : ""}\n${issues.length ? `TO FIX:\n${issues.map((x) => `- [${x.kind}] ${x.detail}`).join("\n")}` : "Inside the channel's band and clear of the feed's buttons. Inspect it full size (inspect_full_size), then submit it with the thumbnail (submit_package coverId)."}`;
         return [{ type: "text", text: head }, await img(file), { type: "text", text: "In the feed (360 and 180 px wide):" }, await img(phone)];
       },
     } as AgentTool] : []),
+    ...(o.generate ? [{
+      name: "generate_thumbnail",
+      description: `GENERATE the thumbnail${o.cover ? " or the 9:16 cover" : ""} with ${o.generate.model} (paid: it counts against the film's approved spend limit; at most ${MAX_GENERATIONS} images per package). Send the real pictures it must follow as references (the subject's real frames, the real logo, the product). A real person is generated only from their real frames (person.slots: verified pictures of them with their face), and their likeness is measured (face match ≥ 0.85, or it cannot be submitted). The prompt is the channel's kind of idea: the thing everyone recognises fused with ONE symbol of the story's turn, in a world of its own colours — never a layout of parts. Returns each image measured like a render; then inspect_full_size.`,
+      schema: z.object({
+        conceptId: z.string().describe("the critiqued concept this builds (propose_concepts)"),
+        concept: z.string().describe("one sentence: the idea"),
+        prompt: z.string().describe("the picture in plain words: the recognisable thing, the one twist symbol placed on it, the world and its colours, the light, the framing (hero big, cropped by the frame)"),
+        words: z.array(z.string()).max(4).describe("the exact lettering in the image ([] for none); never the title repeated"),
+        noWordsBecause: z.string().optional(),
+        referenceSlots: z.array(z.number()).max(8).describe("pictures sent as references: real logos, products, places"),
+        person: z.object({ name: z.string(), slots: z.array(z.number()).min(1).max(4).describe("verified pictures of THEM, face visible (find_expression, use_film_frame)") }).optional().describe("the real, named person shown — omit when no real person is in it"),
+        frame: z.enum(o.cover ? ["thumbnail", "cover"] : ["thumbnail"]).optional(),
+        variants: z.number().optional().describe("1–2 images from this prompt"),
+      }),
+      run: async (i: { conceptId: string; concept: string; prompt: string; words: string[]; noWordsBecause?: string; referenceSlots: number[]; person?: { name: string; slots: number[] }; frame?: "thumbnail" | "cover"; variants?: number }) => {
+        const gen = o.generate!;
+        const cover = i.frame === "cover";
+        const refused = conceptRefusal(i.conceptId);
+        if (refused) return refused.replace("NOT RENDERED", "NOT GENERATED");
+        if (cover && craft && !concepts.has(i.conceptId)) return "NOT GENERATED: the cover carries the same critiqued concept as the thumbnail.";
+        const variants = Math.round(clamp(i.variants, 1, 2, 1));
+        if (generations + variants > MAX_GENERATIONS) return `NOT GENERATED: ${generations} of ${MAX_GENERATIONS} generated images used. Composite on the best one (it is a picture now) or submit.`;
+        const personPics = (i.person?.slots ?? []).map((k) => o.pictures.pics[k]);
+        if (i.person && (personPics.some((p) => !p || !p.named || !p.face || genBySlot.has(p.slot)) || !personPics.length)) return `NOT GENERATED: ${i.person.name} is generated only from their real frames — person.slots must be verified pictures of them showing the face (find_expression → use_press_frame, or use_film_frame), never a generated one.`;
+        const refPics = [...new Set([...i.referenceSlots, ...(i.person?.slots ?? [])])].map((k) => o.pictures.pics[k]).filter((p): p is PackagingPicture => Boolean(p));
+        const aspect = cover ? "9:16" : "16:9";
+        const prompt = generationPrompt({ prompt: i.prompt, ...(i.person ? { person: i.person.name } : {}), words: i.words, aspect });
+        const gid = `g${generations + 1}`;
+        const res = await paidGeneration(gen, { prompt, refs: refPics.map((p) => p.file), aspect, variants, outDir: path.join(outDir, "gen"), id: gid }, log);
+        if (!res.ok) return `NOT GENERATED: ${res.why}`;
+        generations += res.result.files.length;
+        const out: Array<Anthropic.Beta.BetaTextBlockParam | Anthropic.Beta.BetaImageBlockParam> = [];
+        for (const src of res.result.files) {
+          const list = cover ? covers : renders;
+          if (cover ? covers.length >= 6 : renders.length >= 12) break;
+          const id = cover ? `c${covers.length + 1}` : `r${renders.length + 1}`;
+          const file = path.join(outDir, `${id}.jpg`);
+          const [w, h] = cover ? [1080, 1920] : [1280, 720];
+          await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", src, "-vf", `scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos,crop=${w}:${h}`, "-q:v", "2", "-frames:v", "1", "-update", "1", file]);
+          const score = i.person ? (await likeness(personPics.map((p) => p!.file), [src]).catch(() => [null]))[0] ?? null : undefined;
+          const info: GeneratedInfo = { provider: gen.provider, model: res.result.model, prompt, source: src, ...(res.result.requestId ? { requestId: res.result.requestId } : {}), ...(i.person ? { person: i.person.name, personRefs: personPics.map((p) => p!.file), likeness: score ?? null } : {}) };
+          const li = i.person ? likenessIssue(i.person.name, score ?? null) : null;
+          let issues: ThumbIssue[];
+          let summary: string;
+          let phone: string;
+          let colourfulness: number;
+          let empty: number;
+          let words: number;
+          if (!cover) {
+            const m = await measureThumb(id, file, i.words, [], i.noWordsBecause);
+            const declared = i.words.join(" ").split(/\s+/).filter(Boolean).length;
+            issues = [...m.issues, ...(m.label && m.label.words > declared + 1 ? [{ kind: "unasked_text", detail: `${m.label.words} words read on it, ${declared} asked for — generated text the brief did not ask for is slop: regenerate` }] : [])];
+            ({ summary, phone, empty, words } = m);
+            colourfulness = m.look.colourfulness;
+          } else {
+            phone = path.join(outDir, `${id}.phone.jpg`);
+            await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", file, "-filter_complex", "[0]scale=360:-2[a];[0]scale=180:-2,pad=180:640:0:0:0x202020[b];[a][b]hstack=inputs=2", "-frames:v", "1", "-update", "1", phone]);
+            const look = await measureLook(file, { fps: 1 });
+            empty = await emptyShare(file).catch(() => 0);
+            colourfulness = look.colourfulness;
+            words = i.words.join(" ").split(/\s+/).filter(Boolean).length;
+            issues = [
+              ...textChecks(i.words, []),
+              ...(look.colourfulness < b.colourfulness.p25 ? [{ kind: "dull", detail: `colourfulness ${Math.round(look.colourfulness)} — the channel's thumbnails sit at ${Math.round(b.colourfulness.p25)}–${Math.round(b.colourfulness.p90)}` }] : []),
+              ...(look.luma < b.luma.p10 || look.luma > b.luma.p90 ? [{ kind: look.luma < b.luma.p10 ? "too_dark" : "too_bright", detail: `brightness ${look.luma.toFixed(2)} — the channel's thumbnails sit at ${b.luma.p10.toFixed(2)}–${b.luma.p90.toFixed(2)}` }] : []),
+            ];
+            summary = `(cover 1080×1920) colourfulness ${Math.round(look.colourfulness)}, brightness ${look.luma.toFixed(2)}, empty ${pc(empty)}.`;
+          }
+          if (li) issues.push(li);
+          const r: ThumbRender = { id, file, phone, full: src, concept: i.concept, conceptId: i.conceptId, empty, spec: { shotId: "thumbnail", idea: i.concept.slice(0, 200), generated: true, elements: i.words.map((t) => ({ type: "text", text: t })) }, finish: {}, design: o.design, slots: [], issues, colourfulness, words, generated: info, ...(i.noWordsBecause ? { noWordsBecause: i.noWordsBecause } : {}) };
+          list.push(r);
+          // the generated image is also a picture: real pixels (the real logo over a faked emblem) can go on top of it
+          const pic = o.pictures.addGenerated ? await o.pictures.addGenerated({ file: src, depicts: i.concept.slice(0, 80), face: Boolean(i.person), named: false, provider: gen.provider, model: res.result.model }).catch(() => null) : null;
+          if (pic) genBySlot.set(pic.slot, info);
+          log(`    ${id} (generated${cover ? " cover" : ""}): "${i.concept.slice(0, 60)}"${score !== undefined ? ` likeness ${score === null ? "unmeasured" : score.toFixed(2)}` : ""} — ${issues.length ? issues.map((x) => x.kind).join(", ") : "inside the band"}`);
+          out.push({ type: "text", text: `${id} (generated with ${res.result.model}${pic ? `; also picture ${pic.slot}, to composite real pixels onto it with render_${cover ? "cover" : "thumbnail"}` : ""}): ${summary}${score !== undefined ? ` Likeness of ${i.person!.name}: ${score === null ? "could not be measured" : score.toFixed(2)} (needs 0.85).` : ""}\n${issues.length ? `TO FIX:\n${issues.map((x) => `- [${x.kind}] ${x.detail}`).join("\n")}` : "Inside the channel's band."}\nNext: inspect_full_size ${id} — nothing generated is submitted before it is inspected.` }, await img(file), { type: "text", text: "At feed size:" }, await img(phone));
+        }
+        return out.length ? out : "the render limit is reached; submit the best one";
+      },
+    } as AgentTool] : []),
+    {
+      name: "inspect_full_size",
+      description: "Inspect a render or cover at FULL size before it can be submitted: the whole image and its four quarters at source resolution go to an independent judge with the slop checklist — faces, eyes, teeth, hands, lettering (and any word not asked for), logos (an invented emblem), crowds, a real person's skin tone, features and hair, anything off-brief. You see the tiles too. A defect blocks it: regenerate, or composite the real logo/picture over the fault.",
+      schema: z.object({ id: z.string() }),
+      run: async (i: { id: string }) => {
+        const r = renders.find((x) => x.id === i.id) ?? covers.find((x) => x.id === i.id);
+        if (!r) return `no render or cover ${i.id}`;
+        const tiles = await inspectionTiles(r.full ?? r.file, path.join(outDir, "inspect"), r.id);
+        const words = ((r.spec as { elements?: Array<{ type: string; text?: string }> }).elements ?? []).filter((e) => e.type === "text").map((e) => e.text ?? "");
+        let v: SlopVerdict;
+        try {
+          v = await slopCheck({ tiles, brief: `${r.concept}${r.generated ? `\nPROMPT: ${r.generated.prompt}` : ""}`, words, ...(r.generated?.person ? { person: r.generated.person } : {}), cover: covers.includes(r) });
+        } catch (e) {
+          return `the inspection could not run (${String((e as Error).message ?? e).slice(0, 120)}) — try again; nothing is submitted uninspected`;
+        }
+        r.inspection = { ...v, tiles };
+        r.issues = r.issues.filter((x) => x.kind !== "slop");
+        if (!v.clean) r.issues.push({ kind: "slop", detail: `full-size inspection: ${v.defects.join("; ")}` });
+        log(`    inspect ${r.id}: ${v.clean ? "clean" : `slop — ${v.defects.slice(0, 2).join("; ").slice(0, 120)}`}`);
+        const out: Array<Anthropic.Beta.BetaTextBlockParam | Anthropic.Beta.BetaImageBlockParam> = [{ type: "text", text: `${r.id}: ${v.clean ? "CLEAN at full size" : "SLOP — cannot be submitted"}\n${v.checks.map((c) => `- ${c.part}: ${c.verdict}${c.verdict === "absent" ? "" : ` — ${c.detail}`}`).join("\n")}${v.clean ? "" : `\nDEFECTS:\n${v.defects.map((d) => `- ${d}`).join("\n")}`}\nTiles: whole, then top-left, top-right, bottom-left, bottom-right at full size.` }];
+        for (const t of tiles) out.push(await img(t));
+        return out;
+      },
+    },
     {
       name: "imposter_test",
       description: "Hide a render among four real thumbnails of the channel, three times with different real ones; a judge who knows the channel picks the imitation each time and says what gave it away. One lucky pass does not count: the result is how often it was picked out.",
@@ -731,16 +888,13 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
       run: async (i: { id: string }) => {
         const r = renders.find((x) => x.id === i.id);
         if (!r) return `no render ${i.id}`;
-        // Fair: hidden among the channel's thumbnails made from real pictures alone (the only kind we may make);
-        // topped up with others when there are too few.
+        // Hidden among all the channel's thumbnails: since 2026-11-29 we may make every kind (generated or composited).
         const pool = [...b.items].sort((x, y) => (y.views ?? 0) - (x.views ?? 0));
-        const ok = (x: (typeof pool)[number]) => (x.label.reach ? x.label.reach === "reachable" : x.label.makeable === "real_pictures");
-        const realOnes = pool.filter(ok);
         const runs = await Promise.all(
           [0, 1, 2].map(async (k) => {
             const round = imposterRound * 3 + k;
             const rot = (xs: typeof pool) => xs.map((_, j) => xs[(j + round * 4) % xs.length]!);
-            const real = [...rot(realOnes), ...rot(pool.filter((x) => !ok(x)))].slice(0, 4).map((x) => x.file);
+            const real = rot(pool).slice(0, 4).map((x) => x.file);
             return thumbnailImposter({ channel: o.channel, candidate: r.file, real, seed: round * 2 + 1 });
           }),
         );
@@ -788,6 +942,7 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
         else if (!t.ok) refuse.push(`the title failed: ${t.why}`);
         if (!r) refuse.push(`no render ${i.id}`);
         else {
+          refuse.push(...uninspected(r));
           if (!r.imposter) refuse.push(`test ${r.id} blind first (imposter_test)`);
           if (craft && !r.critique) refuse.push(`compare ${r.id} with the real ones first (critique_thumbnail)`);
           const block = r.issues.filter((x) => BLOCKERS.has(x.kind));
@@ -811,6 +966,7 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
           if (!cv) refuse.push(i.coverId ? `no cover ${i.coverId}` : "this film is 9:16: render its cover (render_cover) and pass coverId");
           else {
             if (r && cv.conceptId !== r.conceptId) refuse.push(`the cover ${cv.id} builds a different concept than the thumbnail ${r.id}: the two carry the same idea`);
+            refuse.push(...uninspected(cv));
             const cb = cv.issues.filter((x) => BLOCKERS.has(x.kind) || x.kind === "cover_unsafe");
             if (cb.length) refuse.push(`cover blocking: ${cb.map((x) => x.detail).join(" | ")}`);
           }
@@ -836,19 +992,21 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
   ];
 
   const people = (o.facts.story?.characters ?? []).map((c) => `${c.name} (${c.role})`).join("; ");
-  const user = `Package this film.${o.brief ? `\n\nTHE LAST PACKAGE WAS NOT GOOD ENOUGH — ${o.brief}` : ""}\n\nWORKING TITLE: ${o.script.title}\nSTORY: ${o.facts.summary}\nPEOPLE: ${people || "—"}\nTHE TURN (what the thumbnail and title must tell — not the topic): ${turn}\nFILM COLOURS: primary ${o.design.palette.primary}, accent ${o.design.palette.accent} (the thumbnail may take its own palette)\n\nNARRATION:\n${narration}\n\nPICTURES YOU START WITH:\n${o.pictures.pics.map((p) => o.pictures.brief(p)).join("\n") || "none yet"}\n\n${o.cover ? "\n\nTHIS FILM IS VERTICAL (9:16): besides the 16:9 thumbnail, make its COVER with render_cover — the same idea and pictures laid out for a 1080×1920 frame. It is baked in as the film's first frame, so the shorts/reels feed shows it. Submit both together (submit_package coverId)." : ""}\n\nStart by looking at real thumbnails of the channel.`;
+  const user = `Package this film.${o.brief ? `\n\nTHE LAST PACKAGE WAS NOT GOOD ENOUGH — ${o.brief}` : ""}\n\nWORKING TITLE: ${o.script.title}\nSTORY: ${o.facts.summary}\nPEOPLE: ${people || "—"}\nTHE TURN (what the thumbnail and title must tell — not the topic): ${turn}\nFILM COLOURS: primary ${o.design.palette.primary}, accent ${o.design.palette.accent} (the thumbnail may take its own palette)\n\nNARRATION:\n${narration}\n\nPICTURES YOU START WITH:\n${o.pictures.pics.map((p) => o.pictures.brief(p)).join("\n") || "none yet"}\n\n${o.cover ? "\n\nTHIS FILM IS VERTICAL (9:16): besides the 16:9 thumbnail, make its COVER with render_cover — the same idea and pictures laid out for a 1080×1920 frame. It is baked in as the film's first frame, so the shorts/reels feed shows it. Submit both together (submit_package coverId)." : ""}${o.generate ? `\n\nYOU MAY GENERATE the thumbnail${o.cover ? " and cover" : ""} (generate_thumbnail, ${o.generate.model}; paid, inside the film's spend limit) or composite it from real pictures — whichever the channel would make for this idea. A real person only from their real frames; their skin tone, features and hair unchanged.` : ""}\n\nWhatever you make, inspect it full size (inspect_full_size) before you submit it.\n\nStart by looking at real thumbnails of the channel.`;
   let grace = 1;
-  const runRes = await agentLoop({ stage: "publish.agent", fixed: 0.9, finish: { message: "Your budget for this stage is used up. Call submit_package NOW with the work you have — change nothing else first. If it is refused, fix only what the refusal names and call submit_package again." }, model: ROLE_MODEL.packaging, system, user, tools, effort: "medium", maxTurns: 30, maxSeconds: 480, maxUsd: 0.7, maxTokens: 24000, done: () => accepted !== null && (noteSaved || grace-- <= 0), nudge: `The package is not submitted yet. Render, test blind and submit the title and thumbnail${o.cover ? " with its 9:16 cover (render_cover, coverId)" : ""}.`, log });
+  // the agent's cap covers its generations too (they are booked in the same ledger)
+  const genUsd = o.generate ? MAX_GENERATIONS * (Number(process.env.OPUMIA_IMAGE_USD ?? 0.25) || 0.25) : 0;
+  const runRes = await (o.loop ?? agentLoop)({ stage: "publish.agent", fixed: 0.9, finish: { message: "Your budget for this stage is used up. Call submit_package NOW with the work you have — change nothing else first. If it is refused, fix only what the refusal names and call submit_package again." }, model: ROLE_MODEL.packaging, system, user, tools, effort: "medium", maxTurns: 30, maxSeconds: o.generate ? 900 : 480, maxUsd: 0.7 + genUsd, maxTokens: 24000, done: () => accepted !== null && (noteSaved || grace-- <= 0), nudge: `The package is not submitted yet. Render, test blind and submit the title and thumbnail${o.cover ? " with its 9:16 cover (render_cover, coverId)" : ""}.`, log });
 
   // Not submitted: the best render that carries no blocking issue (least confidently picked out), with the best title.
   const fallback = (): ThumbRender | null => {
-    const ok = renders.filter((r) => !r.issues.some((x) => BLOCKERS.has(x.kind)));
+    const ok = renders.filter((r) => !r.issues.some((x) => BLOCKERS.has(x.kind)) && !(r.generated && uninspected(r).length));
     return [...ok].sort((x, y) => (y.critique?.score ?? 0) - (x.critique?.score ?? 0) || (x.imposter?.confidence ?? 0.9) - (y.imposter?.confidence ?? 0.9) || x.issues.length - y.issues.length)[0] ?? null;
   };
   const final = accepted as { title: string; render: ThumbRender; cover?: ThumbRender } | null;
   // not submitted: the cover of the kept thumbnail's concept with no blocking issue, else any clean cover
   const coverFallback = (th: ThumbRender | null): ThumbRender | null => {
-    const ok = covers.filter((c) => !c.issues.some((x) => BLOCKERS.has(x.kind) || x.kind === "cover_unsafe"));
+    const ok = covers.filter((c) => !c.issues.some((x) => BLOCKERS.has(x.kind) || x.kind === "cover_unsafe") && !(c.generated && uninspected(c).length));
     return ok.filter((c) => c.conceptId === th?.conceptId).at(-1) ?? ok.at(-1) ?? null;
   };
   const kept = final?.render ?? fallback();
