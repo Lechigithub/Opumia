@@ -17,6 +17,7 @@
  * read from the environment at call time, sent only in the Authorization header, and never logged.
  */
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -139,10 +140,15 @@ export function generationPrompt(o: { prompt: string; person?: string; words: st
 export type Likeness = (refs: string[], tests: string[]) => Promise<Array<number | null>>;
 
 /** FaceNet likeness (tools/thumb/likeness.py): cosine of the largest face in each test image to the mean of the
- *  reference faces. Needs facenet-pytorch in OPUMIA_FACE_PY (or OPUMIA_PY); without it every score is null (fails). */
+ *  reference faces. Needs facenet-pytorch: OPUMIA_FACE_PY, else ~/.opumia/face-venv (its own venv: facenet pins torch
+ *  2.2, the project's tools run torch 2.6), else OPUMIA_PY; without it every score is null (fails). */
+export function facePython(): string {
+  const own = path.join(process.env.HOME ?? "", ".opumia", "face-venv", "bin", "python");
+  return process.env.OPUMIA_FACE_PY ?? (existsSync(own) ? own : process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python"));
+}
 export function faceLikeness(root: string): Likeness {
   return async (refs, tests) => {
-    const py = process.env.OPUMIA_FACE_PY ?? process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const py = facePython();
     const out = await new Promise<string>((resolve) => {
       const p = spawn(py, ["-I", path.join(root, "tools/thumb/likeness.py"), "--json", "--ref", ...refs, "--test", ...tests], { cwd: root, stdio: ["ignore", "pipe", "ignore"] });
       let s = "";

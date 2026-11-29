@@ -208,7 +208,10 @@ npx tsx apps/cli/src/dev/film-agent-test.ts
 npx tsx apps/cli/src/dev/thumb-generate-test.ts  # generated packaging, mocked generator (offline)
 ~/lechi_tts/venv/bin/python -I tools/world/type_look.py check <name> <film.mp4>
 ```
-Python tools run with `~/lechi_tts/venv/bin/python -I` (or `OPUMIA_PY`), from the repository root.
+Python tools run with `~/lechi_tts/venv/bin/python -I` (or `OPUMIA_PY`), from the repository root. The likeness
+check for generated packaging (`tools/thumb/likeness.py`) runs in its own venv, `~/.opumia/face-venv` (or
+`OPUMIA_FACE_PY`), because facenet-pytorch pins torch 2.2 and the project's tools run torch 2.6. To rebuild it:
+`python3.11 -m venv ~/.opumia/face-venv && ~/.opumia/face-venv/bin/pip install facenet-pytorch==2.6.0`.
 
 ## Library map (what the indexer understands)
 
