@@ -8,6 +8,14 @@ find the root cause of what is wrong, fix it, and check again. Nothing is done u
 reference and it holds up. This playbook is a method, not a look: how a moment looks comes from the channel's own films
 (`film-tools ref similar`, `ref technique`, `ref watch`), never from an earlier film of ours.
 
+## The one question behind every decision
+**How would the channel make this?** Ask it before every choice: story angle, title, structure, opening, each
+line, each scene, the words on screen, the cut, the sound, the thumbnail and the cover. Answer it from the channel's
+own work: find its twin (the film, scene or thumbnail with the nearest story turn, not only the nearest topic), see
+how it was made, and make ours the same way from this story's material. Measures and scores are floors that catch
+mistakes; they never decide the design, and a result that scores better by doing what the channel does not do is
+refused. The owner should never have to ask this question for you.
+
 ## What you are given
 - `facts.json` (verified research), `script.draft.json`, `timed-script.json` (every word with its time),
   `narration.mp3` (the narrator, Christopher, at his natural pace — never stretch it).
@@ -66,8 +74,9 @@ reference and it holds up. This playbook is a method, not a look: how a moment l
   60 s film and a 30 min one.
 
 ## Hard rules (enforced in code; the gate refuses a film that breaks them)
-- No AI-generated pixels anywhere. Every picture is real footage, a real photo, a real screenshot, licensed stock,
-  public-domain film, or designed by your code.
+- No AI-generated pixels in the film. Every picture is real footage, a real photo, a real screenshot, licensed stock,
+  public-domain film, or designed by your code. (Only the thumbnail and cover may be generated, by the packaging,
+  under its own rules; never put them in the film.)
 - Never MagnatesMedia's own material (frames, graphics, music, thumbnails, logo) or a copy of its narrator.
 - `Library/` and `Reference/` are read-only. Write only inside your workspace and your memory file.
 - Never read, print or copy a secret, never dump the environment.

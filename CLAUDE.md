@@ -8,14 +8,30 @@ retired the old pipeline is `docs/PLATFORM-AUDIT.md`. History is never instructi
 
 ## Owner decisions (current; older ones are in docs/HISTORY.md and no longer apply)
 
+- **The one question behind every decision: how would the reference make this?** It covers the story angle, title,
+  script, structure, scenes, words, cut, sound, thumbnail and cover. Answer it from the channel's twin (the nearest
+  story turn), then make ours that way. Measures and scores are floors, never the designer.
 - **Match the reference style 1:1**, using everything the reference uses where available: how it writes and
   structures, its typefaces, layouts, grades, cutting, sound, thumbnail and title formulas. Any topic is open.
 - **Originality between our films** = vary what the channel varies between its own films, as much as it does —
   measured against the channel's own film-to-film spread, never a stricter rule of ours.
 - **Never reused:** the channel's name; its actual material (sentences, frames, graphics, music files, thumbnails);
   its logo, corner bug, intro/outro; a clone of its narrator's voice.
-- **No AI-generated pixels anywhere**, thumbnails included. Deterministic edits of real pictures (filters,
-  compositing, retouching) are allowed. Audio may be generated; it is marked as such in the credits.
+- **AI-generated pictures: thumbnails and covers only, never the film** (owner, 2026-11-29, after a test:
+  `out/ai-thumb-test/REPORT.md`). The film stays real pictures: deterministic edits of real pictures (filters,
+  compositing, retouching) only. A thumbnail or cover may be generated, with GPT Image 2.6 (it beat Nano Banana,
+  which whitened a face, shaved a head and added unasked text):
+  - **No AI slop is acceptable.** Every image is inspected at full size (faces, eyes, teeth, hands, lettering, logos,
+    crowds); a faked logo is replaced with the real one; anything off-brief is regenerated, never shipped.
+  - **A real person** is generated only from their real frame as the reference, keeps their likeness (face match
+    ≥ 0.85 to their real frames) and is never altered in skin tone, features or hair.
+  - **The idea is the channel's** (what everyone recognises, fused with one symbol of the twist — see the packaging
+    skill), never a layout of parts.
+  - **Disclosed:** YouTube's altered or synthetic content label when a real person is shown, a line in the
+    description, and the thumbnail's credit marked AI-generated (kind `thumbnail` or `cover`; the gate refuses any
+    generated picture used in the film).
+  - A 9:16 film opens on its cover, so an AI cover is that film's first frame.
+- Audio may be generated; it is marked as such in the credits.
 - **Fair use at the channel's measured practice:** press and film clips ≤ 8.5 s, real footage ≤ 27 % of the runtime,
   several clips per source allowed, source audio never used, every use logged. A named person is shown with real
   material when it exists; otherwise a performed reenactment (the name over it is allowed).

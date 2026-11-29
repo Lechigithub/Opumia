@@ -18,6 +18,14 @@ export interface GateCheck { id: string; pass: boolean; detail: string }
 const jread = <T>(f: string, d: T): T => { try { return JSON.parse(readFileSync(f, "utf8")) as T; } catch { return d; } };
 const AI = /\b(ai[- ]generated|generative|midjourney|dall-?e|stable diffusion|firefly|higgsfield|sora|runway|imagen|flux)\b/i;
 const OWN = /\bmagnates ?media\b/i;
+/** Packaging may be generated (owner, 2026-11-29: thumbnails and covers, never the film). */
+const PACKAGING = new Set(["thumbnail", "cover"]);
+/** Credits whose source is generative and which reach the film: any non-packaging credit, or a packaging credit
+ *  whose file is also used in the film's own media. */
+export function aiInFilm<C extends { file: string; kind: string; source: string; license: string; note?: string }>(credits: C[], media: string[]): C[] {
+  const inFilm = (c: C) => media.some((m) => m.includes(path.basename(c.file).replace(/\.\w+$/, "")));
+  return credits.filter((c) => AI.test(`${c.source} ${c.note ?? ""} ${c.license}`) && (!PACKAGING.has(c.kind) || inFilm(c)));
+}
 const LIFT = /\b(how money works|logically answered|modern mba|moon|big company|business casual|company man|coldfusion|cold fusion|wendover|polymatter|johnny harris|vox)\b/i;
 
 export async function filmGate(o: { root: string; job: string; channel: string; record?: boolean }): Promise<{ pass: boolean; checks: GateCheck[] }> {
@@ -64,14 +72,14 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
   const unknown = media.filter((m) => !known.has(path.basename(m)) && !credits.some((c) => m.includes(path.basename(c.file).replace(/\.\w+$/, ""))));
   add("sources", unknown.length === 0, unknown.length ? `${unknown.length} picture(s) in public/ without a credit: ${unknown.slice(0, 8).join(", ")} — film-tools credit <file> <kind> <source> <url> (derived files: name them *_cut, *_crop, *_depth)` : `${media.length} picture(s), all credited`);
 
-  // no generated pixels; never the channel's own material
+  // no generated pixels in the film (its thumbnail and cover may be); never the channel's own material
   const cands: Record<string, { aiGenerated?: boolean }> = { ...jread<Record<string, { aiGenerated?: boolean }>>(path.join(o.job, "downloads", "stock-look", "candidates.json"), {}) };
   const dl = path.join(o.job, "downloads");
   if (existsSync(dl)) for (const d of readdirSync(dl)) if (/^s\d{2}$/.test(d)) Object.assign(cands, jread<Record<string, { aiGenerated?: boolean }>>(path.join(dl, d, "downloads", "stock-look", "candidates.json"), {}));
   const aiStock = credits.filter((c) => c.kind === "stock" && cands[path.basename(c.file).replace(/\.\w+$/, "")]?.aiGenerated);
   // a picture in public/ named after an AI-flagged stock key counts too
   for (const m of media) { const k = Object.keys(cands).find((key) => cands[key]?.aiGenerated && m.includes(key.replace(/\.\w+$/, ""))); if (k) aiStock.push({ file: m, kind: "stock", source: k, license: "" }); }
-  const aiText = credits.filter((c) => AI.test(`${c.source} ${c.note ?? ""} ${c.license}`));
+  const aiText = aiInFilm(credits, media);
   const own = credits.filter((c) => OWN.test(`${c.source} ${c.url ?? ""} ${c.note ?? ""}`));
   add("no_ai", !aiStock.length && !aiText.length, aiStock.length || aiText.length ? `generated imagery: ${[...aiStock, ...aiText].map((c) => c.file).join(", ")}` : "no generated imagery among the credited sources");
   add("not_the_channels_own", !own.length, own.length ? `MagnatesMedia material: ${own.map((c) => c.file).join(", ")}` : "nothing from MagnatesMedia");

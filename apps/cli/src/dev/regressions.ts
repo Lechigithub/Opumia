@@ -79,6 +79,16 @@ const cases: Case[] = [
     const bad = validatePlan({ world: "x", signatureObject: "the real ledger", scenes: [{ id: "s01", from: 0, to: 5, words: "w", idea: "i", seen: "s", expo: 0.1 }] } as never, 5, 5);
     return rows.length >= 10 && /32–34/.test(r.stdout ?? "") && bad.some((e: string) => e.includes("expo"));
   } },
+  { id: "ai-packaging-only", defect: "owner (2026-11-29): thumbnails and covers may be AI-generated, the film never — the gate must pass a film whose generated picture is credited as its thumbnail or cover and kept out of the film, and refuse it when that picture (or any other generated picture) is used in the film", run: async () => {
+    const { aiInFilm } = await import("../film-agent/gate.js");
+    const thumb = { file: "thumbnail_16x9.jpg", kind: "thumbnail", source: "Higgsfield (GPT Image 2.6)", license: "AI-generated, owned output", note: "AI-generated thumbnail" };
+    const still = { file: "img/emma_still.png", kind: "stock", source: "Higgsfield", license: "AI-generated" };
+    const real = { file: "img/ss_nuance_home.jpg", kind: "screenshot", source: "nuancelabs.ai", license: "fair use" };
+    const media = ["img/ss_nuance_home.jpg", "v/r_emma_phone.mp4"];
+    return aiInFilm([thumb, real], media).length === 0          // packaging only: passes
+      && aiInFilm([thumb, real], [...media, "img/thumbnail_16x9.jpg"]).length === 1  // the thumbnail used in the film: refused
+      && aiInFilm([still, real], [...media, "img/emma_still.png"]).length === 1;    // a generated picture in the film: refused
+  } },
   { id: "taste-subject", defect: "AI Emma thumbnail (2026-11-29): laid out 1:1 like the channel's Nestlé thumbnail it scored 3.4 against a quoted 7.2 — the 7.2 was the model scoring a picture it was trained on (held out, Nestlé scores 4.6), and the thumb heads moved with who is pictured (channel head −1.0 logit toward a woman, −1.2 toward youth). The shipped thumb model must carry no weight along the subject axes and score the channel's own thumbnails only by folds that never saw them", run: async () => {
     const f = "data/taste/magnates-media-thumb.json";
     if (!existsSync(f) || !existsSync("data/reference-index/thumbs.jsonl")) return true;
