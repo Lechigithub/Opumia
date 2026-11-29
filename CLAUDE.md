@@ -151,10 +151,12 @@ master −12.5 LUFS, limiter, and a second limiter pass after encoding when AAC 
   weak-stretch bar 4.57; 8 channel films held back. It rewards a family of dark cinematic documentaries, not fit to
   the line — a floor, not the goal. Build/prove: `npx tsx apps/cli/src/dev/referee-build.ts`.
 - **Thumbnail taste** (`agents/taste.ts`, `data/taste/<channel>-thumb.json`, `film-tools taste`): pro head (real vs ours
-  and degraded) × channel head (this channel vs the other four), on 154 real thumbnails. The heads are fitted with the
-  subject axes (gender, skin tone, age) projected out, so they cannot judge who is pictured. Never compare against a
-  channel thumbnail's own score (memorised): use `heldOutReal` (the channel's 37 by folds: 3.6–8.4, median 6.1; Nestlé
-  4.9). Probes: `dev/taste-probe.ts`, `dev/taste-subject.ts`.
+  and degraded) × channel head (this channel vs the other four), on 154 real thumbnails. Both heads are fitted with
+  who is pictured projected out (gender, skin tone, age and a bank of people attributes); the channel head also with
+  what it is about (topics, objects, places), since from 37 thumbnails it read topic as channel. Proof: the same
+  layout with 11 faces pasted in (`dev/taste-swaps.ts`, `dev/taste-fair.ts`). Never compare against a channel
+  thumbnail's own score (memorised): use `heldOutReal` (the channel's 37 by folds: 3.7–7.9, p10 5.0, median 5.9;
+  Nestlé 5.9). AI tests prompted on a channel thumbnail are near-copies of it: score them with that film held out.
 - **Script referee** (`tools/referee/script_referee.py`, `agents/script-referee.ts`): two measures on topic-free
   features — human (bars 0.70 under 600 words / 0.90 whole; blocks short scripts only) and channel (0.50 / 0.75).
 - **Type look** (`tools/world/type_look.py`): how a film sets its words (size, position, letter width, capitals,

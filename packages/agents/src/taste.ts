@@ -10,9 +10,10 @@
  * score = 10 × √(pro × channel). Measured on held-out groups (whole films / whole jobs never seen in training):
  * AUC per head and where our own work sits — written with the weights to data/taste/<channel>-<kind>.json.
  *
- * Limits (honest): a head can learn subject matter instead of craft (our films are about few topics); the degraded
- * negatives and the grouped hold-out are there to limit that, and the report says how well it generalises. It
- * measures distance to the reference, not "better than" it.
+ * Limits (honest): a head can learn subject matter instead of craft (our films are about few topics; the channel has
+ * 37 thumbnails). For thumbs, who is pictured is projected out of both heads and what it is about out of the channel
+ * head (ERASE); the degraded negatives and the grouped hold-out limit the rest. It measures distance to the reference,
+ * not "better than" it, and a picture made from a channel thumbnail scores like that thumbnail (memorised).
  */
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -32,8 +33,10 @@ export interface TasteModel {
   channelHead: Head;
   /** Held-out: our own work's scores and the real channel's scores (median, p10, p90 of the 0–10 score). */
   calibration: { ours: { median: number; p90: number; n: number }; real: { median: number; p10: number; n: number }; degraded: { median: number; n: number } };
-  /** Subject axes projected out before fitting (SUBJECT_AXES); the heads' weights carry no component along them. */
+  /** Subject axes / content groups projected out before fitting both heads; their weights carry no component along them. */
   erased?: string[];
+  /** The channel head's full list (erased + more) when it differs. */
+  erasedChannel?: string[];
   /** The target channel's real work, each scored by a model that never saw its group (grouped folds). */
   heldOutReal?: Array<{ id: string; score: number }>;
   trainedAt: string;
@@ -94,14 +97,14 @@ function auc(scores: number[], y: number[]): number {
 interface Sample { x: Float32Array; y: number; group: string; tag: "real" | "ours" | "degraded" | "other" }
 
 /** Grouped k-fold: held-out predictions for every sample (no group is ever in its own training fold). */
-function heldOut(samples: Sample[], k = 5): number[] {
+function heldOut(samples: Sample[], k = 5, lambda?: number): number[] {
   const groups = [...new Set(samples.map((s) => s.group))].sort();
   const fold = new Map(groups.map((g, i) => [g, i % k]));
   const out = new Array<number>(samples.length).fill(0.5);
   for (let f = 0; f < k; f++) {
     const tr = samples.filter((s) => fold.get(s.group) !== f);
     if (!tr.some((s) => s.y) || !tr.some((s) => !s.y)) continue;
-    const m = fit(tr.map((s) => s.x), tr.map((s) => s.y));
+    const m = fit(tr.map((s) => s.x), tr.map((s) => s.y), lambda === undefined ? {} : { lambda });
     samples.forEach((s, i) => {
       if (fold.get(s.group) === f) out[i] = predict(m, s.x);
     });
@@ -206,6 +209,136 @@ export async function subjectAxes(data: string): Promise<Array<{ name: string; u
   return out;
 }
 
+/**
+ * Content: who is pictured and what the story is about — never how the thumbnail is made. Three subject axes were not
+ * enough (2026-11-29): every Emma thumbnail, AI or real, scored 2.5–5.4 whatever its idea or finish, and pasting other
+ * faces over hers barely moved it (owner's chosen thumbnail 3.0–4.3 with nine different faces) — the channel head read
+ * her topic (AI, phones, servers, a toy shelf) as "Moon / Logically Answered", because MagnatesMedia's 37 thumbnails
+ * never covered it. Any topic is open to us, so the channel head must judge the channel's craft on any topic.
+ * `who`: each prompt against the mean of shots showing a person; `what`: each prompt against the mean of all shots.
+ * Expressions, logos, products-as-hero, arrows, text, glow, grade and layout are craft and are deliberately absent.
+ */
+export const CONTENT_CONCEPTS: { who: Record<string, string[]>; what: Record<string, string[]> } = {
+  who: {
+    woman: ["a photo of a woman"], man: ["a photo of a man"], girl: ["a photo of a girl"], boy: ["a photo of a boy"],
+    baby: ["a photo of a baby"], teen: ["a photo of a teenager"], young: ["a photo of a young adult"],
+    middle: ["a photo of a middle-aged person"], old: ["a photo of an elderly person"],
+    black: ["a photo of a Black person"], white: ["a photo of a white person"], eastAsian: ["a photo of an East Asian person"],
+    southAsian: ["a photo of a South Asian person"], latino: ["a photo of a Latino person"], arab: ["a photo of a Middle Eastern person"],
+    darkSkin: ["a person with dark skin"], lightSkin: ["a person with light skin"],
+    braids: ["a person with braided hair"], curly: ["a person with curly hair"], straight: ["a person with long straight hair"],
+    bald: ["a bald person"], blonde: ["a person with blonde hair"], grey: ["a person with grey hair"], redHair: ["a person with red hair"],
+    beard: ["a man with a beard"], moustache: ["a man with a moustache"], glasses: ["a person wearing glasses"],
+    earrings: ["a woman wearing earrings"], headscarf: ["a woman wearing a headscarf"], makeup: ["a woman wearing makeup"],
+    suit: ["a person wearing a suit"], casual: ["a person wearing a t-shirt"], uniform: ["a person in a uniform"], hat: ["a person wearing a hat"],
+  },
+  what: {
+    ai: ["artificial intelligence"], robot: ["a robot"], phone: ["a smartphone"], videoCall: ["a video call on a phone screen"],
+    laptop: ["a laptop computer"], screen: ["a computer screen"], servers: ["a server room in a data centre"], circuit: ["a circuit board"],
+    socialMedia: ["a social media app"], code: ["computer code on a screen"], vr: ["a virtual reality headset"], startup: ["a tech startup office"],
+    money: ["a pile of banknotes"], coins: ["gold coins"], chart: ["a stock market chart"], bank: ["a bank"], crypto: ["cryptocurrency"],
+    burger: ["a hamburger"], pizza: ["a pizza"], chicken: ["fried chicken"], chocolate: ["chocolate"], coffee: ["a cup of coffee"],
+    soda: ["a can of soda"], formula: ["a tin of baby formula"], medicine: ["a bottle of medicine"], pills: ["pills"],
+    handbag: ["a luxury handbag"], fashion: ["a fashion show"], perfume: ["a bottle of perfume"], sneakers: ["sneakers"],
+    toy: ["a toy in its packaging"], bricks: ["toy building bricks"], doll: ["a doll"], shelf: ["a supermarket shelf"], store: ["a shop interior"],
+    car: ["a car"], motorbike: ["a motorcycle"], plane: ["an airplane"], ship: ["a ship"], train: ["a train"], rocket: ["a rocket launch"],
+    city: ["a city skyline at night"], factory: ["a factory"], office: ["an office"], mansion: ["a mansion"], landmark: ["a famous landmark"],
+    soldiers: ["soldiers"], tank: ["a tank"], war: ["a war zone"], politician: ["a politician giving a speech"], flag: ["a national flag"],
+    court: ["a courtroom"], prison: ["a prison"], police: ["police officers"], hospital: ["a hospital"], drugs: ["illegal drugs"],
+    cigarettes: ["cigarettes"], alcohol: ["a bottle of alcohol"], nature: ["a forest"], ocean: ["the ocean"], desert: ["a desert"],
+    sport: ["a sports game"], game: ["a video game"], concert: ["a music concert"], cinema: ["a movie theatre"], animal: ["an animal"],
+    oil: ["an oil rig"], farm: ["a farm"], school: ["a classroom"], church: ["a church"], home: ["a living room at home"],
+  },
+};
+
+/** A generic vocabulary of things and places (COCO objects, Places-like scenes) added to the `what` group: "what is
+ *  pictured" without our choosing which topics matter. No effects, light, text or marks (those are craft). */
+export const OBJECT_WORDS = [
+  "bicycle", "bus", "truck", "boat", "traffic light", "fire hydrant", "stop sign", "bench", "bird", "cat", "dog",
+  "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe", "backpack", "umbrella", "tie", "suitcase",
+  "frisbee", "skis", "snowboard", "kite", "baseball bat", "skateboard", "surfboard", "tennis racket", "wine glass",
+  "cup", "fork", "knife", "spoon", "bowl", "banana", "apple", "sandwich", "orange", "broccoli", "carrot", "hot dog",
+  "donut", "cake", "chair", "couch", "potted plant", "bed", "dining table", "toilet", "television", "computer mouse",
+  "remote control", "keyboard", "microwave", "oven", "toaster", "sink", "refrigerator", "book", "clock", "vase",
+  "scissors", "teddy bear", "hair drier", "toothbrush",
+];
+export const PLACE_WORDS = [
+  "airport runway", "bakery", "bathroom", "bedroom", "bridge", "beach", "campus", "canyon", "casino", "castle",
+  "cliff", "construction site", "corridor", "cottage", "crosswalk", "dam", "dock", "field", "fountain", "garage",
+  "gas station", "glacier", "golf course", "greenhouse", "gym", "harbour", "highway", "hotel lobby", "ice rink", "island",
+  "jungle", "kitchen", "laboratory", "lake", "library", "lighthouse", "market", "mine", "mountain", "museum",
+  "nightclub", "park", "parking lot", "pier", "playground", "port", "power plant", "railway station", "restaurant",
+  "river", "road", "ruins", "shopping mall", "skyscraper", "slum", "stadium", "street", "subway", "swimming pool",
+  "temple", "tower", "valley", "vineyard", "volcano", "warehouse", "waterfall", "wheat field",
+];
+
+export type ContentGroup = "who" | "what";
+/** The content axes in picture space (CONTENT_CONCEPTS, and OBJECT_WORDS / PLACE_WORDS in `what`), orthonormal. Each
+ *  is the mean of the reference shots most like its prompt minus the mean of its base (people for `who`, all shots for
+ *  `what`); a direction mostly spanned by earlier ones is skipped (residual under `keep` of its length), so
+ *  near-synonyms add no random dimensions. */
+export async function contentAxes(data: string, groups: ContentGroup[] = ["who", "what"], keep = 0.35): Promise<Array<{ name: string; u: Float32Array }>> {
+  const ix = await loadReferenceIndex(data);
+  if (!ix) throw new Error("no reference index");
+  const concepts: Record<string, string[]> = { person: PERSON };
+  for (const g of groups) {
+    for (const [n, p] of Object.entries(CONTENT_CONCEPTS[g])) concepts[`${g}:${n}`] = p;
+    if (g === "what") for (const w of [...OBJECT_WORDS, ...PLACE_WORDS]) concepts[`what:${w}`] ??= [`a photo of a ${w}`];
+  }
+  const t = await conceptVectors(data, concepts);
+  const rows: number[] = [];
+  for (let i = 0; i < ix.shotOk.length; i++) if (ix.shotOk[i]) rows.push(i);
+  // one pass: every shot's similarity to every concept
+  const names = Object.keys(concepts);
+  const sims = names.map(() => new Float32Array(rows.length));
+  rows.forEach((i, k) => {
+    const r = row(ix.shotVec, i);
+    names.forEach((n, c) => { const tv = t[n]!; let s = 0; for (let d = 0; d < DIM; d++) s += r[d]! * tv[d]!; sims[c]![k] = s; });
+  });
+  const meanOf = (ks: number[]) => { const u = new Float64Array(DIM); for (const k of ks) { const r = row(ix.shotVec, rows[k]!); for (let d = 0; d < DIM; d++) u[d]! += r[d]! / ks.length; } return u; };
+  const topK = (s: Float32Array, among: number[], q: number) => [...among].sort((a, b) => s[b]! - s[a]!).slice(0, Math.max(20, Math.floor(among.length * q)));
+  const all = rows.map((_, k) => k);
+  const pS = sims[names.indexOf("person")]!;
+  const people = topK(pS, all, 0.3);
+  const base = { who: meanOf(people), what: meanOf(all) };
+  const dotv = (x: ArrayLike<number>, y: ArrayLike<number>) => { let s = 0; for (let d = 0; d < DIM; d++) s += x[d]! * y[d]!; return s; };
+  const out: Array<{ name: string; u: Float32Array }> = [];
+  for (const n of names) {
+    if (n === "person") continue;
+    const g = n.split(":")[0] as ContentGroup;
+    const u = meanOf(topK(sims[names.indexOf(n)]!, g === "who" ? people : all, g === "who" ? 0.05 : 0.01));
+    for (let d = 0; d < DIM; d++) u[d]! -= base[g][d]!;
+    const n0 = Math.sqrt(dotv(u, u));
+    for (const p of out) { const c = dotv(u, p.u); for (let d = 0; d < DIM; d++) u[d]! -= c * p.u[d]!; }
+    const n1 = Math.sqrt(dotv(u, u));
+    if (n1 < keep * n0) continue;
+    out.push({ name: n, u: Float32Array.from(u, (v) => v / n1) });
+  }
+  return out;
+}
+
+/** What the thumb heads never see by default. Both: who is pictured (the three subject axes and the `who` bank). The
+ *  channel head also: what the story is about (`what`), since it learns "this channel vs the others" from 37 against
+ *  117 thumbnails and otherwise reads topic as channel. The pro head keeps topic: real vs ours/degraded is not a topic
+ *  contrast, and erasing topic there too marked the owner's chosen Emma thumbnail down (4.5 → 4.1, 2026-11-29). */
+export const ERASE = { both: [...Object.keys(SUBJECT_AXES), "who"], channel: ["what"] };
+
+/** The named subject axes (SUBJECT_AXES keys) and content groups ("who", "what"), as one orthonormal set. */
+export async function nuisanceAxes(data: string, names: string[]): Promise<Array<{ name: string; u: Float32Array }>> {
+  const subj = (await subjectAxes(data)).filter((a) => names.includes(a.name));
+  const groups = (["who", "what"] as const).filter((g) => names.includes(g));
+  const content = groups.length ? await contentAxes(data, [...groups]) : [];
+  const out = [...subj];
+  for (const a of content) {
+    const u = Float64Array.from(a.u);
+    for (const p of out) { let c = 0; for (let d = 0; d < DIM; d++) c += u[d]! * p.u[d]!; for (let d = 0; d < DIM; d++) u[d]! -= c * p.u[d]!; }
+    let n = 0; for (let d = 0; d < DIM; d++) n += u[d]! * u[d]!;
+    n = Math.sqrt(n);
+    if (n > 0.2) out.push({ name: a.name, u: Float32Array.from(u, (v) => v / n) });
+  }
+  return out;
+}
+
 /** x with the given orthonormal axes projected out. */
 export function eraseAxes(x: Float32Array, axes: Array<{ u: Float32Array }>): Float32Array {
   const y = Float32Array.from(x);
@@ -219,7 +352,7 @@ export function eraseAxes(x: Float32Array, axes: Array<{ u: Float32Array }>): Fl
 
 /** `excludeFilms` (reference film ids) and `excludeJobs` (our out/ folders) are left out of training entirely, so a
  *  referee can be tested on material the model never saw; `write: false` returns the model without saving it. */
-export async function trainTaste(o: { root: string; data: string; reference: string; channel: ChannelId; kind: TasteKind; log?: (s: string) => void; excludeFilms?: string[]; excludeJobs?: string[]; write?: boolean; /** subject axes to project out; default all of SUBJECT_AXES for thumbs, none for shots */ erase?: string[] }): Promise<TasteModel> {
+export async function trainTaste(o: { root: string; data: string; reference: string; channel: ChannelId; kind: TasteKind; log?: (s: string) => void; excludeFilms?: string[]; excludeJobs?: string[]; write?: boolean; /** subject axes (SUBJECT_AXES keys) and content groups ("who", "what") projected out for both heads; default ERASE.both for thumbs, none for shots */ erase?: string[]; /** projected out for the channel head only, on top of `erase`; default ERASE.channel for thumbs */ eraseChannel?: string[]; /** L2 strength of the channel head (default 1e-3) */ channelLambda?: number }): Promise<TasteModel> {
   const exFilms = new Set(o.excludeFilms ?? []);
   const log = o.log ?? (() => {});
   const ix = await loadReferenceIndex(o.data);
@@ -229,7 +362,7 @@ export async function trainTaste(o: { root: string; data: string; reference: str
   const degradeItems: Array<EmbedItem & { group: string }> = [];
   if (o.kind === "thumb") {
     ix.thumbs.forEach((t, i) => {
-      if (!ix.thumbOk[i]) return;
+      if (!ix.thumbOk[i] || exFilms.has(t.film)) return;
       real.push({ x: Float32Array.from(row(ix.thumbVec, i)), y: 1, group: t.film, tag: t.channel === o.channel ? "real" : "other" });
       for (const [j, d] of DEGRADES.entries()) if (t.channel === o.channel || (i + j) % 3 === 0) degradeItems.push({ file: path.join(o.reference, t.file), degrade: d, seed: i * 7 + j, group: t.film });
     });
@@ -259,29 +392,29 @@ export async function trainTaste(o: { root: string; data: string; reference: str
   const dv = await embedPictures({ root: o.root, data: o.data, items: degradeItems, log });
   const oursS: Sample[] = ours.flatMap((x, i) => (ov[i] ? [{ x: ov[i]!, y: 0, group: x.group, tag: "ours" as const }] : []));
   const degS: Sample[] = degradeItems.flatMap((x, i) => (dv[i] ? [{ x: dv[i]!, y: 0, group: x.group, tag: "degraded" as const }] : []));
-  const erase = o.erase ?? (o.kind === "thumb" ? Object.keys(SUBJECT_AXES) : []);
-  if (erase.length) {
-    const axes = (await subjectAxes(o.data)).filter((a) => erase.includes(a.name));
-    for (const s of [...real, ...oursS, ...degS]) s.x = eraseAxes(s.x, axes);
-    log(`  taste ${o.kind}: subject axes projected out — ${axes.map((a) => a.name).join(", ")}`);
-  }
+  const erase = o.erase ?? (o.kind === "thumb" ? ERASE.both : []);
+  const eraseCh = [...erase, ...(o.eraseChannel ?? (o.kind === "thumb" ? ERASE.channel : []))];
+  const axes = { pro: erase.length ? await nuisanceAxes(o.data, erase) : [], channel: eraseCh.length ? await nuisanceAxes(o.data, eraseCh) : [] };
+  if (eraseCh.length) log(`  taste ${o.kind}: projected out — pro head ${axes.pro.length} axes (${erase.join(", ") || "none"}), channel head ${axes.channel.length} (${eraseCh.join(", ")})`);
+  const erased = (s: Sample, head: "pro" | "channel"): Sample => (axes[head].length ? { ...s, x: eraseAxes(s.x, axes[head]) } : s);
 
   // pro head: all real vs ours + degraded. Degraded versions share their source film's group (never split across folds).
-  const proSet = [...real, ...oursS, ...degS];
+  const proSet = [...real, ...oursS, ...degS].map((s) => erased(s, "pro"));
   const proHeld = heldOut(proSet);
   const proAuc = auc(proHeld, proSet.map((s) => s.y));
   // channel head: this channel's real vs other channels' real.
-  const chSet = real.map((s) => ({ ...s, y: s.tag === "real" ? 1 : 0 }));
-  const chHeld = heldOut(chSet);
+  const chSet = real.map((s) => ({ ...erased(s, "channel"), y: s.tag === "real" ? 1 : 0 }));
+  const chLambda = o.channelLambda;
+  const chHeld = heldOut(chSet, 5, chLambda);
   const chAuc = auc(chHeld, chSet.map((s) => s.y));
   const proM = fit(proSet.map((s) => s.x), proSet.map((s) => s.y));
-  const chM = fit(chSet.map((s) => s.x), chSet.map((s) => s.y));
+  const chM = fit(chSet.map((s) => s.x), chSet.map((s) => s.y), chLambda === undefined ? {} : { lambda: chLambda });
 
   // Calibration on held-out predictions: the channel head for ours/degraded is the full model's (they were never in
   // its training set); the pro head is held-out.
   const score = (pro: number, ch: number) => 10 * Math.sqrt(pro * ch);
-  const realCh = new Map(real.map((s, i) => [s, chHeld[i]!]));
-  const scored = proSet.map((s, i) => ({ s, v: score(proHeld[i]!, realCh.get(s) ?? predict(chM, s.x)) }));
+  // proSet starts with `real` in the same order as chSet; ours and degraded were never in the channel head's training
+  const scored = proSet.map((s, i) => ({ s, v: score(proHeld[i]!, i < real.length ? chHeld[i]! : predict(chM, erased(s, "channel").x)) }));
   const tagged = (t: Sample["tag"]) => scored.filter((x) => x.s.tag === t).map((x) => x.v);
   const model: TasteModel = {
     schemaVersion: 1, channel: o.channel, kind: o.kind,
@@ -293,6 +426,7 @@ export async function trainTaste(o: { root: string; data: string; reference: str
       degraded: { median: pct(tagged("degraded"), 0.5), n: tagged("degraded").length },
     },
     ...(erase.length ? { erased: erase } : {}),
+    ...(eraseCh.length > erase.length ? { erasedChannel: eraseCh } : {}),
     heldOutReal: scored.filter((x) => x.s.tag === "real").map((x) => ({ id: x.s.group, score: Math.round(x.v * 10) / 10 })),
     trainedAt: new Date().toISOString(),
   };

@@ -101,6 +101,42 @@ const cases: Case[] = [
     const held = new Set((m.heldOutReal ?? []).map((x) => x.id));
     return Object.keys(SUBJECT_AXES).every((k) => m.erased?.includes(k)) && flat && channelThumbs.every((t) => held.has(t.film));
   } },
+  { id: "taste-content", defect: "Emma thumbnails (2026-11-29): every one scored 2.5–5.4 whatever the idea or finish (owner's chosen 3.3, beating none of the channel's 37 held out), yet pasting nine other faces over hers left it at 3.0–4.3 and her face pasted into the channel's Nestlé layout scored 6.4. The channel head (37 MagnatesMedia vs 117 other-channel thumbnails) read her topic — AI, phones, a toy shelf — as another channel's, and marked the channel's own tech thumbnails down the same way (WhatsApp, Silk Road 4.0 held out). The thumb heads must carry no weight along who is pictured (both) or what it is about (channel head); the same layout must score about the same whoever is pasted in; the owner's chosen thumbnail must score inside the channel's held-out range while off-brief AI tests stay under the strong ones", run: async () => {
+    const R = process.env.OPUMIA_ROOT ?? ".";
+    const f = path.join(R, "data/taste/magnates-media-thumb.json");
+    if (!existsSync(f) || !existsSync(path.join(R, "data/reference-index/thumbs.jsonl"))) return true;
+    const { nuisanceAxes, ERASE, DIM, embedPictures, tasteHeads } = await import("@opumia/agents");
+    const m = JSON.parse(readFileSync(f, "utf8")) as import("@opumia/agents").TasteModel;
+    const data = path.join(R, "data");
+    const along = (w: number[], u: Float32Array) => { let s = 0; for (let d = 0; d < DIM; d++) s += w[d]! * u[d]!; return Math.abs(s); };
+    const pro = await nuisanceAxes(data, ERASE.both), ch = await nuisanceAxes(data, [...ERASE.both, ...ERASE.channel]);
+    const flat = pro.every((a) => along(m.pro.w, a.u) < 0.02) && ch.every((a) => along(m.channelHead.w, a.u) < 0.02);
+    const lists = ERASE.both.every((k) => m.erased?.includes(k)) && [...ERASE.both, ...ERASE.channel].every((k) => m.erasedChannel?.includes(k));
+    const held = (m.heldOutReal ?? []).filter((x) => x.id.startsWith("MM-")).map((x) => x.score);
+    const c = m.calibration;
+    const bands = c.degraded.median < c.ours.median && c.real.median - c.degraded.median >= 2;
+    const score = async (files: string[]) => (await embedPictures({ root: R, data, items: files.map((file) => ({ file })) })).map((v) => (v ? tasteHeads(m, v).score : NaN));
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    let probes = true;
+    const owner = path.join(R, "out/hand-emma/thumbnail_16x9.jpg");
+    if (existsSync(owner)) probes &&= (await score([owner]))[0]! >= Math.min(...held);
+    const gen = path.join(R, "out/ai-thumb-test/gen");
+    if (existsSync(gen)) {
+      const s = await score(["00", "01", "02", "03", "04", "05", "08", "09", "10", "11", "06", "07"].map((k) => path.join(gen, `g${k}.jpg`)));
+      probes &&= mean(s.slice(-2)) < mean(s.slice(0, -2)) - 1;
+    }
+    const sw = path.join(R, "out/taste-fair/swaps");   // made by dev/taste-swaps.ts
+    if (existsSync(sw)) {
+      const files = readdirSync(sw).filter((x) => x.endsWith(".jpg") && !x.includes("zzorig"));
+      const s = await score(files.map((x) => path.join(sw, x)));
+      const rows = new Map<string, number[]>();
+      files.forEach((x, i) => (rows.get(x.split("__")[0]!) ?? rows.set(x.split("__")[0]!, []).get(x.split("__")[0]!)!).push(s[i]!));
+      const spread = mean([...rows.values()].map((r) => Math.max(...r) - Math.min(...r)));
+      const off = (face: string) => mean(files.flatMap((x, i) => (x.endsWith(`__${face}.jpg`) ? [s[i]! - mean(rows.get(x.split("__")[0]!)!)] : [])));
+      probes &&= spread <= 1.0 && off("emmaReal") > -0.15 && off("emmaAI") > -0.15;   // old model: spread 1.33
+    }
+    return flat && lists && bands && probes;
+  } },
 ];
 let failed = 0;
 for (const c of cases) {
