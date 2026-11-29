@@ -166,6 +166,8 @@ of a blurred one) and `finish.grain` / `finish.sharpen`. Never blur a background
   halves of two faces (`half`) to show a change; tint one side of a split cold and the other warm.
 - **Faces:** a named person is shown only with a picture that is verifiably them. A stock face never stands in for a
   real person. If the only photo of someone is flat, a frame from the press footage usually has a stronger moment.
+- **The taste does not judge who is pictured or the topic** (2026-11-29): the same layout scores about the same
+  whoever is in it, and a story the channel never covered is not marked down for it. Judge the idea and the finish.
 - **Measured on the channel's 37 thumbnails and two hand rebuilds (2026-11-28, `film-tools taste`):** its highest
   (8.2, 7.7, 7.6, 7.6) share one build — one face or one object huge and centred, cropped by the frame edge (never a
   flat edge where the source photo ends), a hot colour glow behind it, props on both sides that tell the turn (two
