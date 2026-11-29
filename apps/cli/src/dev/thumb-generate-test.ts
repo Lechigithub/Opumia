@@ -82,7 +82,7 @@ const credits = aiPackagingCredits([{ kind: "thumbnail", file: "thumbnail.jpg", 
 check("credits are kind thumbnail/cover and marked AI-generated", credits.length === 2 && credits[0]!.kind === "thumbnail" && credits[1]!.kind === "cover" && credits.every((c) => /AI-generated/.test(c.license) && /AI-generated/.test(c.note)));
 check("the gate passes generated packaging, refuses it in the film", aiInFilm(credits, ["img/real.jpg"]).length === 0 && aiInFilm(credits, ["img/real.jpg", "img/thumbnail.jpg"]).length === 1);
 const disc = aiDisclosure([{ kind: "thumbnail", gen }]);
-check("description line + altered/synthetic label when a real person is shown", Boolean(disc && /generative AI/.test(disc.line) && /GPT Image 2.6/.test(disc.line) && /real footage and pictures/.test(disc.line) && disc.alteredOrSyntheticLabel) && aiDisclosure([{ kind: "cover", gen: { ...gen, person: undefined } as never }])?.alteredOrSyntheticLabel === false && aiDisclosure([]) === null);
+check("description line, and no altered/synthetic label for packaging (it covers the video; owner 2026-11-29)", Boolean(disc && /generative AI/.test(disc.line) && /GPT Image 2.6/.test(disc.line) && /real footage and pictures/.test(disc.line) && !disc.alteredOrSyntheticLabel) && aiDisclosure([{ kind: "cover", gen: { ...gen, person: undefined } as never }])?.alteredOrSyntheticLabel === false && aiDisclosure([]) === null);
 
 // 7. the Higgsfield client: credentials only in the Authorization header to Higgsfield, never to the upload URL or in a URL
 {

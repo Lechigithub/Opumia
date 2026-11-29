@@ -111,7 +111,8 @@ const cases: Case[] = [
     return measured && !noLimit.ok && !over.ok && sent === 0
       && likenessIssue("Emma", 0.84) !== null && likenessIssue("Emma", null) !== null && likenessIssue("Emma", 0.85) === null
       && slopVerdict(clean).clean && !slopVerdict(clean.slice(1)).clean
-      && Boolean(disc?.alteredOrSyntheticLabel && /generative AI/.test(disc.line));
+      // owner (2026-11-29): no YouTube AI label for packaging alone — the label covers the video, the film has no AI
+      && Boolean(disc && !disc.alteredOrSyntheticLabel && /generative AI/.test(disc.line));
   } },
   { id: "taste-subject", defect: "AI Emma thumbnail (2026-11-29): laid out 1:1 like the channel's Nestlé thumbnail it scored 3.4 against a quoted 7.2 — the 7.2 was the model scoring a picture it was trained on (held out, Nestlé scores 4.6), and the thumb heads moved with who is pictured (channel head −1.0 logit toward a woman, −1.2 toward youth). The shipped thumb model must carry no weight along the subject axes and score the channel's own thumbnails only by folds that never saw them", run: async () => {
     const f = "data/taste/magnates-media-thumb.json";

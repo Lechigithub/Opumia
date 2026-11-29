@@ -29,7 +29,8 @@ retired the old pipeline is `docs/PLATFORM-AUDIT.md`. History is never instructi
     skill), never a layout of parts.
   - **Credited, not labelled:** the thumbnail's credit is marked AI-generated (kind `thumbnail` or `cover`; the gate
     refuses any generated picture used in the film). YouTube's altered or synthetic content label covers the video,
-    and AI help with a thumbnail needs no disclosure, so it stays off for a film with no AI. The thumbnail must not
+    and AI help with a thumbnail needs no disclosure, so it stays off for a film with no AI, and the YouTube
+    description carries no AI line (owner, 2026-11-29). The thumbnail must not
     mislead about what the film delivers (YouTube's spam and clickbait policy).
   - A 9:16 film opens on its cover, so an AI cover is that film's first frame.
 - Audio may be generated; it is marked as such in the credits.
@@ -109,7 +110,7 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
 7. **Fresh eyes** (`after.ts`, in parallel): the viewer QA agent (`qa.md`), the picture referee, the packaging agent
    (`packaging.md`: title, thumbnail composited from real pictures or generated with GPT Image 2.6 via Higgsfield
    (`agents/thumb-generate.ts`: inside the film's spend limit, a real person's likeness ≥ 0.85 by FaceNet
-   `tools/thumb/likeness.py`, every image inspected full size for slop, credited and disclosed), description, tags,
+   `tools/thumb/likeness.py`, every image inspected full size for slop, credited in our own files; no AI line in the YouTube description), description, tags,
    pinned comment). Their issues go back to
    the finisher once (`TELLS.md`). Every thumbnail render is **taste-polished** (`thumb-polish.ts`, no model): hero
    size, mirroring, glow and the channel's finish (`tools/thumb/finish.py`), kept only where the trained thumbnail taste

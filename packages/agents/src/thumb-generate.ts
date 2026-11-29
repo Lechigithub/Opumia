@@ -10,7 +10,8 @@
  *               tools/thumb/likeness.py). A face that cannot be checked fails.
  *  inspection   every image is looked at full size (quadrants at source resolution) by a judge with the slop
  *               checklist: faces, eyes, teeth, hands, lettering, logos, crowds, skin tone, off-brief additions.
- *  disclosure   the credit (kind thumbnail / cover, marked AI-generated) and the description line.
+ *  disclosure   the credit (kind thumbnail / cover, marked AI-generated), kept in our own files; nothing in the
+ *               YouTube description and no AI label (owner, 2026-11-29).
  *
  * Keys: HF_API_KEY_ID, HF_API_KEY_SECRET (names in .env.example, values from Keychain via apps/cli/src/keys.ts). They are
  * read from the environment at call time, sent only in the Authorization header, and never logged.
@@ -254,13 +255,17 @@ export function aiPackagingCredits(items: Array<{ kind: "thumbnail" | "cover"; f
   }));
 }
 
-/** The description line, and whether YouTube's altered or synthetic content label must be set at upload. */
+/** An internal record of the generated packaging (kept in publish.json, never put in the YouTube description), and
+ *  whether YouTube's altered or synthetic content label is needed (never for packaging alone: the label covers the
+ *  video, and the film has no generated pixels). */
 export function aiDisclosure(items: Array<{ kind: "thumbnail" | "cover"; gen: GeneratedInfo }>): { line: string; alteredOrSyntheticLabel: boolean } | null {
   if (!items.length) return null;
   const what = [...new Set(items.map((x) => x.kind))].join(" and ");
   const people = [...new Set(items.map((x) => x.gen.person).filter((p): p is string => Boolean(p)))];
   return {
     line: `The ${what} of this video ${items.length > 1 && what.includes(" and ") ? "were" : "was"} made with generative AI (${items[0]!.gen.model})${people.length ? `, showing ${people.join(" and ")} from real footage of them` : ""}. The film itself uses only real footage and pictures.`,
-    alteredOrSyntheticLabel: people.length > 0,
+    // owner (2026-11-29): YouTube's label covers the video, and AI help with a thumbnail or cover is exempt; the
+    // packaging is never in the film, so the label stays off for a film with no AI
+    alteredOrSyntheticLabel: false,
   };
 }
