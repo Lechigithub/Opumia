@@ -118,10 +118,20 @@ the **same concept and the same pictures**, re-laid for a tall frame, not squeez
    whichever the trained taste scores highest is what you see, and the result says what changed. So draw the hero
    **before** the pictures and words that must stay on top of it (polish never enlarges it over anything drawn
    earlier), and design your next render from the polished one.
+   **Or generate it** (`generate_thumbnail`, GPT Image 2.6, when it is offered) — when the channel's idea for this
+   film is a scene no real picture shows. It is paid and counts against the film's spend limit (at most eight images):
+   write one prompt for the one fused idea, list the exact words (or none), send the real pictures it must follow as
+   references (the real logo, the product), and for a real person send their verified frames as `person.slots`. Each
+   image comes back measured like a render, with the person's likeness (≥ 0.85 or it cannot be submitted), and it is
+   also a picture: if it faked a logo or emblem, composite the real one over it with `render_thumbnail`.
 6. **Compare and fix** (`critique_thumbnail`): it is set next to the three real thumbnails whose ideas are nearest;
    apply its fixes, most important first.
-7. **Test it blind** (`imposter_test`, three runs). Fix what gave it away.
-8. **Submit** the title and the thumbnail that work together (and, for a 9:16 film, its cover: `coverId`) — at the level the critic gives the channel's own thumbnails or better (measured: about 4.5/10 — the critic is hard on everything).
+7. **Inspect it full size** (`inspect_full_size`) — every render or cover you mean to submit, generated or not. The
+   whole image and its four quarters at source resolution go to an independent judge: faces, eyes, teeth, hands,
+   lettering (and any word not asked for), logos, crowds, a real person's skin tone, features and hair, anything
+   off-brief. A defect blocks it: regenerate, or cover the fault with real pixels.
+8. **Test it blind** (`imposter_test`, three runs). Fix what gave it away.
+9. **Submit** the title and the thumbnail that work together (and, for a 9:16 film, its cover: `coverId`) — at the level the critic gives the channel's own thumbnails or better (measured: about 4.5/10 — the critic is hard on everything).
 
 ## Compositing a scene from real pictures
 

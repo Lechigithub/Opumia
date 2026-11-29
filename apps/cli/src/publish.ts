@@ -7,6 +7,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { aiDisclosure, aiPackagingCredits, hasHiggsfieldKeys, higgsfieldGenerator, type GeneratedInfo } from "@opumia/agents";
 import { Ladders, producedJobs, checkPackage, withoutClaims, ensureQualityBand, ensureThumbBand, ensureThumbCraft, isUsable, packagingAgent, thumbnailImposter, writePublishingText, type PackagingReport } from "@opumia/agents";
 import type { FactSheet, FilmDesignSystem, LibraryIndex, ResolutionReport, Storyboard, TimedScript } from "@opumia/contracts";
 import { renderThumbnailScene } from "@opumia/motion-engine";
@@ -125,6 +126,9 @@ async function agentPackage(o: PublishOptions, ex: ExemplarIndex, exDir: string)
     // The agent only hands back pictures from this same list.
     pictures: { ...tools, brief: (p) => tools.brief(p as ThumbPicture) },
     cover: o.board.aspect === "9:16",
+    // owner, 2026-11-29: the thumbnail and cover may be generated (GPT Image 2.6 via Higgsfield), inside the film's
+    // spend limit; offered only when the keys are there (OPUMIA_THUMB_GENERATE=0 turns it off)
+    ...(hasHiggsfieldKeys() && process.env.OPUMIA_THUMB_GENERATE !== "0" ? { generate: higgsfieldGenerator() } : {}),
     render: async (r) => {
       // Rendered at twice the size and brought down with a sharp filter (crisper edges and type), then a light
       // unsharp mask and film grain on the real pixels — the channel's thumbnails are sharp and textured.
@@ -203,8 +207,15 @@ async function agentPackage(o: PublishOptions, ex: ExemplarIndex, exDir: string)
       if (!chk.ok) log(`  ! package check still: ${chk.issues.slice(0, 3).join("; ")}`);
     }
   }
-  const thumbCredits = [...new Set([...(th?.slots ?? []), ...(cv?.slots ?? [])])].map((k) => tools.pics[k]?.credit).filter((c): c is ThumbCredit => Boolean(c));
-  await writeFiles(o, text, thumbCredits);
+  const thumbCredits = [...new Set([...(th?.slots ?? []), ...(cv?.slots ?? [])])].map((k) => tools.pics[k]?.credit).filter((c): c is ThumbCredit => Boolean(c) && c!.origin !== "generated");
+  // Generated packaging is credited (kind thumbnail / cover, marked AI-generated: the gate passes it as packaging and
+  // refuses it in the film) and disclosed in the description. Rewritten every time, so a real-picture package clears it.
+  const aiItems = [...(th?.generated ? [{ kind: "thumbnail" as const, file: path.basename(thumbnailPath), gen: th.generated }] : []), ...(cv?.generated ? [{ kind: "cover" as const, file: "cover_9x16.jpg", gen: cv.generated }] : [])];
+  await mkdir(path.join(o.jobDir, "credits"), { recursive: true });
+  await atomic(path.join(o.jobDir, "credits", "packaging.json"), JSON.stringify(aiPackagingCredits(aiItems), null, 1) + "\n");
+  const disclosure = aiDisclosure(aiItems);
+  if (disclosure?.alteredOrSyntheticLabel) log(`  ! packaging: a real person is shown in generated packaging — set YouTube's altered or synthetic content label at upload`);
+  await writeFiles(o, text, thumbCredits, disclosure?.line);
   await atomic(
     path.join(o.jobDir, "publish.json"),
     JSON.stringify(
@@ -218,8 +229,9 @@ async function agentPackage(o: PublishOptions, ex: ExemplarIndex, exDir: string)
         pinnedComment: text.pinnedComment,
         // build list 5, item 4: packaging's craft measures (words on the thumbnail, what the title promises, realness)
         craft: report.craft ?? null,
-        thumbnail: th ? { concept: th.concept, render: th.id, words: th.words ?? null, ...(th.noWordsBecause ? { noWordsBecause: th.noWordsBecause } : {}), renders: report.renders, passedImposterTest: th.imposter ? !th.imposter.spotted : null, spottedConfidence: th.imposter?.confidence ?? null, tells: th.imposter?.tells ?? [], outsideBand: th.issues, colourfulness: Math.round(th.colourfulness), pictures: th.slots.map((k) => ({ slot: k, depicts: tools.pics[k]?.depicts, ...tools.pics[k]?.credit })), generatedImagery: false } : null,
-        cover: cv ? { concept: cv.concept, render: cv.id, words: cv.words ?? null, outsideBand: cv.issues, colourfulness: Math.round(cv.colourfulness), pictures: cv.slots.map((k) => ({ slot: k, depicts: tools.pics[k]?.depicts, ...tools.pics[k]?.credit })), generatedImagery: false } : null,
+        thumbnail: th ? { concept: th.concept, render: th.id, words: th.words ?? null, ...(th.noWordsBecause ? { noWordsBecause: th.noWordsBecause } : {}), renders: report.renders, passedImposterTest: th.imposter ? !th.imposter.spotted : null, spottedConfidence: th.imposter?.confidence ?? null, tells: th.imposter?.tells ?? [], outsideBand: th.issues, colourfulness: Math.round(th.colourfulness), pictures: th.slots.map((k) => ({ slot: k, depicts: tools.pics[k]?.depicts, ...tools.pics[k]?.credit })), generatedImagery: Boolean(th.generated), generated: genOf(th.generated), inspection: th.inspection ? { clean: th.inspection.clean, defects: th.inspection.defects } : null } : null,
+        cover: cv ? { concept: cv.concept, render: cv.id, words: cv.words ?? null, outsideBand: cv.issues, colourfulness: Math.round(cv.colourfulness), pictures: cv.slots.map((k) => ({ slot: k, depicts: tools.pics[k]?.depicts, ...tools.pics[k]?.credit })), generatedImagery: Boolean(cv.generated), generated: genOf(cv.generated), inspection: cv.inspection ? { clean: cv.inspection.clean, defects: cv.inspection.defects } : null } : null,
+        aiDisclosure: disclosure,
         agent: { accepted: report.pass, ...report.agent, seconds: Math.round((Date.now() - t0) / 1000), usd: Math.round(usd * 1000) / 1000 },
         checks: [...text.checks, ...(chk.ok ? ["package matches the film"] : chk.issues.map((i) => `ISSUE: ${i}`))],
       },
@@ -230,8 +242,10 @@ async function agentPackage(o: PublishOptions, ex: ExemplarIndex, exDir: string)
   return { thumbnailPath: th && existsSync(thumbnailPath) ? thumbnailPath : null, usd };
 }
 
-/** Description, tags and pinned comment files (shared by both paths). */
-async function writeFiles(o: PublishOptions, text: { hook: string; summary: string; tags: string[]; hashtags: string[]; pinnedComment: string }, thumbCredits: ThumbCredit[]) {
+const genOf = (g?: GeneratedInfo) => (g ? { model: g.model, provider: g.provider, prompt: g.prompt, ...(g.person ? { person: g.person, likeness: g.likeness ?? null } : {}) } : null);
+
+/** Description, tags and pinned comment files (shared by both paths). `aiLine`: the disclosure of generated packaging. */
+async function writeFiles(o: PublishOptions, text: { hook: string; summary: string; tags: string[]; hashtags: string[]; pinnedComment: string }, thumbCredits: ThumbCredit[], aiLine?: string) {
   const chapters: Array<{ at: number; title: string }> = [];
   let prev: string | undefined;
   for (const sg of o.script.segments) {
@@ -251,6 +265,8 @@ async function writeFiles(o: PublishOptions, text: { hook: string; summary: stri
     "",
     text.summary,
     "",
+    // near the top: the description is cut at 4,900 characters, the disclosure never is
+    ...(aiLine ? [aiLine, ""] : []),
     ...(chapters.length > 1 ? ["Chapters:", ...chapters.map((c) => `${ts(c.at)} ${c.title}`), ""] : []),
     ...(sources.length ? ["Sources:", ...sources.map((s) => `- ${s.title ? `${s.title}: ` : ""}${s.url}`), ""] : []),
     ...(press.length ? [`This video includes brief excerpts and images from ${press.slice(0, 12).join(", ")} for the purposes of commentary, criticism and news reporting (fair use). All rights remain with their owners.`, ""] : []),

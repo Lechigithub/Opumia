@@ -62,7 +62,8 @@ retired the old pipeline is `docs/PLATFORM-AUDIT.md`. History is never instructi
   user to run this in macOS Terminal, outside the Claude app, and paste the key at the hidden prompt:
   `security add-generic-password -U -s opumia -a NAME -w`
 - **If a key may have leaked** (printed, committed, pasted), tell the user immediately to rotate it at the provider.
-- Names: `OPUMIA_ANTHROPIC_KEY` (Claude), `ELEVENLABS_API_KEY`, the stock/archive keys (`.env.example` lists them).
+- Names: `OPUMIA_ANTHROPIC_KEY` (Claude), `ELEVENLABS_API_KEY`, `HF_API_KEY_ID` + `HF_API_KEY_SECRET` (Higgsfield,
+  generated thumbnails and covers only), the stock/archive keys (`.env.example` lists them).
 
 ## Data safety (non-negotiable)
 
@@ -105,7 +106,10 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
    resumed, `film-finisher.md`): watches the film whole beside the reference, sends scenes back (`REBUILD.json`, up to
    three rounds), fixes seams, mixes, answers every FIX in `FIXES.md`, runs the gate.
 7. **Fresh eyes** (`after.ts`, in parallel): the viewer QA agent (`qa.md`), the picture referee, the packaging agent
-   (`packaging.md`: title, thumbnail from real pictures, description, tags, pinned comment). Their issues go back to
+   (`packaging.md`: title, thumbnail composited from real pictures or generated with GPT Image 2.6 via Higgsfield
+   (`agents/thumb-generate.ts`: inside the film's spend limit, a real person's likeness ≥ 0.85 by FaceNet
+   `tools/thumb/likeness.py`, every image inspected full size for slop, credited and disclosed), description, tags,
+   pinned comment). Their issues go back to
    the finisher once (`TELLS.md`). Every thumbnail render is **taste-polished** (`thumb-polish.ts`, no model): hero
    size, mirroring, glow and the channel's finish (`tools/thumb/finish.py`), kept only where the trained thumbnail taste
    rises; a 9:16 cover takes its thumbnail's mirroring, glow and finish. Proof: `dev/thumb-polish-test.ts` (Eiffel draft
@@ -197,6 +201,7 @@ pnpm opumia build-reference-index         # → data/reference-index/ (SigLIP, ~
 pnpm opumia build-exemplars --channel magnates-media
 npx tsx apps/cli/src/dev/regressions.ts   # the regression suite (offline, no API)
 npx tsx apps/cli/src/dev/film-agent-test.ts
+npx tsx apps/cli/src/dev/thumb-generate-test.ts  # generated packaging, mocked generator (offline)
 ~/lechi_tts/venv/bin/python -I tools/world/type_look.py check <name> <film.mp4>
 ```
 Python tools run with `~/lechi_tts/venv/bin/python -I` (or `OPUMIA_PY`), from the repository root.
