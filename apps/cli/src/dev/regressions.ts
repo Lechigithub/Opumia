@@ -79,6 +79,18 @@ const cases: Case[] = [
     const bad = validatePlan({ world: "x", signatureObject: "the real ledger", scenes: [{ id: "s01", from: 0, to: 5, words: "w", idea: "i", seen: "s", expo: 0.1 }] } as never, 5, 5);
     return rows.length >= 10 && /32–34/.test(r.stdout ?? "") && bad.some((e: string) => e.includes("expo"));
   } },
+  { id: "taste-subject", defect: "AI Emma thumbnail (2026-11-29): laid out 1:1 like the channel's Nestlé thumbnail it scored 3.4 against a quoted 7.2 — the 7.2 was the model scoring a picture it was trained on (held out, Nestlé scores 4.6), and the thumb heads moved with who is pictured (channel head −1.0 logit toward a woman, −1.2 toward youth). The shipped thumb model must carry no weight along the subject axes and score the channel's own thumbnails only by folds that never saw them", run: async () => {
+    const f = "data/taste/magnates-media-thumb.json";
+    if (!existsSync(f) || !existsSync("data/reference-index/thumbs.jsonl")) return true;
+    const { subjectAxes, SUBJECT_AXES, DIM } = await import("@opumia/agents");
+    const m = JSON.parse(readFileSync(f, "utf8")) as { erased?: string[]; pro: { w: number[] }; channelHead: { w: number[] }; heldOutReal?: Array<{ id: string; score: number }> };
+    const axes = await subjectAxes("data");
+    const along = (w: number[], u: Float32Array) => { let s = 0; for (let d = 0; d < DIM; d++) s += w[d]! * u[d]!; return Math.abs(s); };
+    const flat = axes.every((a) => along(m.pro.w, a.u) < 0.02 && along(m.channelHead.w, a.u) < 0.02);
+    const channelThumbs = readFileSync("data/reference-index/thumbs.jsonl", "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { film: string; channel: string }).filter((t) => t.channel === "magnates-media");
+    const held = new Set((m.heldOutReal ?? []).map((x) => x.id));
+    return Object.keys(SUBJECT_AXES).every((k) => m.erased?.includes(k)) && flat && channelThumbs.every((t) => held.has(t.film));
+  } },
 ];
 let failed = 0;
 for (const c of cases) {

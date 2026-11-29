@@ -32,6 +32,10 @@ export interface TasteModel {
   channelHead: Head;
   /** Held-out: our own work's scores and the real channel's scores (median, p10, p90 of the 0–10 score). */
   calibration: { ours: { median: number; p90: number; n: number }; real: { median: number; p10: number; n: number }; degraded: { median: number; n: number } };
+  /** Subject axes projected out before fitting (SUBJECT_AXES); the heads' weights carry no component along them. */
+  erased?: string[];
+  /** The target channel's real work, each scored by a model that never saw its group (grouped folds). */
+  heldOutReal?: Array<{ id: string; score: number }>;
   trainedAt: string;
 }
 
@@ -139,9 +143,83 @@ export function ourWork(root: string, kind: TasteKind, excludeJobs: string[] = [
   return res;
 }
 
+/**
+ * Subject axes: who is pictured, which is never craft. With only 154 real thumbnails (MagnatesMedia's 37 mostly men;
+ * women's faces mostly on Moon and Logically Answered; our own past thumbnails ~40 near-copies of one woman), a linear
+ * head on 1152 dimensions learned "a woman's face = not this channel / ours": the AI Emma build laid out 1:1 like the
+ * channel's Nestlé thumbnail scored 3.4, a lone woman on a plain background ~1.6 against a man's ~2.9 (2026-11-29).
+ * Each axis is a direction in picture space: SigLIP's text tower labels the reference's 68k shots that show a person,
+ * and the axis is the mean of the most "A" minus the most "B" (pictures, not text, so it sits where the pictures are).
+ * Projected out of every embedding before a thumb head is fitted, so the head cannot use it.
+ */
+export const SUBJECT_AXES: Record<string, [string[], string[]]> = {
+  gender: [["a photo of a woman", "a portrait of a woman", "a close-up of a woman's face"], ["a photo of a man", "a portrait of a man", "a close-up of a man's face"]],
+  skin: [["a portrait of a Black person", "a photo of a person with dark skin"], ["a portrait of a white person", "a photo of a person with light skin"]],
+  age: [["a portrait of a young person", "a photo of a young adult"], ["a portrait of an old person", "a photo of an elderly person"]],
+};
+const PERSON = ["a photo of a person", "a portrait of a person's face"];
+
+/** Text embeddings of prompt groups (tools/taste/concepts.py, local model), cached in data/.cache/taste/. */
+export async function conceptVectors(data: string, concepts: Record<string, string[]>): Promise<Record<string, Float32Array>> {
+  const { createHash } = await import("node:crypto");
+  const { spawnSync } = await import("node:child_process");
+  const { embedPython } = await import("@opumia/ingest");
+  const key = createHash("sha1").update(JSON.stringify(concepts)).digest("hex").slice(0, 16);
+  const file = path.join(data, ".cache", "taste", `concepts-${key}.json`);
+  let raw = await readFile(file, "utf8").then((t) => JSON.parse(t) as Record<string, number[]>, () => null);
+  if (!raw) {
+    const script = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../tools/taste/concepts.py");
+    const r = spawnSync(embedPython(), ["-I", script], { input: JSON.stringify({ concepts }), encoding: "utf8", maxBuffer: 64 << 20 });
+    if (r.status !== 0) throw new Error(`concepts.py failed: ${(r.stderr ?? "").slice(-400)}`);
+    raw = JSON.parse(r.stdout) as Record<string, number[]>;
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(`${file}.tmp`, JSON.stringify(raw));
+    await rename(`${file}.tmp`, file);
+  }
+  return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Float32Array.from(v)]));
+}
+
+/** The subject axes in picture space, orthonormal (Gram–Schmidt in SUBJECT_AXES order). */
+export async function subjectAxes(data: string): Promise<Array<{ name: string; u: Float32Array }>> {
+  const ix = await loadReferenceIndex(data);
+  if (!ix) throw new Error("no reference index");
+  const concepts: Record<string, string[]> = { person: PERSON };
+  for (const [n, [a, b]] of Object.entries(SUBJECT_AXES)) { concepts[`${n}:a`] = a; concepts[`${n}:b`] = b; }
+  const t = await conceptVectors(data, concepts);
+  const dotv = (x: ArrayLike<number>, y: ArrayLike<number>) => { let s = 0; for (let d = 0; d < DIM; d++) s += x[d]! * y[d]!; return s; };
+  const rows: number[] = [];
+  for (let i = 0; i < ix.shotOk.length; i++) if (ix.shotOk[i]) rows.push(i);
+  const pv = rows.map((i) => dotv(row(ix.shotVec, i), t.person!));
+  const pCut = [...pv].sort((a, b) => b - a)[Math.floor(pv.length * 0.3)]!;
+  const people = rows.filter((_, k) => pv[k]! >= pCut);
+  const out: Array<{ name: string; u: Float32Array }> = [];
+  for (const n of Object.keys(SUBJECT_AXES)) {
+    const diff = people.map((i) => ({ i, d: dotv(row(ix.shotVec, i), t[`${n}:a`]!) - dotv(row(ix.shotVec, i), t[`${n}:b`]!) })).sort((a, b) => a.d - b.d);
+    const q = Math.floor(diff.length * 0.15);
+    const u = new Float64Array(DIM);
+    for (const { i } of diff.slice(-q)) { const r = row(ix.shotVec, i); for (let d = 0; d < DIM; d++) u[d]! += r[d]! / q; }
+    for (const { i } of diff.slice(0, q)) { const r = row(ix.shotVec, i); for (let d = 0; d < DIM; d++) u[d]! -= r[d]! / q; }
+    for (const p of out) { const c = dotv(u, p.u); for (let d = 0; d < DIM; d++) u[d]! -= c * p.u[d]!; }
+    const norm = Math.sqrt(dotv(u, u));
+    out.push({ name: n, u: Float32Array.from(u, (v) => v / norm) });
+  }
+  return out;
+}
+
+/** x with the given orthonormal axes projected out. */
+export function eraseAxes(x: Float32Array, axes: Array<{ u: Float32Array }>): Float32Array {
+  const y = Float32Array.from(x);
+  for (const { u } of axes) {
+    let c = 0;
+    for (let d = 0; d < DIM; d++) c += y[d]! * u[d]!;
+    for (let d = 0; d < DIM; d++) y[d]! -= c * u[d]!;
+  }
+  return y;
+}
+
 /** `excludeFilms` (reference film ids) and `excludeJobs` (our out/ folders) are left out of training entirely, so a
  *  referee can be tested on material the model never saw; `write: false` returns the model without saving it. */
-export async function trainTaste(o: { root: string; data: string; reference: string; channel: ChannelId; kind: TasteKind; log?: (s: string) => void; excludeFilms?: string[]; excludeJobs?: string[]; write?: boolean }): Promise<TasteModel> {
+export async function trainTaste(o: { root: string; data: string; reference: string; channel: ChannelId; kind: TasteKind; log?: (s: string) => void; excludeFilms?: string[]; excludeJobs?: string[]; write?: boolean; /** subject axes to project out; default all of SUBJECT_AXES for thumbs, none for shots */ erase?: string[] }): Promise<TasteModel> {
   const exFilms = new Set(o.excludeFilms ?? []);
   const log = o.log ?? (() => {});
   const ix = await loadReferenceIndex(o.data);
@@ -181,6 +259,12 @@ export async function trainTaste(o: { root: string; data: string; reference: str
   const dv = await embedPictures({ root: o.root, data: o.data, items: degradeItems, log });
   const oursS: Sample[] = ours.flatMap((x, i) => (ov[i] ? [{ x: ov[i]!, y: 0, group: x.group, tag: "ours" as const }] : []));
   const degS: Sample[] = degradeItems.flatMap((x, i) => (dv[i] ? [{ x: dv[i]!, y: 0, group: x.group, tag: "degraded" as const }] : []));
+  const erase = o.erase ?? (o.kind === "thumb" ? Object.keys(SUBJECT_AXES) : []);
+  if (erase.length) {
+    const axes = (await subjectAxes(o.data)).filter((a) => erase.includes(a.name));
+    for (const s of [...real, ...oursS, ...degS]) s.x = eraseAxes(s.x, axes);
+    log(`  taste ${o.kind}: subject axes projected out — ${axes.map((a) => a.name).join(", ")}`);
+  }
 
   // pro head: all real vs ours + degraded. Degraded versions share their source film's group (never split across folds).
   const proSet = [...real, ...oursS, ...degS];
@@ -208,6 +292,8 @@ export async function trainTaste(o: { root: string; data: string; reference: str
       real: { median: pct(tagged("real"), 0.5), p10: pct(tagged("real"), 0.1), n: tagged("real").length },
       degraded: { median: pct(tagged("degraded"), 0.5), n: tagged("degraded").length },
     },
+    ...(erase.length ? { erased: erase } : {}),
+    heldOutReal: scored.filter((x) => x.s.tag === "real").map((x) => ({ id: x.s.group, score: Math.round(x.v * 10) / 10 })),
     trainedAt: new Date().toISOString(),
   };
   if (o.write === false) return model;
@@ -221,6 +307,12 @@ export async function trainTaste(o: { root: string; data: string; reference: str
 /** A model's 0–10 score for one embedding (the same formula as scoreTaste). */
 export function tasteOf(m: TasteModel, v: Float32Array): number {
   return Math.round(100 * Math.sqrt(predict(m.pro, v) * predict(m.channelHead, v))) / 10;
+}
+
+/** Both heads and the score for one embedding (probes and regressions). */
+export function tasteHeads(m: Pick<TasteModel, "pro" | "channelHead">, v: Float32Array): { score: number; pro: number; channel: number } {
+  const pro = predict(m.pro, v), channel = predict(m.channelHead, v);
+  return { score: 10 * Math.sqrt(pro * channel), pro, channel };
 }
 
 const models = new Map<string, Promise<TasteModel | null>>();

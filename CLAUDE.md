@@ -93,7 +93,8 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
    the finisher once (`TELLS.md`). Every thumbnail render is **taste-polished** (`thumb-polish.ts`, no model): hero
    size, mirroring, glow and the channel's finish (`tools/thumb/finish.py`), kept only where the trained thumbnail taste
    rises; a 9:16 cover takes its thumbnail's mirroring, glow and finish. Proof: `dev/thumb-polish-test.ts` (Eiffel draft
-   5.9 → 6.9; the hand-made Eiffel thumbnail with the same moves 7.5 vs the original's 7.2).
+   5.9 → 6.9; the hand-made Eiffel thumbnail with the same moves 7.5 — the original's "7.2" was in-sample; held out it
+   scores 6.0).
 8. **Gate passes → the film is registered** (`register.ts`): `data/produced.json`, `asset-usage.json` (pictures by
    source, beds, effects — the cooldown), `film-kits.json`, its type look and world profile, music credits in
    `LICENSES.md`.
@@ -133,6 +134,11 @@ master −12.5 LUFS, limiter, and a second limiter pass after encoding when AAC 
 - **Picture referee** (`apps/cli/src/referee/`, `data/referee/magnates-media-taste.json`): SigLIP heads; film bar 4.9,
   weak-stretch bar 4.57; 8 channel films held back. It rewards a family of dark cinematic documentaries, not fit to
   the line — a floor, not the goal. Build/prove: `npx tsx apps/cli/src/dev/referee-build.ts`.
+- **Thumbnail taste** (`agents/taste.ts`, `data/taste/<channel>-thumb.json`, `film-tools taste`): pro head (real vs ours
+  and degraded) × channel head (this channel vs the other four), on 154 real thumbnails. The heads are fitted with the
+  subject axes (gender, skin tone, age) projected out, so they cannot judge who is pictured. Never compare against a
+  channel thumbnail's own score (memorised): use `heldOutReal` (the channel's 37 by folds: 3.6–8.4, median 6.1; Nestlé
+  4.9). Probes: `dev/taste-probe.ts`, `dev/taste-subject.ts`.
 - **Script referee** (`tools/referee/script_referee.py`, `agents/script-referee.ts`): two measures on topic-free
   features — human (bars 0.70 under 600 words / 0.90 whole; blocks short scripts only) and channel (0.50 / 0.75).
 - **Type look** (`tools/world/type_look.py`): how a film sets its words (size, position, letter width, capitals,
