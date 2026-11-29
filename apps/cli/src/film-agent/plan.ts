@@ -60,6 +60,21 @@ export function filmMedia(job: string): Set<string> {
   const out = new Set<string>();
   const walk = (d: string) => { if (!existsSync(d)) return; for (const f of readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) { if (f.name !== "entries") walk(p); } else if (/\.(tsx?|jsx?)$/.test(f.name)) for (const m of mediaRefs(readFileSync(p, "utf8"))) out.add(m); } };
   walk(path.join(job, "src"));
+  // a file named in the code without its folder or extension (a helper builds the path: V("r_clip") → v/r_clip.mp4)
+  // is on screen too — otherwise the fair-use share and the credit checks miss it (hand Emma, 2026-11-28: 0 clips
+  // counted where 34 were drawn)
+  const text: string[] = [];
+  const read = (d: string) => { if (!existsSync(d)) return; for (const f of readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) { if (f.name !== "entries") read(p); } else if (/\.(tsx?|jsx?)$/.test(f.name)) text.push(readFileSync(p, "utf8")); } };
+  read(path.join(job, "src"));
+  const src = text.join("\n");
+  for (const dir of ["v", "img"]) {
+    const d = path.join(job, "public", dir);
+    if (!existsSync(d)) continue;
+    for (const f of readdirSync(d)) {
+      const stem = f.replace(/\.\w+$/, "");
+      if (stem.length >= 3 && new RegExp(`["'\`/]${stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`.]`).test(src)) out.add(`${dir}/${f}`);
+    }
+  }
   return out;
 }
 
