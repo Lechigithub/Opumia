@@ -12,9 +12,11 @@
 // The bar: ours passes when it is NOT the first pick of a majority of the judges AND the judges' median probability
 // on ours is below 50 % (chance is 1 in 6, ≈ 17 %).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { frameOf, readPlan, scaffoldMocks, type FilmPlan } from "./plan.js";
+import { recordStage } from "../../../../packages/motion-engine/src/hand/stamp.js";
 
 export const BLIND = {
   judges: 3, refs: 5, stills: 12, stillFrom: 0.1, stillTo: 0.9, stripS: 8, stripFps: 3, stripFrom: 0.45, scriptWords: 220,
@@ -252,12 +254,14 @@ export async function runBlind(o: { root: string; job: string; channel?: string;
   if (refs.length < BLIND.refs) { const r = report("film", null, [`only ${refs.length} channel films to compare with (Reference/MagnatesMedia with data/story-profile/*-films.json)`]); return { pass: false, verdict: null, report: r, dir, usd: 0 }; }
   const set = buildSet({ dir, aspect: frameOf(o.job).aspect, ours, refs, seed: path.basename(dir) + path.basename(o.job) });
   o.log?.(`  blind set: ${set.letters.length} films in ${path.relative(o.job, set.dir)} (ours is in key.json)`);
+  writeFileSync(path.join(dir, "round.json"), JSON.stringify({ mode: o.film ? "film" : "mocks", ...(o.film ? { film: path.relative(o.job, o.film), filmStamp: fileStamp(o.film) } : {}), at: new Date().toISOString() }, null, 1));
   if (o.judge === null) return { pass: false, verdict: null, report: `BLIND SET BUILT (no judges asked): ${set.dir}`, dir, usd: 0, typeLook: tl };
   const { js, usd } = await judgeAll(set, o.judge ?? sonnetJudge);
   const v = blindVerdict(js, set.ours);
   const extra = tl && !tl.pass ? [`TYPE LOOK: the words on the mocks are set like ${tl.tooClose.map((x) => `${x.film} (${x.distance})`).join(", ")} — closer than the channel's own films sit to each other; set them the way the channel set lines like these, in this subject's own type`] : [];
   const r = report("film", v, extra);
-  writeFileSync(path.join(dir, "verdict.json"), JSON.stringify({ verdict: v, judgements: js, typeLook: tl, usd }, null, 1));
+  writeFileSync(path.join(dir, "verdict.json"), JSON.stringify({ ...roundMeta(dir), verdict: v, judgements: js, typeLook: tl, usd, judges: "sonnet (API)" }, null, 1));
+  recordStage(o.job, { stage: "blind", mode: roundMeta(dir).mode ?? "mocks", pass: v.pass, picked: v.picked, medianP: v.medianP, round: path.basename(dir) });
   writeFileSync(path.join(o.job, "BLIND.md"), `# Blind check (${path.relative(o.job, dir)})\n\n${r}\n`);
   return { pass: v.pass && !extra.length, verdict: v, report: r, dir, usd, typeLook: tl };
 }
@@ -294,4 +298,48 @@ export function typeLookStills(root: string, job: string): { pass: boolean; tooC
   const frames = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".jpg")).map((f) => path.join(dir, f)) : [];
   if (r.status !== 0 || !frames.length) return { error: `the stills did not render: ${(r.stderr ?? "").split("\n").filter((l) => /error/i.test(l)).slice(0, 5).join(" | ")}` };
   return typeLookFrames(root, path.basename(job), frames, true) ?? { error: "the type look could not run (no channel band or no OCR)" };
+}
+
+// ---- the blind check as a gate check, with judges that need no API key (hand Uber, 2026-11-30: the only check that
+// asks "would the reference make this?" ran last, after three renders; it now gates the render and the film)
+/** size:mtime of a file — what a verdict was given on. */
+export const fileStamp = (f: string) => { try { const s = statSync(f); return `${s.size}:${Math.round(s.mtimeMs)}`; } catch { return ""; } };
+const roundMeta = (dir: string): { mode?: "film" | "mocks"; film?: string; filmStamp?: string } => { try { return JSON.parse(readFileSync(path.join(dir, "round.json"), "utf8")); } catch { return {}; } };
+export interface BlindRecord { dir: string; mode?: "film" | "mocks"; film?: string; filmStamp?: string; verdict: BlindVerdict; judges?: string }
+/** Every judged round of this film's blind check, newest first. */
+export function blindRounds(job: string): BlindRecord[] {
+  const base = path.join(job, "blind", "film");
+  if (!existsSync(base)) return [];
+  return readdirSync(base).filter((d) => /^round-\d+$/.test(d)).sort((a, b) => Number(b.slice(6)) - Number(a.slice(6))).flatMap((d) => {
+    const dir = path.join(base, d);
+    try { const v = JSON.parse(readFileSync(path.join(dir, "verdict.json"), "utf8")); return v.verdict ? [{ dir, ...roundMeta(dir), ...v }] : []; } catch { return []; }
+  });
+}
+/** The judge packet: only the set's frames, strips and transcripts, copied outside the project with a brief that
+ *  names nothing, so judges (subagents in a session when there is no API key) see what the paid judges see. */
+export function judgePacket(roundDir: string): string {
+  const key = JSON.parse(readFileSync(path.join(roundDir, "key.json"), "utf8")) as { ours: string; films: Record<string, string> };
+  const set: BlindSet = { dir: path.join(roundDir, "set"), letters: Object.keys(key.films).sort(), ours: key.ours, films: key.films, kind: "film" };
+  const out = path.join(tmpdir(), `blind-${Math.random().toString(36).slice(2, 10)}`);
+  mkdirSync(out, { recursive: true });
+  for (const f of readdirSync(set.dir)) if (/^(stills|strip|script)_[A-Z]\.(jpg|txt)$/.test(f)) copyFileSync(path.join(set.dir, f), path.join(out, f));
+  writeFileSync(path.join(out, "JUDGE.md"), `${JUDGE_BRIEF(set)}\n\nThe files are in this folder: stills_<letter>.jpg, strip_<letter>.jpg, script_<letter>.txt. Look at every image (each strip too) and read every transcript; use nothing else — no other file, folder or search, and nothing you may know about who made what.\n\nEnd with exactly one JSON object:\n{"pick": "<letter>", "p": {${set.letters.map((l) => `"${l}": n`).join(", ")}}, "tells": {"<letter>": ["tell", "..."]}}\n`);
+  return out;
+}
+/** Score judges' answers for a built round: verdict.json and BLIND.md, as runBlind writes them. */
+export function scoreRound(job: string, dir: string, js: Judgement[], judges: string): BlindResult {
+  const key = JSON.parse(readFileSync(path.join(dir, "key.json"), "utf8")) as { ours: string };
+  const v = blindVerdict(js, key.ours);
+  const r = report("film", v, []);
+  writeFileSync(path.join(dir, "verdict.json"), JSON.stringify({ ...roundMeta(dir), verdict: v, judgements: js, usd: 0, judges }, null, 1));
+  recordStage(job, { stage: "blind", mode: roundMeta(dir).mode ?? "mocks", pass: v.pass, picked: v.picked, medianP: v.medianP, round: path.basename(dir), judges });
+  writeFileSync(path.join(job, "BLIND.md"), `# Blind check (${path.relative(job, dir)})\n\n${r}\n`);
+  return { pass: v.pass, verdict: v, report: r, dir, usd: 0 };
+}
+/** Pull the last JSON object out of a judge's answer. */
+export function parseJudgement(text: string): Judgement | null {
+  const m = text.match(/\{[^{}]*"pick"[\s\S]*\}\s*$/m) ?? text.match(/\{[\s\S]*"pick"[\s\S]*\}/);
+  if (!m) return null;
+  for (let i = m.index ?? 0; i < text.length; i++) { if (text[i] !== "{") continue; try { const j = JSON.parse(text.slice(i).trim().replace(/```\s*$/, "")); if (j && typeof j.pick === "string" && j.p) return j as Judgement; } catch { /* next brace */ } }
+  return null;
 }

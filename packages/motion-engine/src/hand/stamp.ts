@@ -3,7 +3,7 @@
 // full render refuses to start unless a passing preflight carries the same stamp (hand Uber, 2026-11-30: five full
 // renders, most defects found only by the gate on the finished film).
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 export function sourceStamp(job: string): string {
@@ -36,4 +36,11 @@ export function preflightBlock(job: string): string | null {
   if (p.stamp !== sourceStamp(job)) return "the sources changed since the last preflight — run `film-tools preflight` again";
   if (!p.pass) return `the last preflight failed (${(p.fails ?? []).join(", ")}) — fix those (PREFLIGHT.md), then run it again`;
   return null;
+}
+
+/** One line per stage a film went through (render, preflight, gate, blind): what it cost and what it caught. The
+ *  benchmark ledger is built from these (hand Uber: five full renders, most defects found by the gate — nothing
+ *  recorded it, so "beat the last film" could not be measured). */
+export function recordStage(job: string, rec: Record<string, unknown>): void {
+  try { appendFileSync(path.join(job, "stages.jsonl"), JSON.stringify({ at: new Date().toISOString(), ...rec }) + "\n"); } catch { /* never block a stage on its record */ }
 }

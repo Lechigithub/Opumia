@@ -407,6 +407,24 @@ async function main() {
       const r = await runBlind({ root: ROOT, job: JOB, channel: CHANNEL, ...(film ? { film: path.resolve(JOB, film) } : {}), ...(times?.length ? { times } : {}), ...(flag("--no-judges") ? { judge: null } : {}), log: console.log });
       console.log(r.report);
       if (r.typeLook) console.log(`type look on these stills: ${r.typeLook.pass ? "PASS" : `TOO CLOSE to ${r.typeLook.tooClose.map((x) => x.film).join(", ")}`}`);
+      if (flag("--no-judges") && existsSync(path.join(r.dir, "key.json"))) {
+        const { judgePacket } = await import("./blind.js");
+        console.log(`judge packet (frames, strips, transcripts and the brief only — no key): ${judgePacket(r.dir)}\nGive JUDGE.md to three independent judges, save each answer, then: film-tools blind-score <answer1> <answer2> <answer3>`);
+        process.exitCode = 0;
+      } else process.exitCode = r.pass ? 0 : 2;
+      return;
+    }
+    case "blind-score": {
+      // judges' answers for the newest built round (from `blind … --no-judges`): verdict.json and BLIND.md
+      const { parseJudgement, scoreRound } = await import("./blind.js");
+      const base = path.join(JOB, "blind", "film");
+      const round = opt("--round") ?? (existsSync(base) ? readdirSync(base).filter((d) => /^round-\d+$/.test(d)).sort((a, b) => Number(b.slice(6)) - Number(a.slice(6)))[0] : undefined);
+      if (!round) { console.log("no blind round built yet — film-tools blind [--film picture.mp4] --no-judges"); process.exitCode = 1; return; }
+      const files = args.filter((a, i) => !a.startsWith("--") && !(i > 0 && args[i - 1]!.startsWith("--")));
+      const js = files.map((f) => parseJudgement(readFileSync(path.resolve(JOB, f), "utf8"))).filter((j): j is NonNullable<typeof j> => Boolean(j));
+      if (js.length < 3) { console.log(`need three judges' answers with a JSON verdict; read ${js.length} of ${files.length}`); process.exitCode = 1; return; }
+      const r = scoreRound(JOB, path.join(base, path.basename(round)), js, opt("--judges") ?? "session subagents (no API key)");
+      console.log(r.report);
       process.exitCode = r.pass ? 0 : 2;
       return;
     }
@@ -460,9 +478,23 @@ async function main() {
       return;
     }
     case "lesson": {
+      // a lesson counts only with the check that enforces it (hand Uber, 2026-11-30: lessons written as prose were
+      // repeated film after film): --check <id> names a gate, preflight, scene-check or regression check; --open "<why>"
+      // marks one with no check yet (docs/LESSON-CHECKS.md lists them; the regression suite counts them)
+      const check = opt("--check"), open = opt("--open");
+      const text = args.filter((a, i) => !a.startsWith("--") && !(i > 0 && ["--check", "--open"].includes(args[i - 1]!))).join(" ").replace(/\s+/g, " ").slice(0, 500);
+      if (!check && !open) { console.log('a lesson needs the check that enforces it: --check <check id> (gate, preflight, scene-check or regression), or --open "<why no check exists yet>"'); process.exitCode = 1; return; }
+      if (check) { const { checkIdsKnown } = await import("./benchmark.js"); const unknown = check.split(",").map((x) => x.trim()).filter((x) => !checkIdsKnown(ROOT).has(x)); if (unknown.length) { console.log(`no such check: ${unknown.join(", ")} — name a check the code runs`); process.exitCode = 1; return; } }
       const f = path.join(ensure(path.join(ROOT, "data", "agents", "film-agent")), `${CHANNEL}.md`);
-      appendFileSync(f, `- (${path.basename(JOB)}${SCENE ? ` ${SCENE}` : ""}, ${new Date().toISOString().slice(0, 10)}) ${args.join(" ").replace(/\s+/g, " ").slice(0, 500)}\n`);
+      appendFileSync(f, `- (${path.basename(JOB)}${SCENE ? ` ${SCENE}` : ""}, ${new Date().toISOString().slice(0, 10)}) ${text} ${check ? `[check: ${check}]` : `[open: ${open}]`}\n`);
       console.log("lesson saved");
+      return;
+    }
+    case "benchmark": {
+      // this film's record (renders, what each stage caught, the blind verdict) against the films before it
+      const { benchmark } = await import("./benchmark.js");
+      const r = benchmark(ROOT, JOB, opt("--note"));
+      console.log(r.lines.join("\n")); console.log(r.better ? "BENCHMARK: better than every earlier film" : "BENCHMARK: not better than the best earlier film yet");
       return;
     }
     case "spend": {

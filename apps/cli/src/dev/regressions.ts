@@ -139,6 +139,54 @@ const cases: Case[] = [
     if (!ok) console.log(`  ! media ${[...m].join(",")} check ${gate.includes('add("licences_listed"')}`);
     return ok;
   } },
+  { id: "lessons-are-checks", defect: "owner (2026-11-30): lessons written as prose were repeated film after film — every lesson from 2026-11-30 on names a check the code runs ([check: id]) or is marked [open: why]", run: async () => {
+    const { lessonAudit } = await import("../film-agent/benchmark.js");
+    const a = lessonAudit(process.cwd());
+    if (a.open.length) console.log(`  open lessons (no check yet): ${a.open.length}`);
+    if (a.untagged.length || a.unknownChecks.length) { console.log(`  ! untagged ${a.untagged.slice(0, 3).join(" | ")} unknown ${a.unknownChecks.slice(0, 3).join(" | ")}`); return false; }
+    return true;
+  } },
+  { id: "no-render-on-failed-preflight", defect: "hand Uber (2026-11-30): the agent rendered even when preflight failed (--no-preflight, failures sent to the finisher) — a render spent on known failures; preflight failures are fixed at the source or the run stops", run: async () => {
+    const run = readFileSync("apps/cli/src/film-agent/run.ts", "utf8");
+    const ok = !/"--no-preflight", `film agent round/.test(run) && run.includes("preflight still fails — stopping before the render") && /preflight-fix-/.test(run);
+    if (!ok) console.log("  ! run.ts still renders on a failed preflight");
+    return ok;
+  } },
+  { id: "blind-gates-the-film", defect: "hand Uber (2026-11-30): passed every measure, then three of three blind judges picked it out (generic stock, one type template) — the only \"would the reference make this?\" check ran last and gated nothing; it must gate the render (preflight) and the film (gate), and work with judges that need no API key", run: async () => {
+    const bl = await import("../film-agent/blind.js");
+    const { mkdirSync } = await import("node:fs");
+    const job = mkdtempSync(path.join(tmpdir(), "bl-")), dir = path.join(job, "blind", "film", "round-1");
+    mkdirSync(dir, { recursive: true }); writeFileSync(path.join(job, "picture.mp4"), "x");
+    writeFileSync(path.join(dir, "key.json"), JSON.stringify({ ours: "B", films: { A: "a", B: "ours", C: "c", D: "d", E: "e", F: "f" } }));
+    writeFileSync(path.join(dir, "round.json"), JSON.stringify({ mode: "film", film: "picture.mp4", filmStamp: bl.fileStamp(path.join(job, "picture.mp4")) }));
+    const ans = (pick: string, pb: number) => `I looked.\n{"pick": "${pick}", "p": {"A": 20, "B": ${pb}, "C": 20, "D": 20, "E": ${40 - pb}, "F": 20}, "tells": {"B": ["stock"]}}`;
+    const failing = [ans("B", 45), ans("B", 42), ans("A", 30)].map((t) => bl.parseJudgement(t)!);
+    const r1 = bl.scoreRound(job, dir, failing, "test");
+    const rec = bl.blindRounds(job)[0];
+    const passing = [ans("A", 10), ans("C", 12), ans("A", 15)].map((t) => bl.parseJudgement(t)!);
+    const r2 = bl.scoreRound(job, dir, passing, "test");
+    const stages = readFileSync(path.join(job, "stages.jsonl"), "utf8").trim().split("\n").length;
+    rmSync(job, { recursive: true, force: true });
+    const gate = readFileSync("apps/cli/src/film-agent/gate.ts", "utf8"), pf = readFileSync("apps/cli/src/film-agent/preflight.ts", "utf8");
+    const ok = !r1.pass && r2.pass && rec?.mode === "film" && rec.verdict.picked === 2 && stages === 2 && gate.includes('add("blind_film"') && pf.includes('add("blind"');
+    if (!ok) console.log(`  ! r1 ${r1.pass} r2 ${r2.pass} mode ${rec?.mode} picked ${rec?.verdict.picked} stages ${stages}`);
+    return ok;
+  } },
+  { id: "source-mix", defect: "hand Uber (2026-11-30): 53 % of its frames read as generic stock b-roll by the channel's own shot labels (the channel's films: median 13 %, at most 31 %); judges named it first and no check measured it", run: async () => {
+    const { SOURCE_MIX } = await import("../film-agent/source-mix.js");
+    const gate = readFileSync("apps/cli/src/film-agent/gate.ts", "utf8"), pf = readFileSync("apps/cli/src/film-agent/preflight.ts", "utf8");
+    return SOURCE_MIX.stockBrollMax <= 0.31 && gate.includes('add("source_mix"') && pf.includes('add("source_mix"');
+  } },
+  { id: "benchmark-ledger", defect: "owner (2026-11-30): five full renders with most defects found by the gate, and nothing recorded it — every stage is logged and each film is compared with the best earlier one", run: async () => {
+    const { benchOf } = await import("../film-agent/benchmark.js");
+    const job = mkdtempSync(path.join(tmpdir(), "bm-"));
+    const L = [{ stage: "preflight", fails: ["referee", "type_look"] }, { stage: "render", kind: "full" }, { stage: "gate", fails: ["type_look", "loudness"] }, { stage: "render", kind: "part" }, { stage: "blind", mode: "film", pass: false, medianP: 45 }, { stage: "gate", fails: [], pass: true }];
+    writeFileSync(path.join(job, "stages.jsonl"), L.map((x) => JSON.stringify(x)).join("\n") + "\n");
+    const b = benchOf(job); rmSync(job, { recursive: true, force: true });
+    const ok = b.fullRenders === 1 && b.partRenders === 1 && b.preflightCatches === 2 && b.gateCatches === 1 && b.blindPassed === false && b.blindMedianP === 45 && b.gatePassed;
+    if (!ok) console.log(`  ! ${JSON.stringify(b)}`);
+    return ok;
+  } },
   { id: "foreign-text", defect: "hand Uber (2026-11-30): a Cyrillic book page was chapter two's backdrop and overlay, and a São Paulo street map sat on a phone, in a US/UK story — nothing looked for words in another script; the type check must report them and the gate must refuse them unless WORLD.md says why", run: async () => {
     const { spawnSync: sp } = await import("node:child_process");
     const dir = mkdtempSync(path.join(tmpdir(), "foreign-"));

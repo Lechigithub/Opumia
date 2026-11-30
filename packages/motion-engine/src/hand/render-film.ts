@@ -41,6 +41,7 @@ if (stills) {
   const last = comp.durationInFrames - 1;
   await renderMedia({ composition: comp, serveUrl: url, codec: "h264", outputLocation: out, crf: 18, muted: true, concurrency: Number(arg("--concurrency") ?? 6), scale: Number(arg("--scale") ?? 1), frameRange: fr ? [Math.max(0, Math.round((fr[0] - offset) * comp.fps)), Math.min(last, Math.round((fr[1] - offset) * comp.fps) - 1)] : undefined, onProgress: ({ progress }) => { if (Math.round(progress * 100) % 20 === 0) process.stdout.write(`\r  render ${Math.round(progress * 100)}%`); } });
   console.log("\n" + out);
+  if (!arg("--entry")) (await import("./stamp.js")).recordStage(job, { stage: "render", kind: fr ? "part" : "full", frames: fr ? `${fr[0]}-${fr[1]}` : "all", seconds: Math.round(fr ? fr[1] - fr[0] : comp.durationInFrames / comp.fps), preflightSkipped: Boolean(arg("--no-preflight")) });
 }
 // the bundle links public/ (no copy of every clip per render) and is removed once rendered
 if (path.isAbsolute(url) && path.resolve(url).startsWith(path.resolve(tmpdir()))) await rm(url, { recursive: true, force: true }).catch(() => {});

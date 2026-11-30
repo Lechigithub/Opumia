@@ -327,12 +327,20 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
     const addPlatform = (u: number) => { platformUsd.usd += u; ctx.spent.usd += u; };
     for (let round = 0; round < 3; round++) {
       scaffold(job, plan, lengthS);
-      // preflight first: every gate check that needs no render, in minutes. A failure goes to the finisher as FIX
-      // findings (checks.ts merges PREFLIGHT.json) — the gate refuses any left unanswered — and the render proceeds
-      // so the finisher has a film to watch; the reason is logged in PREFLIGHT_SKIPPED.log.
-      const pf = await (await import("./preflight.js")).preflight({ root: o.root, job, channel: o.channel });
+      // preflight first: every gate check that needs no render, in minutes. A failed preflight is fixed at the source
+      // (the planner's session, up to two tries, re-running film-tools preflight) — never rendered: a render spent on
+      // known failures was the agent's hole (hand Uber, 2026-11-30). Still failing → the run stops, nothing rendered.
+      const pre = await import("./preflight.js");
+      let pf = await pre.preflight({ root: o.root, job, channel: o.channel });
       log(`  preflight ${pf.pass ? "passed" : `failed (${pf.checks.filter((c) => !c.pass).map((c) => c.id).join(", ")})`} in ${pf.seconds} s`);
-      const r = await phase(`render-${round + 1}`, () => renderFilm(o, pf.pass ? [] : ["--no-preflight", `film agent round ${round + 1}: preflight failures sent to the finisher as FIX findings`]));
+      for (let fix = 0; !pf.pass && fix < 2 && ctx.spent.usd < budget - 1; fix++) {
+        const fails = pf.checks.filter((c) => !c.pass).map((c) => `- ${c.id}: ${c.detail}`).join("\n");
+        planner = await phase(`preflight-fix-${round + 1}.${fix + 1}`, () => session(ctx, { label: "finisher", prompt: `Preflight fails on the source — no render happens until it passes (PREFLIGHT.md, the stills are in preflight_stills/):\n${fails}\nFix each at its source (send a scene back with REBUILD.json only if you cannot fix it yourself), run film-tools preflight until it passes, then stop.`, append: `${common}\n\n${skill(o.root, "film-planner")}\n\n${skill(o.root, "film-finisher")}\n\n${here}`, model: o.model, maxUsd: Math.min(finisherMax(), budget * 0.08), maxTurns: 60, ...(planner.sessionId ? { resume: planner.sessionId } : {}) }));
+        pf = await pre.preflight({ root: o.root, job, channel: o.channel });
+        log(`  preflight after fix ${fix + 1}: ${pf.pass ? "passed" : `failed (${pf.checks.filter((c) => !c.pass).map((c) => c.id).join(", ")})`}`);
+      }
+      if (!pf.pass) { log("  preflight still fails — stopping before the render (nothing rendered on known failures)"); break; }
+      const r = await phase(`render-${round + 1}`, () => renderFilm(o, []));
       const rendered = r.status === 0;
       if (round === 0) { const m = writeDraftMix({ root: o.root, job, lengthS }); if (m) log(`  sound draft: ${m.beds.length} bed(s), ${m.cues.length} cue(s), ${m.drops.length} drop-out(s)`); }
       if (rendered) {
@@ -357,6 +365,16 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
         continue;
       }
       remixIfStale();
+      // the blind check of the finished picture (a gate check): judged again only when the picture changed
+      {
+        const bl = await import("./blind.js"), pic = path.join(job, "picture.mp4");
+        const last = bl.blindRounds(job).find((x) => x.mode === "film");
+        if (existsSync(pic) && (!last || last.filmStamp !== bl.fileStamp(pic))) {
+          const b = await phase(`blind-film-${round + 1}`, () => bl.runBlind({ root: o.root, job, channel: o.channel, film: pic, log }));
+          addPlatform(b.usd);
+          log(`  ${b.report.split("\n")[0]}`);
+        }
+      }
       pass = (await filmGate({ root: o.root, job, channel: o.channel })).pass;
       if (pass || ctx.spent.usd > budget - 0.5) break;
       const g = await filmGate({ root: o.root, job, channel: o.channel, record: false });

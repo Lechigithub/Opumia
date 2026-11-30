@@ -28,9 +28,25 @@ unless they name another place.
 - **Fair use on screen at scene-check** (row 4): `scene-check.ts` now uses `plan.ts:screenSeconds` like the gate.
 - **Loudness meters on long films** (class F): `mix.ts`, `gate.ts` (reg `long-film-meter`).
 
-Still open from section 3: frame integrity (black/frozen frames; the `qa.ts` the QA agent cites is gone), text on every
-asset in `public/` before any render, line fit, repeats inside one film, figures on screen as FIX, and the thumbnail
-concept check.
+- **Text on every asset** (class A): preflight's `asset_text` reads 3 frames of every clip and every picture.
+- **Type look on stills with a margin**: stills must clear the bar by 0.02 (they read slightly unlike the encoded film;
+  hand Uber 1.906+ on stills, 1.898 at the gate) — reg `type-look-margin`.
+- **Licences listed** (`gate.ts` licences_listed, in preflight too; reg `licences-listed`): every picture on screen is
+  named in LICENSES.md; backups (`Film.v1.tsx`) are not the film.
+- **The blind check gates the render and the film** (`preflight.ts` blind, `gate.ts` blind_film; reg
+  `blind-gates-the-film`): judges with no API key through `film-tools blind --no-judges` + `blind-score`.
+- **Source mix** (`source-mix.ts`, preflight and gate source_mix; reg `source-mix`): generic stock b-roll ≤ 27 % of
+  frames by the channel's own shot labels (hand Uber 53 %; the channel's films median 13 %, max 31 %).
+- **No agent render on a failed preflight** (`run.ts`; reg `no-render-on-failed-preflight`).
+- **Lessons are checks** (`film-tools lesson --check|--open`, `benchmark.ts:lessonAudit`; reg `lessons-are-checks`).
+- **Benchmark ledger** (`stages.jsonl` per film, `film-tools benchmark`, `data/benchmarks.json`; reg `benchmark-ledger`).
+- Tried and dropped: a palette-drift measure (frames' colour casts against the film's median cast) did not separate
+  hand Uber (32.6) from the channel's own films (median 32.3), so it is no check.
+
+Still open from section 3: frame integrity (black/frozen frames; the `qa.ts` the QA agent cites is gone), line fit,
+repeats inside one film, figures on screen and their units against the line (hand Uber's vote bar: an open lesson),
+the thumbnail concept check, and "one type world from the subject" (judges named one kinetic-type template; the type
+look compares only against our earlier films).
 
 ## 1. Every distinct lesson
 

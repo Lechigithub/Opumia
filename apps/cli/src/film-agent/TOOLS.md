@@ -45,14 +45,18 @@ Eight of the channel's films are held back for the referee and never shown here.
   when ours is not the first pick of a majority of the judges and their median probability on ours is below 50 %**
   (chance is 1 in 6). Writes `BLIND.md` (the verdict and every tell the judges named on ours) and
   `blind/film/round-N/` (the set; `key.json` says which letter is ours — the set itself never does). The type look
-  also runs on the same stills. The plan goes to the builders only when this passes. `--no-judges` builds the set only.
+  also runs on the same stills. The plan goes to the builders only when this passes. `--no-judges` builds the set only
+  and writes a judge packet outside the project (frames, strips, transcripts and the brief — no key), for judges that
+  need no API key; `film-tools blind-score <answer1> <answer2> <answer3>` then scores their answers. **Preflight needs
+  a passing blind verdict (mocks or stills) and the gate one on the current `picture.mp4`** (`--film picture.mp4`).
 - `film-tools type-look` — the gate's type look from 60 stills of the assembled film (the gate's own sample times),
   no full render: words set like an earlier film of ours are caught in minutes.
-- `film-tools preflight` — every gate check that needs no full render (fair use on screen, credits, no AI, signature
-  object, licences, type, foreign script, dark frames, the picture referee) on the source and on stills at the gate's
+- `film-tools preflight` — every gate check that needs no full render (fair use on screen, credits, licences listed, no
+  AI, signature object, licences, type, foreign script, dark frames, the picture referee, the source mix, a passing
+  blind check) on the source and on stills at the gate's
   own sample times, in minutes. **A full film render refuses to start until it passes for the current sources**; fix
   what PREFLIGHT.md names, then run it again. Must print PREFLIGHT PASSED before `film-tools render` of the whole film.
-- `film-tools gate` — the hard rules. Must print GATE PASSED.
+- `film-tools gate` — the hard rules, the source mix and the blind verdict on the current picture. Must print GATE PASSED.
 - `film-tools master [--scale 2] [--part 150] [--concurrency 4]` — the upload master, made only after the gate passes
   and only when the owner asks (it is slow: about 10 s of render per film second): the film rendered again at twice
   the size in 150 s parts (resumable), joined without re-encoding, the gated mix under it, Rec.709 tagged, checked
@@ -80,7 +84,11 @@ A scene builder works in its own scene's mode: what it brings in is named `<id>_
 ledgers, and the tools refuse a video moment, stock clip or Commons photo another scene already uses.
 
 ## Memory and money
-- `film-tools lesson "<one lesson>"` — saved to your memory for every later film.
+- `film-tools lesson "<one lesson>" --check <check id>` — saved to your memory for every later film, with the check
+  that enforces it (a gate, preflight, scene-check or regression id); `--open "<why>"` when no check exists yet. A
+  lesson with neither is refused.
+- `film-tools benchmark [--note "…"]` — this film's record (full and part renders, what preflight and the gate caught,
+  the blind verdict) in `data/benchmarks.json`, against the best earlier film.
 - `film-tools spend` — what the film has cost so far and its limit.
 
 ## Remotion (src/)

@@ -115,13 +115,20 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
 4. **Scene builders** (one session per scene, 4 at once, `scene-builder.md`): find their pictures, build
    `src/scenes/<id>.tsx` until `film-tools scene-check <id>` passes.
 5. **Preflight, then render** (`preflight.ts`, `film-tools preflight`): every gate check that needs no render — the
-   gate's own source checks (`gate.ts:sourceChecks`: fair use on screen, credits, no AI, signature object, licences),
-   type, foreign script, type look, dark frames and the referee on 120 stills at the gate's own sample times — in
+   gate's own source checks (`gate.ts:sourceChecks`: fair use on screen, credits, licences listed, no AI, signature
+   object, licences), type, foreign script, type look (stills must clear the bar by 0.02), dark frames, the referee,
+   the **source mix** (`source-mix.ts`: share of frames that read as generic stock b-roll by the channel's own shot
+   labels, ≤ 27 %) on 120 stills at the gate's own sample times, and a **passing blind check** (mocks or stills) — in
    minutes. **A full film render refuses to start until a preflight passed for the current sources** (`stamp.ts`;
-   `--no-preflight "<reason>"` is logged). The agent sends a failed preflight to the finisher as FIX findings. Then the
-   render (`packages/motion-engine/src/hand/render-film.ts`) → `picture.mp4`; a draft `mix.json` from the plan's marks
-   and builders' hit points (`sound-draft.ts`). Hand films follow the same order. Audit of every lesson against the
-   check that enforces it: `docs/LESSON-CHECKS.md` — a lesson with no check is not learned yet.
+   `--no-preflight "<reason>"` is logged). The agent never renders on a failed preflight: the planner's session fixes
+   it at the source (two tries), else the run stops. Then the render (`packages/motion-engine/src/hand/render-film.ts`)
+   → `picture.mp4`; a draft `mix.json` from the plan's marks and builders' hit points (`sound-draft.ts`). **Hand films
+   follow the same order** (plan, mocks, blind, scenes, preflight, one render, gate) — hand Uber skipped the blind
+   check on mocks and was picked out by three of three judges after three renders. Every lesson names the check that
+   enforces it (`film-tools lesson … --check <id>` or `--open "<why>"`; the regression suite refuses an untagged one);
+   audit: `docs/LESSON-CHECKS.md`. Every render, preflight, gate run and blind verdict is logged in
+   `<job>/stages.jsonl`; `film-tools benchmark` records the film in `data/benchmarks.json` against the best earlier one
+   (baseline: hand Uber, seven full renders, blind failed at 45 %).
 6. **Checks before the finisher** (`checks.ts` → `FINDINGS.md`), then the **finisher** (the planner's session
    resumed, `film-finisher.md`): watches the film whole beside the reference, sends scenes back (`REBUILD.json`, up to
    three rounds), fixes seams, mixes, answers every FIX in `FIXES.md`, runs the gate.
@@ -155,7 +162,7 @@ look for every film or name an earlier film of ours as the model.
 `ref` (list / watch / similar / technique / beats — the channel's real shots, held-back films hidden; `beats` maps a twin film and sets ours beside it), `watch`, `press`,
 `clip` (≤ 8.5 s, muted, logged; a moment a recent film used is refused), `screenshot`, `commons`, `stock`,
 `stock-get`, `films` (public-domain), `credit`, `cutout`, `depth`, `render`, `referee`, `rank`, `scene-check`,
-`beds` / `sfx` (licensed and off cooldown only), `mix`, `type-check`, `type-look` (the gate's 60 times from stills), `world-check`, `blind`, `preflight` (no full render until it passes), `gate`, `master` (the 2× upload master, after the gate, on the owner's word), `taste` (thumbnail taste), `lesson`, `spend`.
+`beds` / `sfx` (licensed and off cooldown only), `mix`, `type-check`, `type-look` (the gate's 60 times from stills), `world-check`, `blind` (`--no-judges` writes a judge packet for judges with no API key) / `blind-score`, `preflight` (no full render until it passes), `gate`, `benchmark` (the film against the best earlier one), `master` (the 2× upload master, after the gate, on the owner's word), `taste` (thumbnail taste), `lesson`, `spend`.
 
 ### Checks
 | Where | Checks |
@@ -163,7 +170,7 @@ look for every film or name an earlier film of ours as the model.
 | Plan (`plan.ts`, `process.ts`) | every beat's source, ref shot (real, non-held-back; stock only where the channel's shot is stock), gag (≥ 25 % of beats, real cut-outs), layers (≥ 2 on stills, not all push-ins), hand-over (one kind ≤ 80 %), palette/type from the subject; ≥ 1 ref similar/technique per 3 beats; mocks; scene count and lengths, scenes touch end to end, signature object is a real thing (no drawn instrument), a person-performing search where nothing real exists, each chapter opened by a `chapter` scene; the planner watched ≥ 3 reference stretches from ≥ 2 films and searched for every named subject |
 | Scene (`scene-check.ts`, `footage.ts`) | built, own media only, every file credited, renders, not blank, not too dark (channel's darkest 5 %), fair-use share so far ≤ 27 %, the builder looked at its stills and studied the reference, real material searched first, picture referee ≥ the channel's weakest tenth (4.57), best footage used, footage shows through, no burned-in text, searched enough |
 | Before the finisher (`checks.ts`, FIX or look) | captions.srt, LICENSES.md, figures on screen vs narration and facts, period of footage vs the line's year, a stranger's face where the real person's material exists, repeats, dark stretches, closing title over the strongest footage, **type look** vs our earlier films, motion (advisory), world check (advisory) |
-| Gate (`gate.ts`) | whole narration at the film's frame and 24 fps; a 9:16 film opens on its cover (`cover_9x16.jpg`, made frame one by `mix.ts`); −12.5 ± 1 LUFS, peak ≤ −1.4 dB; the mix is of the current picture; type checks; fair use (≤ 8.5 s clips, ≤ 27 %, never a documentary or reference channel); every picture credited; no AI; nothing of the channel's own; signature object not reused or generic; **type look**; voice pace ±12 % of natural, word error ≤ 1 %, ≤ 1 unresolved line; every bed and effect licensed; every FIX answered; picture referee ≥ 4.9; REVIEW.md |
+| Gate (`gate.ts`) | whole narration at the film's frame and 24 fps; a 9:16 film opens on its cover (`cover_9x16.jpg`, made frame one by `mix.ts`); −12.5 ± 1 LUFS, peak ≤ −1.4 dB; the mix is of the current picture; type checks; fair use (≤ 8.5 s clips, ≤ 27 %, never a documentary or reference channel); every picture credited; no AI; nothing of the channel's own; signature object not reused or generic; **type look**; voice pace ±12 % of natural, word error ≤ 1 %, ≤ 1 unresolved line; every bed and effect licensed; every FIX answered; picture referee ≥ 4.9; every picture on screen in LICENSES.md; **source mix** (generic stock ≤ 27 % of frames); **blind check passed on the current picture**; REVIEW.md |
 
 ### The mix (`mix.ts`)
 Voice through the broadcast chain at −16 LUFS; room tone 27 dB under it; beds **not ducked** (the channels duck
@@ -259,7 +266,9 @@ meta, story, motion, text and words (prefixes MM, LA, MBA, HMW, MOON). Done file
 - A change is kept only if the reference-calibrated measures say it helps; every defect a film shows becomes a case
   in `dev/regressions.ts`. Commit code and docs, not `data/` or `out/`.
 
-## Limits (true today, 2026-11-28)
+## Limits (true today, 2026-11-30)
+- **Blind judges without an API key are this session's subagents.** They see only the judge packet, but they load
+  the project's instructions; on hand Uber two of three named the topic. A verdict they give is recorded as theirs.
 - **Cost and time are not low yet.** The last agent film (Juicero, 60 s) cost $14.43 and took 121 min; the target is
   ≈ $3 and 30 min. The default limit scales at today's rate (≈ $9 per 70 s) until cost work lands.
 - **Not yet run on a real film:** the in-process story stage, 9:16, long films with chapters, registration, the

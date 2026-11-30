@@ -17,7 +17,7 @@ import { ocrBinary } from "@opumia/senses";
 import { sourceChecks, type GateCheck } from "./gate.js";
 import { darkBar, litShare } from "./scene-check.js";
 import { gateTimes, typeLookFrames } from "./blind.js";
-import { sourceStamp } from "../../../../packages/motion-engine/src/hand/stamp.js";
+import { recordStage, sourceStamp } from "../../../../packages/motion-engine/src/hand/stamp.js";
 
 const jread = <T>(f: string, d: T): T => { try { return JSON.parse(readFileSync(f, "utf8")) as T; } catch { return d; } };
 
@@ -144,6 +144,22 @@ export async function preflight(o: { root: string; job: string; channel: string;
     }
   } catch (e) { add("referee", false, `the referee could not score the stills: ${(e as Error).message.slice(0, 160)}`); }
 
+  // 5b. where the pictures come from, by the channel's own labels (hand Uber: 53 % generic stock b-roll, the channel's
+  //     films at most 31 %; three blind judges named it first)
+  try {
+    const { sourceMix } = await import("./source-mix.js");
+    const m = await sourceMix({ root: o.root, data: path.join(o.root, "data"), frames: all.map(still) });
+    if (m) add("source_mix", m.pass, `${Math.round(m.stockBroll * 100)} % of the stills read as generic stock b-roll (the channel's films at most ${Math.round(m.bar * 100)} %)${m.pass ? "" : `; the stock-looking stills: ${m.stockFrames.slice(0, 12).map((f) => f.replace(/^t|\.jpg$/g, "")).join(", ")} s — build them from film, TV and press of the named people and events, or the subject's own things`}`);
+  } catch (e) { add("source_mix", false, `the source mix could not be measured: ${(e as Error).message.slice(0, 160)}`); }
+
+  // 6. the blind check before any full render (hand Uber, 2026-11-30: picked out at 42–50 % only after three
+  //    renders) — mocks or stills judged among five of the channel's films, passed
+  {
+    const { blindRounds } = await import("./blind.js");
+    const rs = blindRounds(o.job), ok = rs.find((r) => r.verdict.pass);
+    add("blind", Boolean(ok), ok ? `passed blind (${ok.mode ?? "mocks"}, ${path.basename(ok.dir)}): ${ok.verdict.why}` : rs[0] ? `the last blind check failed (${path.basename(rs[0].dir)}): ${rs[0].verdict.why} — answer the tells in BLIND.md, then film-tools blind again` : "no blind check yet — mock the beats (or render stills), then film-tools blind [--no-judges]; nothing is rendered in full before the judges cannot pick it out");
+  }
+
   return finish(o, checks, stamp, t0);
 }
 
@@ -154,6 +170,7 @@ function finish(o: { job: string }, checks: GateCheck[], stamp: string, t0: numb
   const json = path.join(o.job, "PREFLIGHT.json");
   writeFileSync(`${json}.tmp`, JSON.stringify({ pass, stamp, fails, seconds, at: new Date().toISOString(), checks }, null, 1));
   renameSync(`${json}.tmp`, json);
+  recordStage(o.job, { stage: "preflight", pass, fails, seconds });
   const md = [`# Preflight — ${pass ? "PASS: the full render may start" : "FAIL: fix these before any full render"}`, "", `${checks.length} checks in ${seconds} s, sources ${stamp}. The gate runs the same checks on the finished film, plus loudness, the mix and the encoded length.`, "", ...checks.map((c) => `- **${c.pass ? "PASS" : "FAIL"} ${c.id}** — ${c.detail}`), ""].join("\n");
   writeFileSync(path.join(o.job, "PREFLIGHT.md"), md);
   return { pass, checks, stamp, seconds };

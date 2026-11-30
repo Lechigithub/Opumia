@@ -15,7 +15,8 @@
  * head (ERASE); the degraded negatives and the grouped hold-out limit the rest. It measures distance to the reference,
  * not "better than" it, and a picture made from a channel thumbnail scores like that thumbnail (memorised).
  */
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ChannelId } from "@opumia/contracts";
@@ -123,6 +124,7 @@ function seeded(seed: number) {
 }
 
 /** Our own work found in out/: thumbnail renders, or scene preview stills and frames of rendered films. */
+function mp4Seconds(f: string): number { const r = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f], { encoding: "utf8" }); return Number(r.stdout) || 60; }
 export function ourWork(root: string, kind: TasteKind, excludeJobs: string[] = []): Array<{ file: string; t?: number; group: string }> {
   const outDir = path.join(root, "out");
   if (!existsSync(outDir)) return [];
@@ -140,7 +142,12 @@ export function ourWork(root: string, kind: TasteKind, excludeJobs: string[] = [
         const d = path.join(jd, sub);
         if (existsSync(d)) for (const f of readdirSync(d).sort()) if (/\.(jpg|png)$/.test(f) && !/sheet/.test(f)) res.push({ file: path.join(d, f), group: `ours:${job}` });
       }
-      for (const f of readdirSync(jd)) if (/\.mp4$/.test(f)) for (let t = 3; t < 60; t += 4) res.push({ file: path.join(jd, f), t, group: `ours:${job}` });
+      // a film blind judges picked out is a negative across its whole length, not only its first minute (hand Uber,
+      // 2026-11-30: the referee rewarded the stock middle the judges named as the tell)
+      const failedBlind = (() => { const b = path.join(jd, "blind", "film"); if (!existsSync(b)) return false; return readdirSync(b).some((r) => { try { const v = JSON.parse(readFileSync(path.join(b, r, "verdict.json"), "utf8")); return v.mode === "film" && v.verdict && v.verdict.pass === false; } catch { return false; } }); })();
+      const whole = failedBlind ? ["film_16x9.mp4", "film_9x16.mp4"].find((f) => existsSync(path.join(jd, f))) : undefined;
+      if (whole) { const d = mp4Seconds(path.join(jd, whole)); for (let t = 3; t < d - 2; t += 6) res.push({ file: path.join(jd, whole), t, group: `ours:${job}` }); }
+      else for (const f of readdirSync(jd)) if (/\.mp4$/.test(f)) for (let t = 3; t < 60; t += 4) res.push({ file: path.join(jd, f), t, group: `ours:${job}` });
     }
   }
   return res;

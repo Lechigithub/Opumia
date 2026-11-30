@@ -1,5 +1,6 @@
 // The film agent's gate: the hard rules, checked in code before a film counts as done (no model calls).
-import { existsSync, readFileSync, readdirSync, writeFileSync, renameSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, renameSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { sameObject, objectWords, GENERIC_OBJECTS } from "@opumia/agents";
@@ -79,6 +80,15 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
     const tl = typeLook(o.root, path.basename(o.job), film);
     add("type_look", tl ? tl.pass : false, tl ? (tl.pass ? `words set unlike our earlier films (nearest farther than the channel's own films sit: ≥ ${tl.bar})` : `words set like ${tl.tooClose.map((x) => `${x.film} (${x.distance})`).join(", ")} — closer than the channel's own films are to each other (≥ ${tl.bar}); set each kind of line the way the channel does, in this film's own world`) : "the type look could not be measured (tools/world/type_look.py; build its band once with `build`)");
   }
+  // where the pictures come from, by the channel's own labels: generic stock b-roll no more than the channel's films use
+  try {
+    const { sourceMix } = await import("./source-mix.js");
+    const tmp = mkdtempSync(path.join(tmpdir(), "mix-")), frames: string[] = [];
+    for (let i = 0; i < 60; i++) { const f = path.join(tmp, `f${i}.jpg`); spawnSync("ffmpeg", ["-v", "error", "-y", "-ss", (d * (0.02 + (0.96 * i) / 59)).toFixed(2), "-i", film, "-frames:v", "1", "-vf", "scale=960:-2", f]); if (existsSync(f)) frames.push(f); }
+    const m = await sourceMix({ root: o.root, data: path.join(o.root, "data"), frames });
+    rmSync(tmp, { recursive: true, force: true });
+    if (m) add("source_mix", m.pass, `${Math.round(m.stockBroll * 100)} % of frames read as generic stock b-roll (the channel's films: median ${Math.round((await import("./source-mix.js")).SOURCE_MIX.channelMedian * 100)} %, at most ${Math.round(m.bar * 100)} %)${m.pass ? "" : " — build those beats from film, TV and press of the named people and events (within fair use) or the subject's own things; stock only where the channel's own shot is stock"}`);
+  } catch (e) { add("source_mix", false, `the source mix could not be measured: ${(e as Error).message.slice(0, 160)}`); }
   // the narration: the voice at its own natural pace (owner: never pushed or dragged; ±12 % of its measured pace), the
   // words said as written (word error ≤ 1 %), at most one line the listen-back could not resolve after its retakes
   {
@@ -99,9 +109,20 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
     const open = fixes.filter((f) => !answered.includes(`${f.check}${f.scene ? ` ${f.scene}` : ""}`));
     add("findings_answered", open.length === 0, open.length ? `${open.length} FIX finding(s) not answered in FIXES.md: ${open.slice(0, 6).map((f) => `${f.check}${f.scene ? ` ${f.scene}` : ""}`).join(", ")} — fix each, then write it as a heading in FIXES.md with what you changed` : `${fixes.length} FIX finding(s), all answered`);
   }
+  // the blind check on the finished picture: judges who see it among five of the channel's films cannot pick it out
+  // (the measures are floors; this is the "would the reference make this?" check — hand Uber passed every measure and
+  // was picked out by three of three judges)
+  {
+    const { blindRounds, fileStamp } = await import("./blind.js");
+    const pic = path.join(o.job, "picture.mp4");
+    const film = blindRounds(o.job).find((r) => r.mode === "film");
+    const current = Boolean(film && film.film && existsSync(path.join(o.job, film.film)) && fileStamp(path.join(o.job, film.film)) === film.filmStamp && (!existsSync(pic) || path.resolve(o.job, film.film) !== pic || fileStamp(pic) === film.filmStamp));
+    add("blind_film", Boolean(film && current && film.verdict.pass), !film ? "no blind check of the finished film — film-tools blind --film picture.mp4 [--no-judges]" : !current ? `the blind verdict (${path.basename(film.dir)}) is of an older picture — judge the current one` : film.verdict.pass ? `judges could not pick it out: ${film.verdict.why}` : `picked out: ${film.verdict.why} — BLIND.md lists the tells`);
+  }
   add("review", existsSync(path.join(o.job, "REVIEW.md")), existsSync(path.join(o.job, "REVIEW.md")) ? "REVIEW.md written" : "write REVIEW.md: what worked, what failed, the root cause, what you would do first next time");
 
   const pass = checks.every((c) => c.pass);
+  if (o.record !== false) (await import("../../../../packages/motion-engine/src/hand/stamp.js")).recordStage(o.job, { stage: "gate", pass, fails: checks.filter((c) => !c.pass).map((c) => c.id) });
   if (pass && o.record !== false && so) {
     const f = path.join(o.root, "data", "film-kits.json");
     const all = kits.filter((k) => k.job !== path.basename(o.job));
