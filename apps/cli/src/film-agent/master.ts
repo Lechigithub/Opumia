@@ -1,0 +1,75 @@
+// The upload master (hand Emma, 2026-11-29): the gated film rendered again at twice the size (16:9 → 3840×2160,
+// 9:16 → 2160×3840) in parts (a long film rendered whole crashes the page near the end), the parts joined without
+// re-encoding, the gated mix laid under it unchanged, Rec.709 tagged in the bitstream, web-optimised, then checked.
+// Measured on Emma (10:03): about 10 s of render per film second at --concurrency 4 on the owner's Mac, 1.09 GB.
+//   film-tools master [--scale 2] [--part 150] [--concurrency 4]   → film_16x9_4k.mp4 / film_9x16_4k.mp4
+import { spawnSync } from "node:child_process";
+import { existsSync, renameSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { frameOf, filmPath } from "./plan.js";
+
+/** Film-second ranges of `partS` covering the whole film (the renderer clamps the last one to the last frame). */
+export function masterParts(seconds: number, partS = 150): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (let a = 0; a < seconds; a += partS) out.push([a, Math.min(Math.ceil(seconds), a + partS)]);
+  return out;
+}
+
+export type Probe = { width: number; height: number; seconds: number; audio: boolean; primaries: string; transfer: string; matrix: string };
+export function probe(file: string): Probe | null {
+  const r = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height,color_primaries,color_transfer,color_space", "-of", "json", file], { encoding: "utf8" });
+  if (r.status !== 0) return null;
+  const j = JSON.parse(r.stdout) as { format?: { duration?: string }; streams?: Array<{ codec_type?: string; width?: number; height?: number; color_primaries?: string; color_transfer?: string; color_space?: string }> };
+  const v = j.streams?.find((s) => s.codec_type === "video");
+  if (!v) return null;
+  return { width: v.width ?? 0, height: v.height ?? 0, seconds: Number(j.format?.duration ?? 0), audio: !!j.streams?.some((s) => s.codec_type === "audio"), primaries: v.color_primaries ?? "", transfer: v.color_transfer ?? "", matrix: v.color_space ?? "" };
+}
+
+/** What is wrong with a master, against the gated film it was made from (empty = ready to upload). */
+export function masterProblems(m: Probe, want: { width: number; height: number; seconds: number }): string[] {
+  const p: string[] = [];
+  if (m.width !== want.width || m.height !== want.height) p.push(`${m.width}×${m.height}, not ${want.width}×${want.height}`);
+  if (Math.abs(m.seconds - want.seconds) > 0.1) p.push(`${m.seconds.toFixed(2)} s, the gated film is ${want.seconds.toFixed(2)} s`);
+  if (!m.audio) p.push("no sound");
+  if (m.primaries !== "bt709" || m.transfer !== "bt709" || m.matrix !== "bt709") p.push(`colour tagged ${m.primaries || "?"}/${m.transfer || "?"}/${m.matrix || "?"}, not bt709 (YouTube may shift the colours)`);
+  return p;
+}
+
+/** Join rendered parts (in order) without re-encoding, lay the gated film's sound under them, tag Rec.709. */
+export function joinMaster(o: { job: string; parts: string[]; film: string; out: string }): { ok: boolean; error?: string } {
+  const list = path.join(o.job, `${path.basename(o.out, ".mp4")}_parts.txt`);
+  writeFileSync(list, o.parts.map((f) => `file '${path.resolve(f).replace(/'/g, "'\\''")}'`).join("\n") + "\n");
+  const tmp = o.out.replace(/\.mp4$/, ".tmp.mp4");
+  const r = spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", list, "-i", o.film, "-map", "0:v", "-map", "1:a", "-c", "copy",
+    "-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
+    "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart", "-shortest", tmp], { encoding: "utf8" });
+  if (r.status !== 0 || !existsSync(tmp)) return { ok: false, error: (r.stderr ?? "").slice(-800) || "ffmpeg failed" };
+  renameSync(tmp, o.out);
+  return { ok: true };
+}
+
+export async function runMaster(o: { root: string; job: string; scale?: number; partS?: number; concurrency?: number; log?: (s: string) => void }): Promise<{ ok: boolean; out: string; problems: string[] }> {
+  const log = o.log ?? console.log, scale = o.scale ?? 2, fr = frameOf(o.job), film = filmPath(o.job);
+  const out = path.join(o.job, fr.film.replace(/\.mp4$/, `_${scale === 2 ? "4k" : `x${scale}`}.mp4`));
+  if (!existsSync(film)) return { ok: false, out, problems: [`no ${fr.film} — mix and pass the gate first`] };
+  const pic = path.join(o.job, "picture.mp4");
+  if (existsSync(pic) && statSync(pic).mtimeMs > statSync(film).mtimeMs + 1000) return { ok: false, out, problems: [`picture.mp4 is newer than ${fr.film} — mix and gate the current picture first`] };
+  const base = probe(film);
+  if (!base) return { ok: false, out, problems: [`${fr.film} could not be read`] };
+  const parts: string[] = [];
+  for (const [a, b] of masterParts(base.seconds, o.partS ?? 150)) {
+    const f = path.join(o.job, `master_${scale}x_${a}-${b}.mp4`);
+    parts.push(f);
+    // a part already rendered is kept, so a stopped master resumes where it was
+    if (existsSync(f) && statSync(f).size > 0 && statSync(f).mtimeMs > statSync(film).mtimeMs) { log(`part ${a}–${b} s already rendered`); continue; }
+    const t = Date.now();
+    const r = spawnSync("npx", ["tsx", path.join(o.root, "packages/motion-engine/src/hand/render-film.ts"), o.job, "--frames", `${a}-${b}`, "--scale", String(scale), "--concurrency", String(o.concurrency ?? 4), "--out", path.basename(f)], { cwd: o.root, encoding: "utf8", maxBuffer: 1 << 26 });
+    if (r.status !== 0 || !existsSync(f)) return { ok: false, out, problems: [`part ${a}–${b} s failed: ${(r.stderr ?? "").slice(-600)}`] };
+    log(`part ${a}–${b} s rendered in ${Math.round((Date.now() - t) / 60000)} min`);
+  }
+  const j = joinMaster({ job: o.job, parts, film, out });
+  if (!j.ok) return { ok: false, out, problems: [`join failed: ${j.error}`] };
+  const m = probe(out);
+  const problems = m ? masterProblems(m, { width: fr.w * scale, height: fr.h * scale, seconds: base.seconds }) : ["the master could not be read"];
+  return { ok: problems.length === 0, out, problems };
+}

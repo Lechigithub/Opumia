@@ -49,6 +49,10 @@ Eight of the channel's films are held back for the referee and never shown here.
 - `film-tools type-look` — the gate's type look from 60 stills of the assembled film (the gate's own sample times),
   no full render: words set like an earlier film of ours are caught in minutes.
 - `film-tools gate` — the hard rules. Must print GATE PASSED.
+- `film-tools master [--scale 2] [--part 150] [--concurrency 4]` — the upload master, made only after the gate passes
+  and only when the owner asks (it is slow: about 10 s of render per film second): the film rendered again at twice
+  the size in 150 s parts (resumable), joined without re-encoding, the gated mix under it, Rec.709 tagged, checked
+  for size, length, sound and colour tags → `film_16x9_4k.mp4` / `film_9x16_4k.mp4`. Not part of an agent run.
 - `film-tools taste <thumbnail.jpg> [more …]` — the trained thumbnail taste, 0–10 against the channel's real thumbnails
   (its median and lowest tenth printed), and the nearest real ones. Score every variant; keep the highest.
 

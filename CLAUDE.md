@@ -3,7 +3,7 @@
 Opumia makes finished documentaries, topic to rendered, checked and packaged film, in the style of one reference
 channel (MagnatesMedia today), in **16:9 and 9:16, at any length**. This file describes the platform as it is now.
 How it got here (the old `produce` pipeline, every measurement and dead end) is in `docs/HISTORY.md`; the hand-built
-FedEx short and Eiffel film, whose method the agents' skills now carry, are recorded in `docs/HAND-FILMS-2.md`; the audit that
+FedEx short and Eiffel film, whose method the agents' skills now carry, are recorded in `docs/HAND-FILMS-2.md`, the AI Emma film (16:9, 10 min, blind-tested) in `docs/HAND-FILMS-3.md`; the audit that
 retired the old pipeline is `docs/PLATFORM-AUDIT.md`. History is never instructions.
 
 ## Owner decisions (current; older ones are in docs/HISTORY.md and no longer apply)
@@ -149,7 +149,7 @@ look for every film or name an earlier film of ours as the model.
 `ref` (list / watch / similar / technique / beats — the channel's real shots, held-back films hidden; `beats` maps a twin film and sets ours beside it), `watch`, `press`,
 `clip` (≤ 8.5 s, muted, logged; a moment a recent film used is refused), `screenshot`, `commons`, `stock`,
 `stock-get`, `films` (public-domain), `credit`, `cutout`, `depth`, `render`, `referee`, `rank`, `scene-check`,
-`beds` / `sfx` (licensed and off cooldown only), `mix`, `type-check`, `type-look` (the gate's 60 times from stills), `world-check`, `blind`, `gate`, `taste` (thumbnail taste), `lesson`, `spend`.
+`beds` / `sfx` (licensed and off cooldown only), `mix`, `type-check`, `type-look` (the gate's 60 times from stills), `world-check`, `blind`, `gate`, `master` (the 2× upload master, after the gate, on the owner's word), `taste` (thumbnail taste), `lesson`, `spend`.
 
 ### Checks
 | Where | Checks |
