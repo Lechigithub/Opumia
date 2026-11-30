@@ -419,6 +419,16 @@ async function main() {
       process.exitCode = r.pass ? 0 : 2;
       return;
     }
+    case "preflight": {
+      // every gate check that needs no full render, on the source and stills at the gate's own times; a full render
+      // refuses to start until it passes for the current sources (PREFLIGHT.md says what to fix)
+      const { preflight } = await import("./preflight.js");
+      const r = await preflight({ root: ROOT, job: JOB, channel: CHANNEL, log: (s) => console.log(s) });
+      for (const c of r.checks) console.log(`${c.pass ? "PASS" : "FAIL"} ${c.id}: ${c.detail}`);
+      console.log(r.pass ? `PREFLIGHT PASSED in ${r.seconds} s — the full render may start` : `PREFLIGHT FAILED in ${r.seconds} s — fix the FAIL lines (PREFLIGHT.md), then run it again; no full render until it passes`);
+      process.exitCode = r.pass ? 0 : 2;
+      return;
+    }
     case "gate": {
       const { filmGate } = await import("./gate.js");
       const r = await filmGate({ root: ROOT, job: JOB, channel: CHANNEL });

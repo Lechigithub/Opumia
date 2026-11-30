@@ -110,8 +110,10 @@ the narration is paid for, the planner's mock beats before any builder starts (`
 2. **Real material first**: documents, archive photos and real footage of the people; period feature-film clips for
    the scenes nobody filmed; people-stock that performs the line; objects and graphics last (ranked 3.1–4.5).
 3. **Rank before placing** (`film-tools rank`): every candidate, every round.
-4. **Stills before renders**: 30–40 still points on contact sheets catch most faults in minutes; a full render of
-   six minutes takes 25–35 minutes (`--concurrency 4`; more layers of video crash the page).
+4. **Stills before renders, preflight before the full render**: 30–40 still points on contact sheets catch most faults
+   in minutes; `film-tools preflight` then runs every gate check that needs no render, and the full render refuses to
+   start until it passes (a full render of six minutes takes 25–35 minutes; hand Uber needed five, the gate finding
+   on the finished film what preflight finds in minutes). Fix what PREFLIGHT.md names, run it again, then render once.
 5. **Lift weak stretches with footage, never with grade** (see the finisher's method).
 6. **Score the thumbnail** with `film-tools taste`: many variants, keep the highest.
 

@@ -19,7 +19,7 @@ const opt = (k: string) => (process.argv.includes(k) ? process.argv[process.argv
 const spec = JSON.parse(readFileSync(path.join(job, "mix.json"), "utf8")) as { beds?: Array<{ file: string; from: number; to: number; inS?: number; gainDb?: number }>; cues?: Array<{ t: number; file: string; db?: number }>; drops?: Array<{ from: number; to: number }> };
 const abs = (f: string) => (path.isAbsolute(f) ? f : existsSync(path.join(job, f)) ? path.join(job, f) : path.join(ROOT, f));
 const lufs = (f: string, extra: string[] = []) => {
-  const r = spawnSync("ffmpeg", ["-hide_banner", ...extra, "-i", f, "-af", "ebur128=framelog=quiet", "-f", "null", "-"], { encoding: "utf8" }).stderr;
+  const r = spawnSync("ffmpeg", ["-hide_banner", "-nostats", ...extra, "-i", f, "-vn", "-af", "ebur128=framelog=quiet", "-f", "null", "-"], { encoding: "utf8", maxBuffer: 1 << 26 }).stderr;
   const m = [...r.matchAll(/^\s+I:\s+(-?[\d.]+) LUFS/gm)].map((x) => Number(x[1]));
   return m.length ? m[m.length - 1]! : -23;
 };
@@ -74,7 +74,7 @@ for (const [i, c] of (spec.cues ?? []).entries()) {
 fl.push(`[v][tone]${bedOut}${cues.join("")}amix=inputs=${2 + (bedOut ? 1 : 0) + cues.length}:normalize=0:duration=longest[m]`);
 const pre = path.join(job, "premix.wav");
 execFileSync("ffmpeg", ["-v", "error", "-y", ...ins, "-filter_complex", fl.join(";"), "-map", "[m]", "-c:a", "pcm_s24le", pre], { maxBuffer: 1 << 26 });
-const r = spawnSync("ffmpeg", ["-hide_banner", "-i", pre, "-af", "loudnorm=I=-12.5:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-"], { encoding: "utf8" }).stderr;
+const r = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", pre, "-af", "loudnorm=I=-12.5:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-"], { encoding: "utf8", maxBuffer: 1 << 26 }).stderr;
 const j = JSON.parse(r.slice(r.lastIndexOf("{"), r.lastIndexOf("}") + 1)) as Record<string, string>;
 const af = `loudnorm=I=-12.5:TP=-1.5:LRA=11:measured_I=${j.input_i}:measured_TP=${j.input_tp}:measured_LRA=${j.input_lra}:measured_thresh=${j.input_thresh}:offset=${j.target_offset}:linear=true,alimiter=limit=0.8128:level=false,aresample=48000,apad`;
 const master = path.join(job, "master.wav");
@@ -90,13 +90,16 @@ const cover = aspect === "9:16" ? coverPath(job) : null;
 const vMap = cover ? ["-loop", "1", "-i", cover, "-filter_complex", "[2:v][0:v]scale2ref[c][b];[c]setsar=1[c1];[b][c1]overlay=0:0:enable='eq(n,0)':shortest=1[vo]", "-map", "[vo]"] : ["-map", "0:v"];
 if (existsSync(pic)) execFileSync("ffmpeg", ["-v", "error", "-y", "-i", pic, "-i", master, ...vMap, "-map", "1:a", "-c:v", "libx264", "-crf", "20", "-maxrate", "10M", "-bufsize", "20M", "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-shortest", outF]);
 const meter = (f: string) => {
-  const t = spawnSync("ffmpeg", ["-hide_banner", "-i", f, "-af", "ebur128=peak=true", "-f", "null", "-"], { encoding: "utf8" }).stderr;
+  // quiet per-frame log, audio only and a large buffer: on a 10-min film the default 1 MB stderr buffer overflowed, the
+  // meter read undefined and the true-peak pass below was skipped (hand Uber, −1.0 dBFS shipped to the gate).
+  const t = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", f, "-vn", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"], { encoding: "utf8", maxBuffer: 1 << 26 }).stderr;
   return { I: /^\s+I:\s+(-?[\d.]+) LUFS/m.exec(t)?.[1], P: /^\s+Peak:\s+(-?[\d.]+) dBFS/m.exec(t)?.[1] };
 };
 let { I, P } = meter(existsSync(outF) ? outF : master);
 // AAC encoding lifts inter-sample peaks above the master's limiter (hand FedEx −0.7 dB, hand Eiffel −0.6 dB against the
 // −1.5 dB bar): when the encoded film's true peak is over, its audio is limited once more at −3 dBFS and re-encoded,
 // the picture copied (both films: −2.2/−2.3 dB, loudness unchanged at −12.6 LUFS).
+if (P === undefined || I === undefined) throw new Error(`mix: could not meter ${outF} (loudness/peak unread)`);
 if (existsSync(outF) && Number(P) > -1.5) {
   const tp = outF.replace(/\.mp4$/, ".tp.mp4");
   execFileSync("ffmpeg", ["-v", "error", "-y", "-i", outF, "-c:v", "copy", "-af", "alimiter=limit=0.708:level=false:attack=1:release=50", "-c:a", "aac", "-b:a", "256k", tp]);

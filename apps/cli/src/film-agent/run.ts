@@ -327,7 +327,12 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
     const addPlatform = (u: number) => { platformUsd.usd += u; ctx.spent.usd += u; };
     for (let round = 0; round < 3; round++) {
       scaffold(job, plan, lengthS);
-      const r = await phase(`render-${round + 1}`, () => renderFilm(o));
+      // preflight first: every gate check that needs no render, in minutes. A failure goes to the finisher as FIX
+      // findings (checks.ts merges PREFLIGHT.json) — the gate refuses any left unanswered — and the render proceeds
+      // so the finisher has a film to watch; the reason is logged in PREFLIGHT_SKIPPED.log.
+      const pf = await (await import("./preflight.js")).preflight({ root: o.root, job, channel: o.channel });
+      log(`  preflight ${pf.pass ? "passed" : `failed (${pf.checks.filter((c) => !c.pass).map((c) => c.id).join(", ")})`} in ${pf.seconds} s`);
+      const r = await phase(`render-${round + 1}`, () => renderFilm(o, pf.pass ? [] : ["--no-preflight", `film agent round ${round + 1}: preflight failures sent to the finisher as FIX findings`]));
       const rendered = r.status === 0;
       if (round === 0) { const m = writeDraftMix({ root: o.root, job, lengthS }); if (m) log(`  sound draft: ${m.beds.length} bed(s), ${m.cues.length} cue(s), ${m.drops.length} drop-out(s)`); }
       if (rendered) {

@@ -12,6 +12,8 @@ from PIL import Image
 ap = argparse.ArgumentParser()
 ap.add_argument("film", nargs="?"); ap.add_argument("--clips", default=""); ap.add_argument("--frames", nargs="*", default=[])
 ap.add_argument("--channel", default="magnates-media"); ap.add_argument("--n", type=int, default=60); ap.add_argument("--json", action="store_true")
+# --sampled: the --frames are a uniform sample of the whole film (preflight: the gate's own times), not chosen previews
+ap.add_argument("--sampled", action="store_true"); ap.add_argument("--span", type=float, default=0.0)
 a = ap.parse_args()
 ROOT = os.getcwd()
 OCR = os.path.join(ROOT, "data", ".cache", "ocr", "ocr")
@@ -29,7 +31,7 @@ def dur(f): return float(subprocess.check_output(["ffprobe", "-v", "error", "-sh
 
 tmp = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
 if a.frames:
-    ps, span = a.frames, 0.0
+    ps, span = a.frames, (a.span if a.sampled else 0.0)
 elif a.clips:
     cl = json.load(open(a.clips)); tot = sum(c["len"] for c in cl); ps = []; span = tot
     for k, c in enumerate(cl):
@@ -59,6 +61,11 @@ def flat_box(img, b):
 
 rows = ocr(ps)
 tf, big, wide, boxed, capsN, capsY, heights, boxedAny = 0, [], [], 0, 0, 0, [], 0
+foreign = []
+import re as _re
+# Cyrillic, Greek, Arabic, Hebrew, Devanagari, Thai, CJK, Hangul
+LOOKALIKE = set("аеорсухіјѕԁАВЕКМНОРСТХΑΒΕΖΗΙΚΜΝΟΡΤΥΧοαειυνρκτ")
+FOREIGN = _re.compile(r"[\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff\u0900-\u097f\u0e00-\u0e7f\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]")
 for p in ps:
     bs = [b for b in rows.get(p, []) if len(b["text"].replace(" ", "")) >= 3 and not any(w in b["text"].lower() for w in LOGO)]
     bs = [b for b in bs if not ((b["x1"] < 0.15 or b["x0"] > 0.85) and (b["y1"] < 0.15 or b["y0"] > 0.85) and b["y1"] - b["y0"] < 0.05)]
@@ -71,6 +78,10 @@ for p in ps:
     for b in bs:
         letters = [c for c in b["text"] if c.isalpha()]
         if len(letters) >= 4: capsN += 1; capsY += all(c.isupper() for c in letters)
+    # words in a script the film is not in (hand Uber, 2026-11-30: a Cyrillic book page behind a US/UK story)
+    # letters that look Latin (Cyrillic о а е р с, Greek ο α …) are what OCR mistakes digits and Latin for: they never count
+    alien = [b["text"] for b in bs if sum(1 for c in b["text"] if FOREIGN.match(c) and c not in LOOKALIKE) >= 3]
+    if alien: foreign.append((os.path.basename(p), alien[0][:40]))
 md = lambda xs: float(np.median(xs)) if xs else 0.0
 m = {"frames": len(ps), "textFrames": tf / max(1, len(ps)), "bigText": md(big), "wideText": md(wide), "smallBoxed": boxed / max(1, tf),
      "caps": capsY / max(1, capsN), "sizeSpread": float(np.std(np.log(heights))) if len(heights) > 2 else 0.0}
@@ -85,10 +96,11 @@ for k, (side, q) in rules.items():
     if k not in band: continue
     lim = band[k][q]
     ok = m[k] <= lim if side == "max" else m[k] >= lim
-    if a.frames and k == "textFrames": ok = True  # still previews are chosen to show the words: their share means nothing
+    if a.frames and not a.sampled and k == "textFrames": ok = True  # still previews are chosen to show the words: their share means nothing
     if m["textFrames"] == 0 and k != "textFrames": ok = True
     verdict[k] = {"value": round(m[k], 3), "limit": round(lim, 3), "side": side, "median": round(band[k]["median"], 3), "pass": bool(ok)}
-out = {"measures": {k: (round(v, 3) if isinstance(v, float) else v) for k, v in m.items()}, "band": os.path.basename(bf), "verdict": verdict, "pass": all(v["pass"] for v in verdict.values())}
+out = {"measures": {k: (round(v, 3) if isinstance(v, float) else v) for k, v in m.items()}, "band": os.path.basename(bf), "verdict": verdict, "pass": all(v["pass"] for v in verdict.values()), "foreign": foreign}
 if a.json: print(json.dumps(out))
 else:
+    if foreign: print(f"foreign script on {len(foreign)} sampled frame(s): " + "; ".join(f"{f} '{t}'" for f, t in foreign[:4]))
     for k, v in verdict.items(): print(f"{k:11s} {v['value']:>6}  {'≤' if v['side'] == 'max' else '≥'} {v['limit']} (channel median {v['median']})  {'ok' if v['pass'] else 'OUTSIDE'}")

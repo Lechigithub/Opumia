@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
-import { readPlan, sceneWindow, STUB, FPS, mediaRefs } from "./plan.js";
+import { readPlan, sceneWindow, STUB, FPS, mediaRefs, screenSeconds } from "./plan.js";
 import { builderProcess } from "./process.js";
 import type { GateCheck } from "./gate.js";
 
@@ -74,7 +74,10 @@ export async function sceneCheck(job: string, id: string, o: { render?: boolean 
     const scenesDir = path.join(job, "src", "scenes");
     const drawn = new Set(existsSync(scenesDir) ? readdirSync(scenesDir).filter((f) => /^s\d{2}\.tsx$/.test(f)).flatMap((f) => mediaRefs(readFileSync(path.join(scenesDir, f), "utf8"))) : []);
     const used = fu.filter((x) => drawn.has(x.file)), mine = fu.filter((x) => media.includes(x.file));
-    const share = len ? used.reduce((t, x) => t + x.seconds, 0) / len : 0;
+    // what is ON SCREEN so far (every scene window that draws a clip), never less than the ledger's seconds — the gate's
+    // own measure (plan.ts:screenSeconds); the ledger alone read 24 % where hand Uber showed 42 %
+    const onScr = len ? [...screenSeconds(job, [...new Set(used.map((x) => x.file))], len).values()].reduce((t, x) => t + x, 0) : 0;
+    const share = len ? Math.max(used.reduce((t, x) => t + x.seconds, 0), onScr) / len : 0;
     if (mine.length) add("fair_use_share", share <= 0.27, `real press/film footage drawn so far: ${(share * 100).toFixed(0)} % of the film (≤ 27 %)${share > 0.27 ? ` — over the channel's practice: use fewer seconds of it here (${mine.map((x) => x.file).join(", ")}), or performed stock` : ""}`);
   }
   if (o.render !== false && code && !code.includes(STUB)) {

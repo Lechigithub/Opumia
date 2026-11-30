@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { sameObject, objectWords, GENERIC_OBJECTS } from "@opumia/agents";
 import { ocrBinary } from "@opumia/senses";
-import { filmMedia, drawnObject, frameOf, filmPath, coverPath } from "./plan.js";
+import { filmMedia, drawnObject, frameOf, filmPath, coverPath, screenSeconds } from "./plan.js";
 
 /** The film's ledger plus every scene builder's own (credits/<scene>.json, fair-use/<scene>.json). */
 export function ledgers<T>(job: string, kind: "credits" | "fair-use"): T[] {
@@ -38,7 +38,8 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
   const pj = JSON.parse(probe) as { format: { duration: string }; streams: Array<{ width?: number; height?: number; r_frame_rate?: string }> };
   const d = Number(pj.format.duration), v = pj.streams.find((s) => s.width);
   add("film", d >= (timed.durationS ?? 0) - 0.5 && v?.width === fr.w && v?.height === fr.h && v?.r_frame_rate === "24/1", `${d.toFixed(1)} s (narration ${(timed.durationS ?? 0).toFixed(1)} s), ${v?.width}×${v?.height} at ${v?.r_frame_rate} (needs the whole narration, ${fr.w}×${fr.h}, 24 fps)`);
-  const ld = spawnSync("ffmpeg", ["-hide_banner", "-i", film, "-af", "ebur128=peak=true", "-f", "null", "-"], { encoding: "utf8" }).stderr;
+  // quiet, audio only, large buffer: a 10-min film's per-frame ebur128 log overflowed the default 1 MB (hand Uber read −99 LUFS)
+  const ld = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", film, "-vn", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"], { encoding: "utf8", maxBuffer: 1 << 26 }).stderr;
   const I = Number(/^\s+I:\s+(-?[\d.]+) LUFS/m.exec(ld)?.[1] ?? -99), P = Number(/^\s+Peak:\s+(-?[\d.]+) dBFS/m.exec(ld)?.[1] ?? 0);
   // the mix must be of the current picture (a rebuilt scene re-renders picture.mp4; the film is only new once mixed again)
   const pic = path.join(o.job, "picture.mp4");
@@ -51,47 +52,19 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
   const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
   await ocrBinary(o.root); // type_check.py reads words with the on-device OCR binary
   const tc = spawnSync(py, ["-I", path.join(o.root, "tools/world/type_check.py"), film, "--json", "--channel", o.channel], { cwd: o.root, encoding: "utf8", maxBuffer: 1 << 24 }).stdout;
-  const tj = (() => { try { return JSON.parse(tc.trim().split("\n").filter((l) => l.startsWith("{")).at(-1) ?? "{}") as { verdict?: Record<string, { value: number; limit: number; pass: boolean }> }; } catch { return {}; } })();
+  const tj = (() => { try { return JSON.parse(tc.trim().split("\n").filter((l) => l.startsWith("{")).at(-1) ?? "{}") as { verdict?: Record<string, { value: number; limit: number; pass: boolean }>; foreign?: Array<[string, string]> }; } catch { return {}; } })();
+  // words in a script the story is not in (hand Uber, 2026-11-30: a Cyrillic book page under a US/UK story) — allowed
+  // only when WORLD.md says why ("Foreign script: the company's own Chinese signage")
+  const fx = tj.foreign ?? [], why = ["WORLD.md", "SCENES.md"].map((f) => path.join(o.job, f)).filter(existsSync).map((f) => readFileSync(f, "utf8")).join("\n").match(/foreign script\s*[:\-—]\s*(.+)/i)?.[1];
+  add("foreign_text", fx.length === 0 || Boolean(why), fx.length ? `${fx.length} sampled frame(s) carry words in another script (${fx.slice(0, 3).map(([f, t]) => `${f} "${t}"`).join("; ")})${why ? ` — allowed: ${why.slice(0, 60)}` : " — remove it, or say why in WORLD.md (\"Foreign script: …\")"}` : "no words in a foreign script");
   const tv = tj.verdict ?? {};
   const typeFails = ["smallBoxed", "sizeSpread", "caps"].filter((k) => tv[k] && !tv[k]!.pass);
   add("type", Object.keys(tv).length > 0 && typeFails.length === 0, Object.entries(tv).map(([k, x]) => `${k} ${x.value} (${x.pass ? "ok" : "OUTSIDE"} ${x.limit})`).join(", ") || "type check did not run");
 
-  // fair use at the channel's practice
-  // only the clips the film draws count (a builder may cut several and use one)
-  const onScreen = filmMedia(o.job);
-  const fu = ledgers<{ file: string; kind: string; video: string; channel: string; seconds: number }>(o.job, "fair-use").filter((x) => !onScreen.size || onScreen.has(x.file) || [...onScreen].some((m) => m.replace(/_(cut|crop\w*|depth|mask)(\.\w+)$/, "$2") === x.file));
-  const long = fu.filter((x) => x.seconds > 8.5), share = fu.reduce((t, x) => t + x.seconds, 0) / Math.max(1, d);
-  const lifted = fu.filter((x) => OWN.test(x.channel) || LIFT.test(x.channel));
-  add("fair_use", !long.length && share <= 0.27 && !lifted.length, `${fu.length} clip(s), ${Math.round(share * 100)} % of runtime (≤ 27 %), ${long.length} over 8.5 s${lifted.length ? `, ${lifted.length} from a channel never lifted from (${lifted.map((x) => x.channel).join(", ")})` : ""}`);
-
-  // every picture placed has a source
-  const credits = ledgers<{ file: string; kind: string; source: string; url?: string; license: string; note?: string }>(o.job, "credits");
-  const known = new Set(credits.map((c) => path.basename(c.file)));
-  const media: string[] = [];
-  for (const sub of ["v", "img"]) { const dir = path.join(o.job, "public", sub); if (existsSync(dir)) for (const f of readdirSync(dir)) if (/\.(mp4|mov|webm|jpg|jpeg|png|webp)$/i.test(f) && !/_depth\.|_cut\.|_crop|_mask/.test(f)) media.push(`${sub}/${f}`); }
-  const unknown = media.filter((m) => !known.has(path.basename(m)) && !credits.some((c) => m.includes(path.basename(c.file).replace(/\.\w+$/, ""))));
-  add("sources", unknown.length === 0, unknown.length ? `${unknown.length} picture(s) in public/ without a credit: ${unknown.slice(0, 8).join(", ")} — film-tools credit <file> <kind> <source> <url> (derived files: name them *_cut, *_crop, *_depth)` : `${media.length} picture(s), all credited`);
-
-  // no generated pixels in the film (its thumbnail and cover may be); never the channel's own material
-  const cands: Record<string, { aiGenerated?: boolean }> = { ...jread<Record<string, { aiGenerated?: boolean }>>(path.join(o.job, "downloads", "stock-look", "candidates.json"), {}) };
-  const dl = path.join(o.job, "downloads");
-  if (existsSync(dl)) for (const d of readdirSync(dl)) if (/^s\d{2}$/.test(d)) Object.assign(cands, jread<Record<string, { aiGenerated?: boolean }>>(path.join(dl, d, "downloads", "stock-look", "candidates.json"), {}));
-  const aiStock = credits.filter((c) => c.kind === "stock" && cands[path.basename(c.file).replace(/\.\w+$/, "")]?.aiGenerated);
-  // a picture in public/ named after an AI-flagged stock key counts too
-  for (const m of media) { const k = Object.keys(cands).find((key) => cands[key]?.aiGenerated && m.includes(key.replace(/\.\w+$/, ""))); if (k) aiStock.push({ file: m, kind: "stock", source: k, license: "" }); }
-  const aiText = aiInFilm(credits, media);
-  const own = credits.filter((c) => OWN.test(`${c.source} ${c.url ?? ""} ${c.note ?? ""}`));
-  add("no_ai", !aiStock.length && !aiText.length, aiStock.length || aiText.length ? `generated imagery: ${[...aiStock, ...aiText].map((c) => c.file).join(", ")}` : "no generated imagery among the credited sources");
-  add("not_the_channels_own", !own.length, own.length ? `MagnatesMedia material: ${own.map((c) => c.file).join(", ")}` : "nothing from MagnatesMedia");
-
-  // originality: the signature object is this film's own
-  const world = ["WORLD.md", "SCENES.md"].map((f) => path.join(o.job, f)).filter(existsSync).map((f) => readFileSync(f, "utf8")).join("\n");
-  const so = /signature object\s*[:\-—]\s*(.+)/i.exec(world)?.[1]?.trim() ?? "";
-  const kits = jread<Array<{ job: string; signatureObject?: string }>>(path.join(o.root, "data", "film-kits.json"), []);
-  const clash = kits.find((k) => k.job !== path.basename(o.job) && k.signatureObject && sameObject(so, k.signatureObject));
-  const generic = GENERIC_OBJECTS.find((g) => objectWords(so).includes(g.replace(/s$/, "")));
-  const drawn = so ? drawnObject(so) : null;
-  add("signature_object", Boolean(so) && !clash && !generic && !drawn, !so ? 'name it in SCENES.md: "Signature object: …"' : clash ? `"${so}" is ${clash.job}'s — choose a thing THIS story owns` : generic ? `"${generic}" is a generic money symbol` : drawn ? drawn : `"${so.slice(0, 80)}" — its own`);
+  // the checks that need only the source, the ledgers and the length — shared with film-tools preflight
+  const sc = await sourceChecks(o, d);
+  checks.push(...sc.checks);
+  const { so, kits } = sc;
   // the referee (proven on held-back channel films it never saw): the film must read like the channel
   try {
     const { refereeConfig, refereeScore } = await import("../referee/score.js");
@@ -119,12 +92,6 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
     if (nat && wpm) add("voice_pace", wpm >= nat.wpm * 0.88 && wpm <= nat.wpm * 1.12, `${wpm.toFixed(0)} wpm against this voice's natural ${nat.wpm.toFixed(0)} (±12 %) — the voice is never pushed or dragged`);
     if (typeof rep.wer === "number") add("voice_words", rep.wer <= 0.01 && (rep.unresolved?.length ?? 0) <= 1, `word error ${(rep.wer * 100).toFixed(1)} % (≤ 1 %), ${(rep.unresolved ?? []).length} line(s) unresolved after retakes (≤ 1)${rep.unresolved?.length ? `: ${rep.unresolved.slice(0, 2).join("; ")}` : ""}`);
   }
-  // every bed and effect in the mix has a recorded licence (the library's licences.csv / catalogue)
-  {
-    const { soundLicences } = await import("./register.js");
-    const sl = soundLicences(o.root, o.job);
-    add("sound_licensed", sl.unlicensed.length === 0, sl.unlicensed.length ? `no licence recorded for ${sl.unlicensed.join(", ")} — choose from film-tools beds / film-tools sfx (licensed only)` : `${sl.rows.length} bed(s) and effect(s), all licensed`);
-  }
   // every FIX the checks before the finisher found is answered (FIXES.md: the check and scene as a heading, what changed)
   {
     const fixes = jread<Array<{ check: string; scene?: string; severity: string }>>(path.join(o.job, "findings.json"), []).filter((f) => f.severity === "fix");
@@ -147,6 +114,64 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
     await (await import("./register.js")).registerFilm({ root: o.root, job: o.job });
   }
   return { pass, checks };
+}
+
+/**
+ * The gate's checks that need no render: fair use ON SCREEN, every picture credited, no generated pixels in the film,
+ * nothing of the channel's own, the signature object, every bed and effect licensed. The gate and `film-tools preflight`
+ * both run this one function, so a preflight that passes these cannot meet a gate that fails them.
+ */
+export async function sourceChecks(o: { root: string; job: string; channel: string }, d: number): Promise<{ checks: GateCheck[]; so: string; kits: Array<{ job: string; signatureObject?: string }> }> {
+  const checks: GateCheck[] = [];
+  const add = (id: string, pass: boolean, detail: string) => checks.push({ id, pass, detail });
+  // fair use at the channel's practice
+  // only the clips the film draws count (a builder may cut several and use one)
+  const onScreen = filmMedia(o.job);
+  const fu = ledgers<{ file: string; kind: string; video: string; channel: string; seconds: number }>(o.job, "fair-use").filter((x) => !onScreen.size || onScreen.has(x.file) || [...onScreen].some((m) => m.replace(/_(cut|crop\w*|depth|mask)(\.\w+)$/, "$2") === x.file));
+  // the share is what is ON SCREEN (reused or slowed clips count every time), never less than the ledger's seconds
+  const scr = screenSeconds(o.job, [...new Set(fu.map((x) => x.file))], d);
+  const ledgerS = fu.reduce((t, x) => t + x.seconds, 0), screenS = [...scr.values()].reduce((t, x) => t + x, 0);
+  const long = fu.filter((x) => x.seconds > 8.5), share = Math.max(ledgerS, screenS) / Math.max(1, d);
+  const lifted = fu.filter((x) => OWN.test(x.channel) || LIFT.test(x.channel));
+  add("fair_use", !long.length && share <= 0.27 && !lifted.length, `${fu.length} clip(s), ${Math.round(share * 100)} % of runtime on screen (≤ 27 %; ledger ${Math.round(ledgerS / Math.max(1, d) * 100)} %), ${long.length} over 8.5 s${lifted.length ? `, ${lifted.length} from a channel never lifted from (${lifted.map((x) => x.channel).join(", ")})` : ""}`);
+
+  // every picture placed has a source
+  const credits = ledgers<{ file: string; kind: string; source: string; url?: string; license: string; note?: string }>(o.job, "credits");
+  const known = new Set(credits.map((c) => path.basename(c.file)));
+  const media: string[] = [];
+  for (const sub of ["v", "img"]) { const dir = path.join(o.job, "public", sub); if (existsSync(dir)) for (const f of readdirSync(dir)) if (/\.(mp4|mov|webm|jpg|jpeg|png|webp)$/i.test(f) && !/_depth\.|_cut\.|_crop|_mask/.test(f)) media.push(`${sub}/${f}`); }
+  const unknown = media.filter((m) => !known.has(path.basename(m)) && !credits.some((c) => m.includes(path.basename(c.file).replace(/\.\w+$/, ""))));
+  add("sources", unknown.length === 0, unknown.length ? `${unknown.length} picture(s) in public/ without a credit: ${unknown.slice(0, 8).join(", ")} — film-tools credit <file> <kind> <source> <url> (derived files: name them *_cut, *_crop, *_depth)` : `${media.length} picture(s), all credited`);
+
+  // no generated pixels in the film (its thumbnail and cover may be); never the channel's own material
+  const cands: Record<string, { aiGenerated?: boolean }> = { ...jread<Record<string, { aiGenerated?: boolean }>>(path.join(o.job, "downloads", "stock-look", "candidates.json"), {}) };
+  const dl = path.join(o.job, "downloads");
+  if (existsSync(dl)) for (const d of readdirSync(dl)) if (/^s\d{2}$/.test(d)) Object.assign(cands, jread<Record<string, { aiGenerated?: boolean }>>(path.join(dl, d, "downloads", "stock-look", "candidates.json"), {}));
+  const aiStock = credits.filter((c) => c.kind === "stock" && cands[path.basename(c.file).replace(/\.\w+$/, "")]?.aiGenerated);
+  // a picture in public/ named after an AI-flagged stock key counts too
+  for (const m of media) { const k = Object.keys(cands).find((key) => cands[key]?.aiGenerated && m.includes(key.replace(/\.\w+$/, ""))); if (k) aiStock.push({ file: m, kind: "stock", source: k, license: "" }); }
+  // what the FILM draws (filmMedia skips src/entries, where the thumbnail and cover are composed): a thumbnail's
+  // generated picture must sit in public/ for its entry to render it, and is not in the film (hand Uber, 2026-11-30)
+  const aiText = aiInFilm(credits, onScreen.size ? [...onScreen] : media);
+  const own = credits.filter((c) => OWN.test(`${c.source} ${c.url ?? ""} ${c.note ?? ""}`));
+  add("no_ai", !aiStock.length && !aiText.length, aiStock.length || aiText.length ? `generated imagery: ${[...aiStock, ...aiText].map((c) => c.file).join(", ")}` : "no generated imagery among the credited sources");
+  add("not_the_channels_own", !own.length, own.length ? `MagnatesMedia material: ${own.map((c) => c.file).join(", ")}` : "nothing from MagnatesMedia");
+
+  // originality: the signature object is this film's own
+  const world = ["WORLD.md", "SCENES.md"].map((f) => path.join(o.job, f)).filter(existsSync).map((f) => readFileSync(f, "utf8")).join("\n");
+  const so = /signature object\s*[:\-—]\s*(.+)/i.exec(world)?.[1]?.trim() ?? "";
+  const kits = jread<Array<{ job: string; signatureObject?: string }>>(path.join(o.root, "data", "film-kits.json"), []);
+  const clash = kits.find((k) => k.job !== path.basename(o.job) && k.signatureObject && sameObject(so, k.signatureObject));
+  const generic = GENERIC_OBJECTS.find((g) => objectWords(so).includes(g.replace(/s$/, "")));
+  const drawn = so ? drawnObject(so) : null;
+  add("signature_object", Boolean(so) && !clash && !generic && !drawn, !so ? 'name it in SCENES.md: "Signature object: …"' : clash ? `"${so}" is ${clash.job}'s — choose a thing THIS story owns` : generic ? `"${generic}" is a generic money symbol` : drawn ? drawn : `"${so.slice(0, 80)}" — its own`);
+  // every bed and effect in the mix has a recorded licence (the library's licences.csv / catalogue)
+  {
+    const { soundLicences } = await import("./register.js");
+    const sl = soundLicences(o.root, o.job);
+    add("sound_licensed", sl.unlicensed.length === 0, sl.unlicensed.length ? `no licence recorded for ${sl.unlicensed.join(", ")} — choose from film-tools beds / film-tools sfx (licensed only)` : `${sl.rows.length} bed(s) and effect(s), all licensed`);
+  }
+  return { checks, so, kits };
 }
 
 /** A 9:16 film's frame one must be its cover (cover_9x16.jpg, made frame one by mix.ts); a 16:9 film needs nothing. */

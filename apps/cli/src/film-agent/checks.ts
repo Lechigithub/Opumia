@@ -214,6 +214,12 @@ export async function preFinishChecks(o: { root: string; job: string; channel: s
     if (tl && !tl.pass) findings.push({ check: "type_look", what: `the words on screen are set like ${tl.tooClose.map((x) => `${x.film} (${x.distance})`).join(", ")} — closer than the channel's own films are to each other (≥ ${tl.bar}; median ${tl.channelMedian}). Take how each kind of line is set from the channel (film-tools ref similar), in this film's own world: type, size, colour, glow, position and the lines under it`, severity: "fix" });
   }
 
+  // the preflight's failures (run before this render) are FIX findings the finisher must answer
+  {
+    const pf = jread<{ pass?: boolean; checks?: Array<{ id: string; pass: boolean; detail: string }> }>(path.join(o.job, "PREFLIGHT.json"), {});
+    for (const c of pf.checks ?? []) if (!c.pass) findings.push({ check: `preflight_${c.id}`, what: `${c.detail} (found before the render by film-tools preflight; run it again after fixing — PREFLIGHT.md)`, severity: "fix" });
+  }
+
   const usd = usageLedger().reduce((t, r) => t + r.usd, 0) - usd0;
   const text = findings.length ? findings.map((f) => `- [${f.severity === "fix" ? "FIX" : "look"}] ${f.check}${f.scene ? ` ${f.scene}` : ""}: ${f.what}`).join("\n") : "- nothing found";
   writeFileSync(path.join(o.job, "FINDINGS.md"), `# Checks before the finisher\n\n${text}\n`);

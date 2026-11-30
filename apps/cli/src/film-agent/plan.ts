@@ -99,6 +99,35 @@ export function filmMedia(job: string): Set<string> {
   return out;
 }
 
+/**
+ * Seconds each fair-use clip is ON SCREEN, from the film's source (hand Uber, 2026-11-30: the ledger counted each 4 s
+ * clip file once — 24 % — while reused and slowed clips were on screen 41.8 % of the runtime). Agent films: each
+ * scene's window shared among the media files the scene draws. Hand films: each `<S a={…} b={…}>` shot line shared
+ * among the media it draws. `files` are the ledger's public paths (v/x.mp4); the result maps each to its seconds.
+ */
+export function screenSeconds(job: string, files: string[], lengthS: number): Map<string, number> {
+  const out = new Map<string, number>(files.map((f) => [f, 0]));
+  const stems = files.map((f) => ({ f, re: new RegExp(`["'\`/]${path.basename(f).replace(/\.\w+$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`.]`) }));
+  const media = (code: string) => { const m = code.match(/["'`/](?:v|img)\/[\w.-]+|V\("[\w-]+"|src="[\w./-]+"/g); return Math.max(1, new Set(m ?? []).size); };
+  const share = (code: string, seconds: number) => {
+    const hit = stems.filter((s) => s.re.test(code));
+    if (!hit.length || seconds <= 0) return;
+    const each = seconds / Math.max(hit.length, media(code));
+    for (const h of hit) out.set(h.f, (out.get(h.f) ?? 0) + each);
+  };
+  const plan = readPlan(job);
+  if (plan?.scenes?.length) {
+    plan.scenes.forEach((s, i) => {
+      const f = path.join(job, "src", "scenes", `${s.id}.tsx`);
+      if (existsSync(f)) share(readFileSync(f, "utf8"), sceneWindow(plan, i, lengthS).frames / 24);
+    });
+    return out;
+  }
+  const walk = (d: string) => { if (!existsSync(d)) return; for (const e of readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { if (e.name !== "entries" && e.name !== "mocks") walk(p); } else if (/\.tsx$/.test(e.name) && !/\.(v\d+|bak|old)\.tsx$/.test(e.name)) for (const line of readFileSync(p, "utf8").split("\n")) { const m = /<S\b[^>]*\ba=\{([\d.]+)\}[^>]*\bb=\{([\d.]+)\}/.exec(line); if (m) share(line, Number(m[2]) - Number(m[1])); } } };
+  walk(path.join(job, "src"));
+  return out;
+}
+
 export const STUB = "// STUB — this scene has not been built yet";
 const lead = (s: ScenePlan | undefined) => Math.max(0, Math.min(1.5, s?.lead ?? 0.5));
 /** Where scene i sits in the film: it starts `lead` before its words and runs until the next scene's entrance ends. */

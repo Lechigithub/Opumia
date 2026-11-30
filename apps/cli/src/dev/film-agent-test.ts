@@ -112,7 +112,7 @@ const c4 = await sceneCheck(pj, "s03");
 ok("scene check: a scene that does not compile fails with the error", !c4.pass && c4.checks.find((c) => c.id === "renders")?.pass === false, c4.checks.find((c) => c.id === "renders")?.detail.slice(0, 120));
 ok("a broken scene does not break another scene's render", (await sceneCheck(pj, "s01")).pass);
 writeFileSync(path.join(pj, "src/scenes/s03.tsx"), scene(40));
-const full = spawnSync("npx", ["tsx", path.join(ROOT, "packages/motion-engine/src/hand/render-film.ts"), pj, "--scale", "0.25"], { cwd: ROOT, encoding: "utf8" });
+const full = spawnSync("npx", ["tsx", path.join(ROOT, "packages/motion-engine/src/hand/render-film.ts"), pj, "--scale", "0.25", "--no-preflight", "test: the assembly render itself"], { cwd: ROOT, encoding: "utf8" });
 const dur = existsSync(path.join(pj, "picture.mp4")) ? Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path.join(pj, "picture.mp4")]).toString()) : 0;
 ok("assembled film renders at its length", full.status === 0 && Math.abs(dur - L) < 0.1, `${dur} s`);
 
@@ -142,7 +142,7 @@ writeFileSync(path.join(pj, "timed-script.json"), JSON.stringify({ schemaVersion
 writeFileSync(path.join(pj, "facts.json"), JSON.stringify({ claims: [{ text: "Wirecard had 5,800 staff." }] }));
 writeFileSync(path.join(pj, "plan.json"), JSON.stringify(sp));
 writeFileSync(path.join(pj, "src/scenes/s03.tsx"), scene(40, `<div style={{ color: "#fff", fontSize: 160, fontWeight: 900 }}>€9.9B</div><Img src={staticFile("img/s02_board.jpg")} style={{ width: 400 }} />`));
-spawnSync("npx", ["tsx", path.join(ROOT, "packages/motion-engine/src/hand/render-film.ts"), pj, "--scale", "0.5"], { cwd: ROOT, encoding: "utf8" });
+spawnSync("npx", ["tsx", path.join(ROOT, "packages/motion-engine/src/hand/render-film.ts"), pj, "--scale", "0.5", "--no-preflight", "test: the assembly render itself"], { cwd: ROOT, encoding: "utf8" });
 const ch = await preFinishChecks({ root: ROOT, job: pj, channel: "magnates-media", plan: sp, models: false });
 ok("checks: captions.srt and LICENSES.md written", existsSync(path.join(pj, "captions.srt")) && readFileSync(path.join(pj, "captions.srt"), "utf8").includes("1.9") && existsSync(path.join(pj, "LICENSES.md")));
 ok("checks: a figure on screen nobody says is found", ch.findings.some((f) => f.check === "number" && /9\.9/.test(f.what) && f.scene === "s03"), ch.findings.filter((f) => f.check === "number").map((f) => f.what).join(" | "));

@@ -277,7 +277,7 @@ export async function runScriptBlind(o: { root: string; job: string; channel?: s
 
 // ---- the type look from stills (no full render)
 /** tools/world/type_look.py on stills: window mode for a handful (the mocks), film mode for the gate's 60 times. */
-export function typeLookFrames(root: string, name: string, frames: string[], asFilm = false): { pass: boolean; tooClose: Array<{ film: string; distance: number }>; bar: number } | null {
+export function typeLookFrames(root: string, name: string, frames: string[], asFilm = false): { pass: boolean; tooClose: Array<{ film: string; distance: number }>; nearest?: Array<{ film: string; distance: number }>; bar: number } | null {
   if (!existsSync(path.join(root, "data", "world-profile", "magnates-media", "type-look.json")) || !frames.length) return null;
   const r = spawnSync(PY(), ["-I", path.join(root, "tools/world/type_look.py"), "check", name, "--frames", ...frames, ...(asFilm ? ["--as-film"] : []), "--json"], { cwd: root, encoding: "utf8", timeout: 300_000, maxBuffer: 1 << 24 });
   try { return JSON.parse((r.stdout ?? "").trim().split("\n").at(-1) ?? ""); } catch { return null; }

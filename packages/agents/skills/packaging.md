@@ -125,13 +125,54 @@ the **same concept and the same pictures**, re-laid for a tall frame, not squeez
    references (the real logo, the product), and for a real person send their verified frames as `person.slots`. Each
    image comes back measured like a render, with the person's likeness (≥ 0.85 or it cannot be submitted), and it is
    also a picture: if it faked a logo or emblem, composite the real one over it with `render_thumbnail`.
+   **When the hero is a real person, generate the whole picture from their real photo — never paste cut-outs on a
+   generated plate** (hand Uber, 2026-11-30, after four rejected rounds). Composites of real cut-outs on a generated
+   background always read as pasted: their light, grain and edges never match, and the channel's finish is one lit
+   picture (its "hyper-real" look is a single retouched image). What passed: GPT Image 2.6 with the person's sharp
+   real photograph (Wikimedia Commons or press, not an upscaled video frame) as the reference image, the whole scene
+   in one prompt, likeness 0.906, and nothing in it the generator must letter. The real wordmark and our words are
+   set on top afterwards. Six blind judgements among the channel's real thumbnails never picked it out (5–12 %
+   against 12.5 % chance). A thumbnail with no person (a brand icon, an object) may be built from real pictures as
+   before.
+   - **Choose the concept from the channel's own results, not from the pictures at hand.** Rank its thumbnails by
+     views (each reference film's `.info.json`; compare within an upload year, since older films have had longer to
+     collect views), find which archetype fits this story's turn (the founder grinning out of money: J.P. Morgan,
+     Ponzi; the brand icon turned villain: Tencent; the underdog's face: Louis Vuitton, Honda), and write two or
+     three concepts, one per fitting archetype.
+   - **Spec each concept element by element against its twins before any generation:** eyes on the viewer, the face
+     about 40 % of the height, the money or twist symbol lit as one mass along the frame edge, a background that
+     carries the story (the victims behind the villain, as Ponzi's little people), the brand's real mark large, one
+     sticker strip or 0–4 words.
+   **How to write the prompt so the reference's style comes out and slop cannot** (hand Uber, 2026-11-29: a
+   generated $20 came back with garbled micro-lettering; a "no text" line did not stop it, and repairing it after was
+   itself a slop job — prevention belongs in the prompt and the plan):
+   - **Design every text-bearing surface out of the scene.** A generator draws pseudo-letters on anything that would
+     carry print: money, signs, screens, labels, packaging, plates. Ask for those surfaces **plain and blank** (blank
+     cream paper where the banknote goes, a plain black phone screen, no signage, a background far enough out of
+     focus that no plate or sign is readable), then composite the real thing on them: the real banknote (public
+     domain), the real logo, real UI, our own typeset words. "No text" lines are kept as a backstop, never relied on.
+   - **Write it in labelled sections, result first** (OpenAI's guide for this model): USE (YouTube thumbnail, 16:9,
+     where the words will go), CONCEPT (the one fused idea: what everyone recognises + one symbol of the twist),
+     SUBJECT (who, the one emotion, eye contact, pose, what each hand holds), SCENE (the world behind, in concrete
+     colour, light and scale, not mood words), STYLE, CONSTRAINTS.
+   - **Name the reference's look in its own concrete terms, not "cinematic"**: glossy hyper-real editorial
+     photo-illustration; smooth, airbrushed skin with clean specular highlights (the channel's faces are glossy,
+     never gritty or HDR-crunchy, so ask for no harsh pores and no over-sharpening, and never run a clarity finish
+     over a face); hard coloured rim light and crisp cut-out edges; saturated complementary colours filling the frame
+     edge to edge; the hero face large (about 40 % of the height) with one readable emotion.
+   - **Keep hands simple:** one clear grip each, holding a large flat object, few fingers crossing.
+   - **Generate two variants at high quality**, then inspect both at full size zoomed on face, eyes, teeth, hands and
+     every surface that could hold marks, and lay the chosen one beside at least six real channel thumbnails at 400 px
+     before anything else. Taste scores come last, as a floor.
 6. **Compare and fix** (`critique_thumbnail`): it is set next to the three real thumbnails whose ideas are nearest;
    apply its fixes, most important first.
 7. **Inspect it full size** (`inspect_full_size`) — every render or cover you mean to submit, generated or not. The
    whole image and its four quarters at source resolution go to an independent judge: faces, eyes, teeth, hands,
    lettering (and any word not asked for), logos, crowds, a real person's skin tone, features and hair, anything
    off-brief. A defect blocks it: regenerate, or cover the fault with real pixels.
-8. **Test it blind** (`imposter_test`, three runs). Fix what gave it away.
+8. **Test it blind** (`imposter_test`, three runs). Each judge sees ONE sheet: ours among seven real thumbnails,
+   the corner logo blurred on all. Putting ours on several sheets a judge sees makes it a repeat, and judges call
+   repeats genuine (hand Uber, 2026-11-30). Fix what gave it away.
 9. **Submit** the title and the thumbnail that work together (and, for a 9:16 film, its cover: `coverId`) — at the level the critic gives the channel's own thumbnails or better (measured: about 4.5/10 — the critic is hard on everything).
 
 ## Compositing a scene from real pictures

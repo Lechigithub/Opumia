@@ -48,6 +48,10 @@ Eight of the channel's films are held back for the referee and never shown here.
   also runs on the same stills. The plan goes to the builders only when this passes. `--no-judges` builds the set only.
 - `film-tools type-look` — the gate's type look from 60 stills of the assembled film (the gate's own sample times),
   no full render: words set like an earlier film of ours are caught in minutes.
+- `film-tools preflight` — every gate check that needs no full render (fair use on screen, credits, no AI, signature
+  object, licences, type, foreign script, dark frames, the picture referee) on the source and on stills at the gate's
+  own sample times, in minutes. **A full film render refuses to start until it passes for the current sources**; fix
+  what PREFLIGHT.md names, then run it again. Must print PREFLIGHT PASSED before `film-tools render` of the whole film.
 - `film-tools gate` — the hard rules. Must print GATE PASSED.
 - `film-tools master [--scale 2] [--part 150] [--concurrency 4]` — the upload master, made only after the gate passes
   and only when the owner asks (it is slow: about 10 s of render per film second): the film rendered again at twice

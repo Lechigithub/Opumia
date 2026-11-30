@@ -1,0 +1,160 @@
+// film-tools preflight: every gate check that needs no full render, run on the film's source and on stills rendered at
+// the gate's own sample times — in minutes, before the ~30-minute render. A full film render refuses to start unless
+// the last preflight passed for the current sources (packages/motion-engine/src/hand/stamp.ts).
+//
+// Why (hand Uber, 2026-11-30): five full renders; fair use on screen (42 %), a Cyrillic backdrop, a São Paulo phone
+// map, a rain of printed prices, near-black cards and a referee below the bar were all found only by the gate on the
+// finished film, though none of them needed the film to be seen.
+//
+// Faithful to the gate by construction: the source checks are the gate's own function (gate.ts:sourceChecks); type and
+// foreign script run the gate's own tools/world/type_check.py on frames at exactly the times it samples the film; the
+// referee and darkness use the gate's and scene-check's own measures and bars. What preflight cannot see — loudness,
+// the mix, the length of the encoded film, motion — the gate still checks, and those are fixed by `film-tools mix`.
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, renameSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import { ocrBinary } from "@opumia/senses";
+import { sourceChecks, type GateCheck } from "./gate.js";
+import { darkBar, litShare } from "./scene-check.js";
+import { gateTimes, typeLookFrames } from "./blind.js";
+import { sourceStamp } from "../../../../packages/motion-engine/src/hand/stamp.js";
+
+const jread = <T>(f: string, d: T): T => { try { return JSON.parse(readFileSync(f, "utf8")) as T; } catch { return d; } };
+
+/** The film's length before it is rendered: the hand film's src/length.json, else the narration's. */
+export function plannedLength(job: string): number {
+  const l = jread<{ seconds?: number }>(path.join(job, "src", "length.json"), {});
+  if (l.seconds) return l.seconds;
+  return jread<{ durationS?: number }>(path.join(job, "timed-script.json"), {}).durationS ?? 0;
+}
+
+/** The times type_check.py samples a film at (its default: 60 frames over the first 600 s), so preflight sees those frames. */
+export function gateTypeTimes(lengthS: number, n = 60): number[] {
+  const D = Math.min(lengthS, 600);
+  return Array.from({ length: n }, (_, i) => Number((D * (0.02 + (0.96 * i) / (n - 1))).toFixed(2)));
+}
+
+
+/** A share of dark frames the channel's own films show: by definition 5 % of its frames sit under its dark bar. */
+export const DARK_SHARE_MAX = 0.08;
+
+/** How far over the type-look bar the stills must sit (stills vs the encoded film differed by ≥ 0.008 on hand Uber). */
+export const TYPE_LOOK_MARGIN = 0.02;
+
+export async function preflight(o: { root: string; job: string; channel: string; log?: (s: string) => void }): Promise<{ pass: boolean; checks: GateCheck[]; stamp: string; seconds: number }> {
+  const log = o.log ?? (() => {});
+  const t0 = Date.now();
+  const checks: GateCheck[] = [];
+  const add = (id: string, pass: boolean, detail: string) => checks.push({ id, pass, detail });
+  const stamp = sourceStamp(o.job);
+  const d = plannedLength(o.job);
+  if (!d) {
+    add("length", false, "no src/length.json or timed-script.json — the film's length is unknown");
+    return finish(o, checks, stamp, t0);
+  }
+
+  // 1. the gate's own source checks (fair use on screen, credits, no AI, not the channel's, signature object, licences)
+  log("  source checks (the gate's own)…");
+  checks.push(...(await sourceChecks(o, d)).checks);
+
+  // 2. stills at the gate's sample times, full size (the gate's OCR reads 1920-wide frames)
+  // type_check samples 60 times over the first 600 s; type_look 60 over the whole film (2–98 %): both sets, as the gate
+  const typeT = gateTypeTimes(d), picT = gateTimes(d).filter((t) => !gateTypeTimes(d).includes(t));
+  const dir = path.join(o.job, "preflight_stills");
+  rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
+  log(`  rendering ${typeT.length + picT.length} stills…`);
+  const r = spawnSync("npx", ["tsx", path.join(o.root, "packages/motion-engine/src/hand/render-film.ts"), o.job, "--stills", [...typeT, ...picT].join(","), "--stills-dir", "preflight_stills", "--scale", "1"], { cwd: o.root, encoding: "utf8", maxBuffer: 1 << 26 });
+  const still = (t: number) => path.join(dir, `t${t.toFixed(2)}.jpg`);
+  const missing = [...typeT, ...picT].filter((t) => !existsSync(still(t)));
+  if (r.status !== 0 || missing.length) {
+    const err = `${r.stderr ?? ""}\n${r.stdout ?? ""}`.split("\n").filter((l) => /error|Error|cannot|failed/.test(l)).slice(0, 4).join(" | ").slice(0, 400);
+    add("stills", false, `the film did not render at ${missing.length} of ${typeT.length + picT.length} times (${missing.slice(0, 5).join(", ")}${missing.length > 5 ? ", …" : ""} s)${err ? `: ${err}` : ""} — a full render would fail there too`);
+    return finish(o, checks, stamp, t0);
+  }
+
+  // 3. type and foreign script: the gate's tool on the gate's frames
+  log("  type and foreign script (the gate's type_check on its own times)…");
+  const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+  await ocrBinary(o.root);
+  const tc = spawnSync(py, ["-I", path.join(o.root, "tools/world/type_check.py"), "--frames", ...typeT.map(still), "--sampled", "--span", String(Math.min(d, 600)), "--json", "--channel", o.channel], { cwd: o.root, encoding: "utf8", maxBuffer: 1 << 26 }).stdout;
+  const tj = (() => { try { return JSON.parse(tc.trim().split("\n").filter((l) => l.startsWith("{")).at(-1) ?? "{}") as { verdict?: Record<string, { value: number; limit: number; pass: boolean }>; foreign?: Array<[string, string]> }; } catch { return {}; } })();
+  const world = ["WORLD.md", "SCENES.md"].map((f) => path.join(o.job, f)).filter(existsSync).map((f) => readFileSync(f, "utf8")).join("\n");
+  const why = world.match(/foreign script\s*[:\-—]\s*(.+)/i)?.[1];
+  const at = (f: string) => { const m = /^t([\d.]+)\.jpg$/.exec(path.basename(f)); return m ? `${Number(m[1])} s` : f; };
+  // foreign script is looked for on EVERY still (the type sample stops at 600 s; Uber's last 56 s were never seen)
+  const allStills = [...typeT, ...picT].map(still);
+  const fa = spawnSync(py, ["-I", path.join(o.root, "tools/world/type_check.py"), "--frames", ...allStills, "--json", "--channel", o.channel], { cwd: o.root, encoding: "utf8", maxBuffer: 1 << 26 }).stdout;
+  const fx = (() => { try { return (JSON.parse(fa.trim().split("\n").filter((l) => l.startsWith("{")).at(-1) ?? "{}") as { foreign?: Array<[string, string]> }).foreign ?? []; } catch { return tj.foreign ?? []; } })();
+  add("foreign_text", fx.length === 0 || Boolean(why), fx.length ? `words in another script at ${fx.slice(0, 4).map(([f, t]) => `${at(f)} "${t}"`).join("; ")}${why ? ` — allowed: ${why.slice(0, 60)}` : " — remove it, or say why in WORLD.md (\"Foreign script: …\")"}` : "no words in a foreign script");
+  const tv = tj.verdict ?? {};
+  // the gate fails on these three; text on too many frames is printed for the eye (the gate prints it too)
+  const typeFails = ["smallBoxed", "sizeSpread", "caps"].filter((k) => tv[k] && !tv[k]!.pass);
+  add("type", Object.keys(tv).length > 0 && typeFails.length === 0, Object.entries(tv).map(([k, x]) => `${k} ${x.value} (${x.pass ? "ok" : "OUTSIDE"} ${x.limit})`).join(", ") || "type check did not run");
+
+  // 3a. text in every clip and picture the film draws, at the source (a shot between the sample times is still seen):
+  // 3 frames of each clip, each picture whole (hand Uber: a Ukrainian car-radio screen in a stock clip, picked from a
+  // thumbnail-sized contact sheet, sat between the gate's sample times)
+  {
+    const { filmMedia } = await import("./plan.js");
+    const adir = path.join(dir, "_assets"); mkdirSync(adir, { recursive: true });
+    const frames: string[] = [], from = new Map<string, string>();
+    for (const m of filmMedia(o.job)) {
+      const src = path.join(o.job, "public", m);
+      if (/\.(mp4|mov|webm)$/i.test(m)) {
+        const len = Number(spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src], { encoding: "utf8" }).stdout) || 0;
+        for (const k of [0.2, 0.5, 0.8]) {
+          const f = path.join(adir, `${path.basename(m).replace(/\.\w+$/, "")}_${k}.jpg`);
+          spawnSync("ffmpeg", ["-v", "error", "-y", "-ss", String(len * k), "-i", src, "-frames:v", "1", f]);
+          if (existsSync(f)) { frames.push(f); from.set(path.basename(f), `${m} at ${(len * k).toFixed(1)} s`); }
+        }
+      } else if (/\.(jpe?g|png|webp)$/i.test(m)) { frames.push(src); from.set(path.basename(src), m); }
+    }
+    const ao = frames.length ? spawnSync(py, ["-I", path.join(o.root, "tools/world/type_check.py"), "--frames", ...frames, "--json", "--channel", o.channel], { cwd: o.root, encoding: "utf8", maxBuffer: 1 << 26 }).stdout : "";
+    const af = (() => { try { return (JSON.parse(ao.trim().split("\n").filter((l) => l.startsWith("{")).at(-1) ?? "{}") as { foreign?: Array<[string, string]> }).foreign ?? []; } catch { return []; } })();
+    add("asset_text", af.length === 0 || Boolean(why), af.length ? `${af.length} clip or picture frame(s) carry words in another script: ${af.slice(0, 5).map(([f, t]) => `${from.get(f) ?? f} "${t}"`).join("; ")}${why ? ` — allowed: ${why.slice(0, 60)}` : " — choose another, crop it out, or say why in WORLD.md (\"Foreign script: …\")"}` : `${frames.length} frames of the film's clips and pictures: no words in a foreign script`);
+  }
+
+  // 3b. the type look against our earlier films: the gate's measure on its own 60 times
+  {
+    // rendered stills read a little differently from frames seeked out of the encoded film (hand Uber, 2026-11-30:
+    // ≥ 1.906 on stills, 1.898 at the gate), so preflight asks for a margin over the bar before a 35-minute render
+    const tl = typeLookFrames(o.root, path.basename(o.job), gateTimes(d).map(still), true);
+    const near = tl?.nearest?.[0];
+    const ok = Boolean(tl && near ? near.distance >= tl.bar + TYPE_LOOK_MARGIN : tl?.pass);
+    add("type_look", ok, !tl ? "the type look could not be measured" : `nearest of ours ${near ? `${near.film} at ${near.distance}` : "—"} — needs ≥ ${tl.bar} at the gate, ≥ ${(tl.bar + TYPE_LOOK_MARGIN).toFixed(3)} on stills (they read slightly unlike the encoded film)${ok ? "" : "; set each kind of line the way the channel does, in this film's own world"}`);
+  }
+
+  // 4. darkness: the channel's darkest 5 % of frames is its bar (scene-check's own measure)
+  const all = [...typeT, ...picT].sort((a, b) => a - b);
+  const bar = darkBar(o.root, o.channel);
+  const dark = all.filter((t) => litShare(still(t)) < bar);
+  add("dark_frames", dark.length / all.length <= DARK_SHARE_MAX, `${dark.length} of ${all.length} frames show almost nothing (under the channel's darkest-5 % bar, ${(bar * 100).toFixed(1)} % lit)${dark.length ? ` at ${dark.slice(0, 10).join(", ")} s` : ""} — at most ${Math.round(DARK_SHARE_MAX * 100)} %`);
+
+  // 5. the picture referee on the stills (the gate scores the film in stretches; this is the same model and bar)
+  try {
+    const { refereeConfig, refereeScore } = await import("../referee/score.js");
+    if (refereeConfig(path.join(o.root, "data"), o.channel)) {
+      log("  picture referee…");
+      const v = await refereeScore({ root: o.root, data: path.join(o.root, "data"), reference: path.resolve(o.root, process.env.OPUMIA_REFERENCE_DIR ?? "Reference"), channel: o.channel, stills: all.map(still) });
+      // the weakest moments by film time (each still is scored on its own)
+      const weak = v.stretches.filter((x) => x.file && x.score > 0).sort((a, b) => a.score - b.score).slice(0, 5).map((x) => `${path.basename(x.file!).replace(/^t|\.jpg$/g, "")} s (${x.score.toFixed(2)})`);
+      // every still's score, for the fix list (lowest first)
+      writeFileSync(path.join(o.job, "PREFLIGHT.referee.json"), JSON.stringify(v.stretches.filter((x) => x.file).map((x) => ({ t: Number(path.basename(x.file!).replace(/^t|\.jpg$/g, "")), score: x.score })).sort((a, b) => a.score - b.score), null, 1));
+      add("referee", v.pass, `${v.score} on ${all.length} stills against the channel (bar ${v.bar})${weak.length ? `; weakest: ${weak.join(", ")}` : ""}`);
+    }
+  } catch (e) { add("referee", false, `the referee could not score the stills: ${(e as Error).message.slice(0, 160)}`); }
+
+  return finish(o, checks, stamp, t0);
+}
+
+function finish(o: { job: string }, checks: GateCheck[], stamp: string, t0: number): { pass: boolean; checks: GateCheck[]; stamp: string; seconds: number } {
+  const pass = checks.length > 0 && checks.every((c) => c.pass);
+  const seconds = Math.round((Date.now() - t0) / 1000);
+  const fails = checks.filter((c) => !c.pass).map((c) => c.id);
+  const json = path.join(o.job, "PREFLIGHT.json");
+  writeFileSync(`${json}.tmp`, JSON.stringify({ pass, stamp, fails, seconds, at: new Date().toISOString(), checks }, null, 1));
+  renameSync(`${json}.tmp`, json);
+  const md = [`# Preflight — ${pass ? "PASS: the full render may start" : "FAIL: fix these before any full render"}`, "", `${checks.length} checks in ${seconds} s, sources ${stamp}. The gate runs the same checks on the finished film, plus loudness, the mix and the encoded length.`, "", ...checks.map((c) => `- **${c.pass ? "PASS" : "FAIL"} ${c.id}** — ${c.detail}`), ""].join("\n");
+  writeFileSync(path.join(o.job, "PREFLIGHT.md"), md);
+  return { pass, checks, stamp, seconds };
+}

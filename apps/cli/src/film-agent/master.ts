@@ -63,7 +63,7 @@ export async function runMaster(o: { root: string; job: string; scale?: number; 
     // a part already rendered is kept, so a stopped master resumes where it was
     if (existsSync(f) && statSync(f).size > 0 && statSync(f).mtimeMs > statSync(film).mtimeMs) { log(`part ${a}–${b} s already rendered`); continue; }
     const t = Date.now();
-    const r = spawnSync("npx", ["tsx", path.join(o.root, "packages/motion-engine/src/hand/render-film.ts"), o.job, "--frames", `${a}-${b}`, "--scale", String(scale), "--concurrency", String(o.concurrency ?? 4), "--out", path.basename(f)], { cwd: o.root, encoding: "utf8", maxBuffer: 1 << 26 });
+    const r = spawnSync("npx", ["tsx", path.join(o.root, "packages/motion-engine/src/hand/render-film.ts"), o.job, "--frames", `${a}-${b}`, "--scale", String(scale), "--concurrency", String(o.concurrency ?? 4), "--out", path.basename(f), "--no-preflight", "upload master of the gated film"], { cwd: o.root, encoding: "utf8", maxBuffer: 1 << 26 });
     if (r.status !== 0 || !existsSync(f)) return { ok: false, out, problems: [`part ${a}–${b} s failed: ${(r.stderr ?? "").slice(-600)}`] };
     log(`part ${a}–${b} s rendered in ${Math.round((Date.now() - t) / 60000)} min`);
   }

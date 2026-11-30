@@ -13,6 +13,13 @@ const here = path.dirname(new URL(import.meta.url).pathname);
 const job = path.resolve(process.argv[2]!);
 const arg = (k: string) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : undefined);
 const offset = Number(arg("--offset") ?? 0);
+// a full film render (not stills, not one scene's or the mocks' own entry) needs a passing preflight of these sources
+if (!arg("--stills") && !arg("--entry")) {
+  const { preflightBlock } = await import("./stamp.js");
+  const block = preflightBlock(job), skip = arg("--no-preflight");
+  if (block && !skip) { console.error(`render refused: ${block}\n(to render anyway, say why: --no-preflight "<reason>")`); process.exit(3); }
+  if (block && skip) { const { appendFileSync } = await import("node:fs"); appendFileSync(path.join(job, "PREFLIGHT_SKIPPED.log"), `${new Date().toISOString()} ${skip} — ${block}\n`); console.log(`preflight skipped: ${skip}`); }
+}
 const url = await bundle({
   entryPoint: path.join(job, arg("--entry") ?? path.join("src", "index.ts")), publicDir: path.join(job, "public"), symlinkPublicDir: true, onProgress: () => {},
   webpackOverride: (cfg) => ({ ...cfg, resolve: { ...(cfg.resolve ?? {}), modules: [...((cfg.resolve?.modules as string[]) ?? ["node_modules"]), path.join(here, "..", "..", "node_modules"), path.join(here, "..", "..", "..", "..", "node_modules")], alias: { ...((cfg.resolve?.alias as Record<string, string>) ?? {}), "@craft": path.join(here, "..", "remotion", "craft.tsx") } } }),
@@ -20,12 +27,12 @@ const url = await bundle({
 const comp = await selectComposition({ serveUrl: url, id: "Film" });
 const stills = arg("--stills");
 if (stills) {
-  const dir = path.join(job, arg("--stills-dir") ?? "stills");
+  const dir = path.resolve(job, arg("--stills-dir") ?? "stills");
   await mkdir(dir, { recursive: true });
   for (const s of stills.split(",")) {
     const frame = Math.max(0, Math.min(comp.durationInFrames - 1, Math.round((Number(s) - offset) * comp.fps)));
     const out = path.join(dir, `t${Number(s).toFixed(2)}.jpg`);
-    await renderStill({ composition: comp, serveUrl: url, output: out, frame, imageFormat: "jpeg", jpegQuality: 85, scale: 0.5 });
+    await renderStill({ composition: comp, serveUrl: url, output: out, frame, imageFormat: "jpeg", jpegQuality: 85, scale: Number(arg("--scale") ?? 0.5) });
     console.log(out);
   }
 } else {

@@ -114,8 +114,14 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
 3. **Prefetch** (code): every scene's planned searches run at once into `downloads/<id>/PREFETCH.md`.
 4. **Scene builders** (one session per scene, 4 at once, `scene-builder.md`): find their pictures, build
    `src/scenes/<id>.tsx` until `film-tools scene-check <id>` passes.
-5. **Render** (code, `packages/motion-engine/src/hand/render-film.ts`) → `picture.mp4`; a draft `mix.json` from the
-   plan's marks and builders' hit points (`sound-draft.ts`).
+5. **Preflight, then render** (`preflight.ts`, `film-tools preflight`): every gate check that needs no render — the
+   gate's own source checks (`gate.ts:sourceChecks`: fair use on screen, credits, no AI, signature object, licences),
+   type, foreign script, type look, dark frames and the referee on 120 stills at the gate's own sample times — in
+   minutes. **A full film render refuses to start until a preflight passed for the current sources** (`stamp.ts`;
+   `--no-preflight "<reason>"` is logged). The agent sends a failed preflight to the finisher as FIX findings. Then the
+   render (`packages/motion-engine/src/hand/render-film.ts`) → `picture.mp4`; a draft `mix.json` from the plan's marks
+   and builders' hit points (`sound-draft.ts`). Hand films follow the same order. Audit of every lesson against the
+   check that enforces it: `docs/LESSON-CHECKS.md` — a lesson with no check is not learned yet.
 6. **Checks before the finisher** (`checks.ts` → `FINDINGS.md`), then the **finisher** (the planner's session
    resumed, `film-finisher.md`): watches the film whole beside the reference, sends scenes back (`REBUILD.json`, up to
    three rounds), fixes seams, mixes, answers every FIX in `FIXES.md`, runs the gate.
@@ -149,7 +155,7 @@ look for every film or name an earlier film of ours as the model.
 `ref` (list / watch / similar / technique / beats — the channel's real shots, held-back films hidden; `beats` maps a twin film and sets ours beside it), `watch`, `press`,
 `clip` (≤ 8.5 s, muted, logged; a moment a recent film used is refused), `screenshot`, `commons`, `stock`,
 `stock-get`, `films` (public-domain), `credit`, `cutout`, `depth`, `render`, `referee`, `rank`, `scene-check`,
-`beds` / `sfx` (licensed and off cooldown only), `mix`, `type-check`, `type-look` (the gate's 60 times from stills), `world-check`, `blind`, `gate`, `master` (the 2× upload master, after the gate, on the owner's word), `taste` (thumbnail taste), `lesson`, `spend`.
+`beds` / `sfx` (licensed and off cooldown only), `mix`, `type-check`, `type-look` (the gate's 60 times from stills), `world-check`, `blind`, `preflight` (no full render until it passes), `gate`, `master` (the 2× upload master, after the gate, on the owner's word), `taste` (thumbnail taste), `lesson`, `spend`.
 
 ### Checks
 | Where | Checks |

@@ -2,7 +2,7 @@
 // the real artefact that showed it, and the fixed version that must pass. A detector that stops catching a known
 // defect fails the suite. Defects logged in data/defects.jsonl without a case here are listed as untested.
 //   npx tsx apps/cli/src/dev/regressions.ts
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { causesAsFact } from "@opumia/agents";
 import { diffSpeech } from "@opumia/senses";
@@ -96,6 +96,62 @@ const cases: Case[] = [
       && aiInFilm([thumb, real], [...media, "img/thumbnail_16x9.jpg"]).length === 1  // the thumbnail used in the film: refused
       && aiInFilm([still, real], [...media, "img/emma_still.png"]).length === 1;    // a generated picture in the film: refused
   } },
+  { id: "preflight-before-render", defect: "hand Uber (2026-11-30): five full renders, most defects (fair use on screen, foreign text, price rain, near-black cards, type, referee) found only by the gate on the finished film though none needed the film — a full render must refuse to start without a passing preflight of the current sources, preflight must run the gate's own source checks (one function, not a copy) and sample the gate's own times", run: async () => {
+    const { sourceStamp, preflightBlock } = await import("../../../../packages/motion-engine/src/hand/stamp.js");
+    const { gateTypeTimes } = await import("../film-agent/preflight.js");
+    const { mkdirSync } = await import("node:fs");
+    const job = mkdtempSync(path.join(tmpdir(), "pf-"));
+    mkdirSync(path.join(job, "src", "entries"), { recursive: true }); mkdirSync(path.join(job, "public", "img"), { recursive: true });
+    writeFileSync(path.join(job, "src", "Film.tsx"), "<S a={0} b={5} />");
+    const none = preflightBlock(job);
+    const write = (pass: boolean) => writeFileSync(path.join(job, "PREFLIGHT.json"), JSON.stringify({ pass, stamp: sourceStamp(job), fails: pass ? [] : ["fair_use"] }));
+    write(false); const failed = preflightBlock(job);
+    write(true); const ok = preflightBlock(job);
+    writeFileSync(path.join(job, "src", "entries", "thumb.tsx"), "thumbnail only"); const thumbOnly = preflightBlock(job);   // the thumbnail is not the film
+    writeFileSync(path.join(job, "src", "Film.tsx"), "<S a={0} b={6} />"); const changed = preflightBlock(job);
+    rmSync(job, { recursive: true, force: true });
+    const gate = readFileSync("apps/cli/src/film-agent/gate.ts", "utf8"), pf = readFileSync("apps/cli/src/film-agent/preflight.ts", "utf8");
+    const shared = /await sourceChecks\(o, d\)/.test(gate) && /sourceChecks\(o, d\)/.test(pf) && !/add\("fair_use"/.test(pf) && pf.includes('add("asset_text"');   // every clip and picture read at the source too
+    const guarded = readFileSync("packages/motion-engine/src/hand/render-film.ts", "utf8").includes("preflightBlock(job)");
+    // the gate's type_check samples 60 frames over the first 600 s from 2 % to 98 %
+    const t = gateTypeTimes(656.5);
+    const times = t.length === 60 && Math.abs(t[0]! - 12) < 0.01 && Math.abs(t[59]! - 588) < 0.01;
+    if (!(none && failed && ok === null && thumbOnly === null && changed && shared && guarded && times)) { console.log(`  ! none ${!!none} failed ${!!failed} ok ${ok === null} thumb ${thumbOnly === null} changed ${!!changed} shared ${shared} guarded ${guarded} times ${times}`); return false; }
+    return true;
+  } },
+  { id: "type-look-margin", defect: "hand Uber (2026-11-30): preflight passed the type look on rendered stills (≥ 1.906) and the gate failed it on the encoded film (1.898) — a 35-minute render lost; stills must clear the bar by a margin", run: async () => {
+    const { TYPE_LOOK_MARGIN } = await import("../film-agent/preflight.js");
+    const pf = readFileSync("apps/cli/src/film-agent/preflight.ts", "utf8");
+    const ok = TYPE_LOOK_MARGIN >= 0.008 && /near\.distance >= tl\.bar \+ TYPE_LOOK_MARGIN/.test(pf);
+    if (!ok) console.log(`  ! margin ${TYPE_LOOK_MARGIN}, used ${/TYPE_LOOK_MARGIN/.test(pf)}`);
+    return ok;
+  } },
+  { id: "foreign-text", defect: "hand Uber (2026-11-30): a Cyrillic book page was chapter two's backdrop and overlay, and a São Paulo street map sat on a phone, in a US/UK story — nothing looked for words in another script; the type check must report them and the gate must refuse them unless WORLD.md says why", run: async () => {
+    const { spawnSync: sp } = await import("node:child_process");
+    const dir = mkdtempSync(path.join(tmpdir(), "foreign-"));
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const make = (name: string, text: string) => sp(py, ["-I", "-c", `from PIL import Image, ImageDraw, ImageFont\nim=Image.new("RGB",(1920,1080),(20,20,20))\nf=ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial.ttf",90)\nImageDraw.Draw(im).text((120,480),${JSON.stringify(text)},font=f,fill=(240,240,240))\nim.save(${JSON.stringify(path.join(dir, name))})`]);
+    make("ru.png", "Свака институција норми"); make("en.png", "Drivers stay contractors");
+    const run = (f: string) => { const o = sp(py, ["-I", "tools/world/type_check.py", "--frames", path.join(dir, f), "--json"], { encoding: "utf8", maxBuffer: 1 << 24 }).stdout; try { return (JSON.parse(o.trim().split("\n").filter((l) => l.startsWith("{")).at(-1) ?? "{}") as { foreign?: unknown[] }).foreign ?? null; } catch { return null; } };
+    const ru = run("ru.png"), en = run("en.png");
+    rmSync(dir, { recursive: true, force: true });
+    if (!ru || !en) { console.log("  ! type_check did not answer"); return false; }
+    return ru.length === 1 && en.length === 0 && readFileSync("apps/cli/src/film-agent/gate.ts", "utf8").includes('add("foreign_text"');
+  } },
+  { id: "thumb-source-in-public", defect: "hand Uber (2026-11-30): the generated thumbnail picture had to sit in public/img for the thumbnail entry to render it, and the gate called it generated imagery in the film — no_ai must judge what the film draws (src/entries excluded), and still refuse the picture once the film draws it", run: async () => {
+    const { filmMedia } = await import("../film-agent/plan.js");
+    const { mkdirSync } = await import("node:fs");
+    const job = mkdtempSync(path.join(tmpdir(), "thumbsrc-"));
+    for (const d of ["src/entries", "public/img"]) mkdirSync(path.join(job, d), { recursive: true });
+    writeFileSync(path.join(job, "public/img/thumb_gen.png"), "x");
+    writeFileSync(path.join(job, "src/entries/thumb.tsx"), `<Img src={staticFile("img/thumb_gen.png")} />`);
+    writeFileSync(path.join(job, "src/Film.tsx"), `<S a={0} b={5}><Ground /></S>`);
+    const out = !filmMedia(job).has("img/thumb_gen.png");
+    writeFileSync(path.join(job, "src/Film.tsx"), `<S a={0} b={5}><Pic src="img/thumb_gen.png" /></S>`);
+    const inn = filmMedia(job).has("img/thumb_gen.png");
+    rmSync(job, { recursive: true, force: true });
+    return out && inn && readFileSync("apps/cli/src/film-agent/gate.ts", "utf8").includes("aiInFilm(credits, onScreen.size ? [...onScreen] : media)");
+  } },
   { id: "ai-thumb-generation", defect: "owner (2026-11-29): the packaging agent may generate the thumbnail and cover (GPT Image 2.6), but the measure still refused any render that read as generated (not_real_pictures), nothing kept generation inside the film's spend limit, and nothing held a real person's likeness or looked for slop — generation must be refused without an approved limit or past it, a likeness under 0.85 or unmeasured must block, a slop judge that skipped a part must fail, and the disclosure must flag a real person", run: async () => {
     const { thumbIssues, thumbBand, paidGeneration, setBudget, likenessIssue, slopVerdict, SLOP_PARTS, aiDisclosure } = await import("@opumia/agents");
     const label = { hero: "person", heroShare: 0.5, heroCutout: true, faces: 1, expression: "strong", background: "photo_scene", elements: 2, words: 1, textHeight: 0.2, textStyle: "label_box", textLook: "white", marks: [], makeable: "needs_invention", why: "", reach: "face_alteration" };
@@ -165,6 +221,34 @@ const cases: Case[] = [
     return flat && lists && bands && probes;
   } },
   { id: "blind-before-builders", defect: "hand Emma (2026-11-29): a film that passed every gate check was picked out of five MagnatesMedia films at 88–97 % by three blind judges, twice (generic stock, caption lockups, a house colour, slow pushes on stills, a written script) — found only after two 35-minute renders. The plan must name each beat's source, ref shot, gag of real cut-outs, layers and hand-over and take its palette and type from the subject; the blind check (mock beats as stills, a strip, a script excerpt among five channel films, three judges) must refuse a film the judges pick out, fail closed, and send the script back before the narration is paid for; the voice meter measures the narrator's loose British words", run: async () => { const f = await blindTest(); for (const x of f) console.log(`  ! ${x}`); return f.length === 0; } },
+  { id: "long-film-meter", defect: "hand Uber (2026-11-30): on a 10:56 film mix.ts and the gate metered the encoded film with spawnSync's default 1 MB buffer; ebur128's per-frame log overflowed it, loudness and peak read undefined, and the true-peak pass was skipped (−1.0 dBFS against the −1.4 bar) — every meter must be quiet, audio-only, with a large buffer, and the mix must fail loudly when it cannot read the meter", run: async () => {
+    const src = readFileSync("apps/cli/src/film-agent/mix.ts", "utf8");
+    const calls = [...(src + readFileSync("apps/cli/src/film-agent/gate.ts", "utf8")).matchAll(/spawnSync\("ffmpeg",[^\n]*(ebur128|loudnorm)[^\n]*/g)].map((m) => m[0]);
+    const unsafe = calls.filter((c) => !c.includes("maxBuffer") || !c.includes("-nostats"));
+    if (unsafe.length || calls.length < 4) { console.log(`  ! ${unsafe.length} unbuffered meter call(s) of ${calls.length}`); return false; }
+    if (!src.includes("could not meter")) { console.log("  ! mix does not fail on an unread meter"); return false; }
+    // behaviour: an 11-minute file meters to numbers with the same command shape
+    const tmp = path.join(tmpdir(), `meter-${process.pid}.wav`);
+    spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=660", "-ar", "48000", tmp]);
+    const t = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", tmp, "-vn", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"], { encoding: "utf8", maxBuffer: 1 << 26 }).stderr;
+    rmSync(tmp, { force: true });
+    return /^\s+I:\s+-?[\d.]+ LUFS/m.test(t) && /^\s+Peak:\s+-?[\d.]+ dBFS/m.test(t);
+  } },
+  { id: "fair-use-on-screen", defect: "hand Uber (2026-11-30): the gate passed fair use at 24 % from the ledger (each 4 s clip file counted once) while press and film footage was on screen 41.8 % of the runtime — reused and slowed clips must count every time they are on screen, backups must not", run: async () => {
+    const { screenSeconds } = await import("../film-agent/plan.js");
+    const job = mkdtempSync(path.join(tmpdir(), "fu-"));
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(path.join(job, "src"), { recursive: true });
+    // one 4 s press clip on screen in three 5 s shots (once beside a photo) of a 60 s film, plus a backup that must not count
+    writeFileSync(path.join(job, "src", "Film.tsx"), [
+      `<S a={0} b={5}>{V("p_clip")}</S>`, `<S a={10} b={15}>{V("p_clip")}</S>`, `<S a={20} b={25}>{V("p_clip")}<Pic src="img/photo.jpg" /></S>`, `<S a={25} b={60}><Ground /></S>`,
+    ].join("\n"));
+    writeFileSync(path.join(job, "src", "Film.v1.tsx"), `<S a={0} b={60}>{V("p_clip")}</S>`);
+    const s = screenSeconds(job, ["v/p_clip.mp4"], 60).get("v/p_clip.mp4") ?? 0;
+    rmSync(job, { recursive: true, force: true });
+    if (Math.abs(s - 12.5) > 0.01) { console.log(`  ! on-screen seconds ${s} (want 12.5: 5 + 5 + 5/2)`); return false; }
+    return readFileSync("apps/cli/src/film-agent/gate.ts", "utf8").includes("screenSeconds(");
+  } },
   { id: "upload-master", defect: "hand Emma (2026-11-29): the 4K upload master was made by a hand script (parts at 2×, concat, the 1080p mix laid under, Rec.709 tags) the platform did not have — film-tools master must cover the film in parts, keep the gated sound, tag the colour, refuse a stale mix, and catch a wrong size, length drift, missing sound or untagged colour", run: async () => (await masterTest()).length === 0 },
 ];
 let failed = 0;
