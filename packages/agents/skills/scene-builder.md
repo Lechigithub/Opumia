@@ -50,7 +50,14 @@ code). You build one scene, to the plan, in the film's world, as well as the cha
    - `searched_enough`: footage below the channel's weakest moments needs at least three different searches first.
      For an abstract line ("what was the machine for?"), search for what the channel showed under lines like it
      (`film-tools ref similar`), not for the words.
-5. **Build the scene the way the channel built lines like yours** — not the way an earlier film of ours did. The
+5. **Build the beat as the plan names it**: your brief gives its `source`, the channel shot it is built like (`ref` —
+   watch it move with `film-tools ref watch "<YYYYMMDD>" <s−3> <s+5>`), its `gag` of real cut-outs, its `layers` and
+   its hand-over (`transition`). If the planner mocked your beat (`src/mocks/<id>.tsx`), the blind judges could not
+   tell it from the channel: build from it, bringing its media in under your own names. Make the gag from real
+   pictures cut out (`film-tools cutout`), never icons or drawings; move the layers against each other inside the
+   beat; join it to the beat before with the named hand-over, built in the world's colours. If the source cannot be
+   found, look for what the channel used under such a line before falling back to stock, and say so in your notes.
+   **Build the scene the way the channel built lines like yours** — not the way an earlier film of ours did. The
    sheet from `film-tools ref similar` shows what the channel put on screen under such lines: whether it played the
    footage clean (about 40 % of its shots), set words into the picture, showed proof as a document, a headline or news
    on a screen, or built a designed place. Do what it did there, in this film's world: the words in the world's type

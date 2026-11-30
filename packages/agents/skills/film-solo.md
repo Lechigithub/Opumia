@@ -25,6 +25,11 @@
    moving (push through, whip, flash, fade, a match), few hard cuts. `@craft` tools are techniques with no look of
    their own (TOOLS list in the craft file): give each this film's colours, type and camera move, and never copy the
    code or treatment of an earlier film of ours. Keep words above the grade.
+4b. **Every beat from a channel shot**: for each kind of beat, `film-tools ref similar` / `ref technique` and take from
+   the shot it finds where the picture comes from (film, TV, a real advert or press before stock), its gag of real
+   cut-outs, the layers that move inside it and its hand-over; the palette and type come from the subject's own things.
+   After the first render, `film-tools blind --film picture.mp4` puts it beside five channel films for three judges
+   (minutes): answer every tell in `BLIND.md` before you polish anything else.
 5. **Look at every scene before the film.** `film-tools render --stills t1,t2,…` and read the images. Fix what is
    wrong: wrong footage, a face that is not the person, unreadable words, words covering the subject, dead frames.
 6. **Render, then watch it beside the reference.** `film-tools render`, `film-tools mix`, then

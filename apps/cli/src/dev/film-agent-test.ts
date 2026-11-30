@@ -76,10 +76,12 @@ const pj = mkdtempSync(path.join(tmpdir(), "film-agent-par-"));
 writeFileSync(path.join(pj, "timed-script.json"), JSON.stringify({ durationS: 8 }));
 await runFilmAgent({ root: ROOT, job: pj, channel: "magnates-media", durationS: 8, maxUsd: 9, model: "claude-sonnet-5-5", dryRun: true, log: () => {} });
 const L = 10.6;
-const plan: FilmPlan = { world: "night glass, steel blue", signatureObject: "the brass card terminal", scenes: [
-  { id: "s01", from: 0, to: 4, words: "a", idea: "the hook", seen: "the city", pictures: [{ need: "the city", how: "stock: man walking alone city night" }] },
-  { id: "s02", from: 4, to: 8, lead: 0.6, words: "b", idea: "the turn", seen: "the terminal", pictures: [{ need: "the terminal", how: "press: Wirecard card terminal" }] },
-  { id: "s03", from: 8, to: L, words: "", idea: "the title", seen: "the title", pictures: [{ need: "the title", how: "stock: businessman staring at screen dark office" }] }] };
+// each beat names its source, the channel shot it is built like, its gag, layers and hand-over (blind test, 2026-11-29)
+const built = { ref: "20230116 412", source: { kind: "press" as const, what: "Wirecard news footage" }, gag: { none: "plays clean, as the channel's ref shot" }, layers: [{ what: "the clip", move: "drifts left" }, { what: "words", move: "slide up" }], transition: { kind: "whip" } };
+const plan: FilmPlan = { world: "night glass, steel blue", signatureObject: "the brass card terminal", palette: { primary: "#0b1a2b", from: "Wirecard's card terminal and its blue logo" }, fonts: { display: "Inter", from: "the type on Wirecard's terminal" }, scenes: [
+  { id: "s01", from: 0, to: 4, words: "a", idea: "the hook", seen: "the city", pictures: [{ need: "the city", how: "stock: man walking alone city night" }], ...built },
+  { id: "s02", from: 4, to: 8, lead: 0.6, words: "b", idea: "the turn", seen: "the terminal", pictures: [{ need: "the terminal", how: "press: Wirecard card terminal" }], ...built, gag: { idea: "the terminal swallows a stack of cash", cutouts: ["the terminal cut from the press photo", "a stack of banknotes cut from a photo"] } },
+  { id: "s03", from: 8, to: L, words: "", idea: "the title", seen: "the title", pictures: [{ need: "the title", how: "stock: businessman staring at screen dark office" }], ...built, transition: { kind: "ink splatter" } }] };
 ok("plan: a usable plan passes", validatePlan(plan, L, 8).length === 0, validatePlan(plan, L, 8).join("; "));
 const bad: FilmPlan = { world: "", signatureObject: "", scenes: [{ id: "x1", from: 0.5, to: 3, words: "a", idea: "", seen: "s" }, { id: "s02", from: 3.4, to: 20, words: "b", idea: "i", seen: "s" }] };
 const errs = validatePlan(bad, L, 8, pj);
@@ -180,7 +182,8 @@ ok("adapters: the world's colours are valid design tokens (a bad colour falls ba
   writeFileSync(toolLog(pj, "planner"), line("Bash", { command: 'cd x; film-tools ref watch "Silk Road" 0 12' }));
   const lazy = plannerProcess(pj, sp);
   ok("planner: 12 s of one film is refused, the unread sheets and the unsearched person named", lazy.some((e) => /watch the reference/.test(e)) && lazy.some((e) => /sheet/.test(e)) && lazy.some((e) => /Markus Braun/.test(e)), lazy.join(" | "));
-  writeFileSync(toolLog(pj, "planner"), [line("Bash", { command: 'film-tools ref watch "Ponzi" 0 20 && film-tools ref watch "Ponzi" 300 320' }), line("Bash", { command: "film-tools ref watch 'Silk Road' 0 15 --fps 12" }), ...[1, 2, 3].map((i) => line("Read", { file_path: `${pj}/watch/ref-2022-0-20/sheet_v_${i}.jpg` })), line("Bash", { command: 'film-tools press "Wirecard CEO Markus Braun" --person "Markus Braun"' })].join(""));
+  writeFileSync(toolLog(pj, "planner"), [line("Bash", { command: 'film-tools ref watch "Ponzi" 0 20 && film-tools ref watch "Ponzi" 300 320' }), line("Bash", { command: "film-tools ref watch 'Silk Road' 0 15 --fps 12" }), line("Bash", { command: 'film-tools ref similar "he moved the money to his own company"' }), ...[1, 2, 3].map((i) => line("Read", { file_path: `${pj}/watch/ref-2022-0-20/sheet_v_${i}.jpg` })), line("Bash", { command: 'film-tools press "Wirecard CEO Markus Braun" --person "Markus Braun"' })].join(""));
+  ok("planner: a plan whose beats were never looked up in the channel is refused", plannerProcess(pj, sp).length === 0 && (() => { const keep = readFileSync(toolLog(pj, "planner"), "utf8"); writeFileSync(toolLog(pj, "planner"), keep.replace(/film-tools ref similar[^\n]*?"\}/, 'ls"}')); const e = plannerProcess(pj, sp); writeFileSync(toolLog(pj, "planner"), keep); return e.some((x) => x.includes("ref similar")); })());
   ok("planner: 55 s of two films, sheets read and the person searched passes", plannerProcess(pj, sp).length === 0 && watched([{ t: "", name: "Bash", input: { command: 'film-tools ref watch "Ponzi" 0 20' } }])[0]!.to === 20, plannerProcess(pj, sp).join(" | "));
   writeFileSync(toolLog(pj, "build-s02"), line("Bash", { command: "film-tools stock 'dark office tower'" }));
   const b1 = builderProcess(pj, sp, "s02", false);

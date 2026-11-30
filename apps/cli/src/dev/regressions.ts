@@ -12,6 +12,7 @@ import { ladderTest } from "./ladder-test.js";
 import { outsideTest } from "./outside-test.js";
 import { escalationTest } from "./escalation-test.js";
 import { voiceDeliveryTest } from "./voice-delivery-test.js";
+import { blindTest } from "./blind-test.js";
 import { spawnSync } from "node:child_process";
 const script = (f: string, ...args: string[]) => spawnSync("npx", ["tsx", `apps/cli/src/dev/${f}`, ...args], { stdio: "ignore" }).status === 0;
 
@@ -162,6 +163,7 @@ const cases: Case[] = [
     }
     return flat && lists && bands && probes;
   } },
+  { id: "blind-before-builders", defect: "hand Emma (2026-11-29): a film that passed every gate check was picked out of five MagnatesMedia films at 88–97 % by three blind judges, twice (generic stock, caption lockups, a house colour, slow pushes on stills, a written script) — found only after two 35-minute renders. The plan must name each beat's source, ref shot, gag of real cut-outs, layers and hand-over and take its palette and type from the subject; the blind check (mock beats as stills, a strip, a script excerpt among five channel films, three judges) must refuse a film the judges pick out, fail closed, and send the script back before the narration is paid for; the voice meter measures the narrator's loose British words", run: async () => { const f = await blindTest(); for (const x of f) console.log(`  ! ${x}`); return f.length === 0; } },
 ];
 let failed = 0;
 for (const c of cases) {

@@ -12,7 +12,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, cpSync, chmodSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { filmGate } from "./gate.js";
-import { readPlan, validatePlan, scaffold, sceneBrief, pool, frameOf, filmPath, coverPath, type FilmPlan } from "./plan.js";
+import { readPlan, validatePlan, refErrors, loadRefShots, scaffold, sceneBrief, pool, frameOf, filmPath, coverPath, type FilmPlan } from "./plan.js";
+import { mockErrors, runBlind } from "./blind.js";
 import { sceneCheck, runAsync } from "./scene-check.js";
 import { prefetch } from "./prefetch.js";
 import { writeDraftMix } from "./sound-draft.js";
@@ -240,11 +241,13 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
   } else {
     // 1. plan (one mind: the world, the signature object, a scene per idea)
     const planAppend = `${common}\n\n${skill(o.root, "film-planner")}\n\n${here}`;
-    let planner = await phase("plan", () => session(ctx, { label: "planner", prompt: `Plan the film "${o.topic ?? path.basename(job)}" for the ${o.channel} channel, following your playbook: watch the reference, then write WORLD.md, src/world.tsx and plan.json. Stop when the plan is complete.`, append: planAppend, model: o.model, maxUsd: budget * 0.2, maxTurns: 150 }));
+    let planner = await phase("plan", () => session(ctx, { label: "planner", prompt: `Plan the film "${o.topic ?? path.basename(job)}" for the ${o.channel} channel, following your playbook: watch the reference, then write WORLD.md, src/world.tsx, plan.json and the mock beats (src/mocks/<id>.tsx) the blind check renders. Stop when the plan is complete.`, append: planAppend, model: o.model, maxUsd: budget * 0.2, maxTurns: 150 }));
     // the plan is refused until it is usable AND the planner did the work (watched the reference, searched for real
     // material of everyone it names); a plan that is usable but skipped work goes ahead after two sends-back, logged
+    const refShots = loadRefShots(o.root, o.channel);
+    const planErrors = () => { const p = readPlan(job); const e = validatePlan(p, lengthS, durationS, job); return p && !e.length ? [...refErrors(p, refShots), ...mockErrors(job, p, lengthS)] : e; };
     for (let k = 0; k < 3; k++) {
-      const errs = validatePlan(readPlan(job), lengthS, durationS, job);
+      const errs = planErrors();
       if (!errs.length) {
         scaffold(job, readPlan(job)!, lengthS);
         const w = await renderFilm(o, ["--entry", "src/entries/_world.tsx", "--stills", "0", "--stills-dir", "stills/_world"]);
@@ -257,7 +260,23 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
         log(`  ! the planner still skipped: ${work.join(" | ")}`);
         break;
       }
-      planner = await session(ctx, { label: "planner", prompt: `${errs.length ? "The plan is not usable yet" : "The plan is refused: the work behind it was not done"}:\n${[...errs, ...work].map((e) => `- ${e}`).join("\n")}\nDo it, then revise WORLD.md, src/world.tsx and plan.json with what you found.`, append: planAppend, model: o.model, maxUsd: budget * 0.08, maxTurns: 80, ...(planner.sessionId ? { resume: planner.sessionId } : {}) });
+      planner = await session(ctx, { label: "planner", prompt: `${errs.length ? "The plan is not usable yet" : "The plan is refused: the work behind it was not done"}:\n${[...errs, ...work].map((e) => `- ${e}`).join("\n")}\nDo it, then revise WORLD.md, src/world.tsx, plan.json and the mocks with what you found.`, append: planAppend, model: o.model, maxUsd: budget * 0.08, maxTurns: 80, ...(planner.sessionId ? { resume: planner.sessionId } : {}) });
+    }
+    // the blind check (hand Emma, 2026-11-29: a film that passed every gate check was picked out of five channel films
+    // at 88–97 %, found only after two 35-minute renders): the planner's mock beats as stills, a strip and a script
+    // excerpt among five real channel films, three judges. The builders start only when the judges cannot pick ours out.
+    for (let k = 0; ; k++) {
+      const ag = await import("@opumia/agents");
+      ag.setBudget(Math.max(0.5, budget - ctx.spent.usd));
+      const b = await phase(`blind-${k + 1}`, () => runBlind({ root: o.root, job, channel: o.channel, log }));
+      ctx.spent.usd += b.usd;
+      log(`  ${b.report.split("\n")[0]}`);
+      if (b.pass) break;
+      if (k === 2) throw new Error(`the blind judges still pick the film out of the channel's films after ${k + 1} rounds — the builders were not started (BLIND.md):\n${b.report}`);
+      planner = await session(ctx, { label: "planner", prompt: `The blind check picked your film out of five of the channel's films (BLIND.md; the set is in ${path.relative(job, b.dir)}/set — look at it):\n${b.report}\nFor every tell, find how the channel builds that kind of beat (film-tools ref similar / ref technique) and change the plan, src/world.tsx and the mocks that way — the source of each beat's picture, its gag of real cut-outs, the palette and type from the subject's own things, the layers that move inside it, its hand-over. Then stop.`, append: planAppend, model: o.model, maxUsd: budget * 0.08, maxTurns: 80, ...(planner.sessionId ? { resume: planner.sessionId } : {}) });
+      const errs = planErrors();
+      if (errs.length) planner = await session(ctx, { label: "planner", prompt: `The plan is not usable yet:\n${errs.map((e) => `- ${e}`).join("\n")}\nFix it, then stop.`, append: planAppend, model: o.model, maxUsd: budget * 0.04, maxTurns: 40, ...(planner.sessionId ? { resume: planner.sessionId } : {}) });
+      scaffold(job, readPlan(job)!, lengthS);
     }
     const plan = readPlan(job) as FilmPlan;
     log(`  plan: ${plan.scenes.length} scenes, signature object: ${plan.signatureObject}`);

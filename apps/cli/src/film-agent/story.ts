@@ -140,8 +140,28 @@ async function stagesOf(o: StoryOptions, begin: (code: string, name: string) => 
     log(`  writer: asked the researcher — ${facts.claims.length - claimsBefore} verified fact(s) added to the fact sheet`);
   }
 
-  begin("A3", "narration (ElevenLabs)");
+  // the blind check on the script, before the narration is paid for (hand Emma, 2026-11-29: shown beside the channel's
+  // narrations, the judges called ours "written", news-like): an ASR-style excerpt among five of the channel's, three
+  // judges; a script they pick out goes back to the writer with their tells. A passed script is not judged again.
   const timedPath = path.join(jobDir, "timed-script.json");
+  if (!(await exists(timedPath))) {
+    const { runScriptBlind } = await import("./blind.js");
+    const { createHash } = await import("node:crypto");
+    const passedF = path.join(jobDir, "blind", "script", "passed.json");
+    for (let k = 0; ; k++) {
+      const text = draft.segments.map((sg) => sg.text).join(" ");
+      const hash = createHash("sha1").update(text).digest("hex");
+      if (await readFile(passedF, "utf8").then((t) => (JSON.parse(t) as { hash?: string }).hash === hash, () => false)) break;
+      const b = await runScriptBlind({ root: o.root, job: jobDir, channel, text });
+      log(`  ${b.report.split("\n")[0]}`);
+      await writeFile(path.join(jobDir, "BLIND-SCRIPT.md"), `# Blind check on the script\n\n${b.report}\n`);
+      if (b.pass) { await writeFile(passedF, JSON.stringify({ hash, at: new Date().toISOString(), verdict: b.verdict }) + "\n"); break; }
+      if (k === 2) throw new Error(`the blind judges still pick the script out of the channel's narrations after ${k + 1} rounds — the narration was not paid for (BLIND-SCRIPT.md)`);
+      draft = await cached(path.join(jobDir, "script.draft.json"), ScriptDraft, true, () => write(`Blind test: an excerpt of your script was shown beside five of the channel's narrations, and ${b.verdict?.picked ?? "the"} of ${b.verdict?.judges ?? 3} judges picked yours as the imitation (median ${b.verdict?.medianP ?? "?"} % on it). What gave it away:\n${(b.verdict?.tells ?? []).map((t) => `- ${t}`).join("\n")}\nRewrite it as the channel's narrator tells a story — loose, chatty and British, talking to the viewer, following one protagonist — with every fact kept and the same length. Never sprinkle words in: change how it is told.`), log);
+    }
+  }
+
+  begin("A3", "narration (ElevenLabs)");
   let fresh = false;
   const doNarrate = async () => {
     fresh = true;

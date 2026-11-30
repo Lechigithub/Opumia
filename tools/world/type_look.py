@@ -6,7 +6,8 @@ size, position, letter width (condensed / spaced), capitals, colour, glow and a 
 
   python -I tools/world/type_look.py build [--channel MagnatesMedia] [--films 30]   # channel bands (once)
   python -I tools/world/type_look.py save  <name> <film.mp4>                         # register a finished film of ours
-  python -I tools/world/type_look.py check <name> (<film.mp4> | --frames a.jpg …) [--json]
+  python -I tools/world/type_look.py check <name> (<film.mp4> | --frames a.jpg … [--as-film]) [--json]
+  (--as-film: the gate's 60 sample times rendered as stills, scored like the whole film — film-tools type-look)
 
 Bands (data/world-profile/magnates-media/type-look.json): the distance between two of the channel's own films (both
 ways, nearest box), and from a scene-sized window of one channel film to another whole film. A film or a scene of ours
@@ -162,7 +163,8 @@ def check(a):
         for i, f in enumerate(a.frames):
             p = os.path.join(tmp, f"s{i:03d}.png"); subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f, "-vf", "scale=960:540", p])
             if os.path.exists(p): ps.append(p)
-        fr = frame_boxes(ps); mode, bar = "window", band["window"]["p05"]
+        # --as-film: the gate's 60 sample times rendered as stills score like the whole film (no full render)
+        fr = frame_boxes(ps); mode = "film" if a.as_film else "window"; bar = band[mode]["p05"]
     else:
         fr = film_boxes(a.film); mode, bar = "film", band["film"]["p05"]
     A = norm(flat(fr), sd)
@@ -184,6 +186,6 @@ ap = argparse.ArgumentParser()
 sp = ap.add_subparsers(dest="cmd", required=True)
 b = sp.add_parser("build"); b.add_argument("--channel", default="MagnatesMedia"); b.add_argument("--films", type=int, default=30)
 s = sp.add_parser("save"); s.add_argument("name"); s.add_argument("film")
-c = sp.add_parser("check"); c.add_argument("name"); c.add_argument("film", nargs="?"); c.add_argument("--frames", nargs="*", default=[]); c.add_argument("--version-of", default=""); c.add_argument("--json", action="store_true")
+c = sp.add_parser("check"); c.add_argument("name"); c.add_argument("film", nargs="?"); c.add_argument("--frames", nargs="*", default=[]); c.add_argument("--version-of", default=""); c.add_argument("--as-film", action="store_true"); c.add_argument("--json", action="store_true")
 a = ap.parse_args()
 {"build": build, "save": save, "check": check}[a.cmd](a)

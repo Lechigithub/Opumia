@@ -399,6 +399,26 @@ async function main() {
       sh(PY, ["-I", path.join(ROOT, "tools/world/world_check.py"), path.basename(JOB), path.join(JOB, args[0] ?? FR.film), path.join(JOB, "timed-script.json"), "--no-save"]);
       return;
     }
+    case "blind": {
+      // the blind check (hand Emma, 2026-11-29): ours among five of the channel's films, three judges, the same brief
+      const { runBlind } = await import("./blind.js");
+      const film = opt("--film");
+      const times = opt("--times")?.split(",").map(Number).filter((x) => Number.isFinite(x));
+      const r = await runBlind({ root: ROOT, job: JOB, channel: CHANNEL, ...(film ? { film: path.resolve(JOB, film) } : {}), ...(times?.length ? { times } : {}), ...(flag("--no-judges") ? { judge: null } : {}), log: console.log });
+      console.log(r.report);
+      if (r.typeLook) console.log(`type look on these stills: ${r.typeLook.pass ? "PASS" : `TOO CLOSE to ${r.typeLook.tooClose.map((x) => x.film).join(", ")}`}`);
+      process.exitCode = r.pass ? 0 : 2;
+      return;
+    }
+    case "type-look": {
+      // the gate's type look from 60 stills of the assembled film (no full render)
+      const { typeLookStills } = await import("./blind.js");
+      const r = typeLookStills(ROOT, JOB);
+      if ("error" in r) { console.log(r.error); process.exitCode = 1; return; }
+      console.log(r.pass ? `TYPE LOOK PASSED: words set unlike our earlier films (the channel's own films sit ≥ ${r.bar} apart)` : `TYPE LOOK FAILED: set like ${r.tooClose.map((x) => `${x.film} (${x.distance})`).join(", ")} — closer than the channel's own films sit to each other`);
+      process.exitCode = r.pass ? 0 : 2;
+      return;
+    }
     case "gate": {
       const { filmGate } = await import("./gate.js");
       const r = await filmGate({ root: ROOT, job: JOB, channel: CHANNEL });

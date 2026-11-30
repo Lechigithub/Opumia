@@ -18,8 +18,26 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
    cards take, each chapter's brightness — with your own story's material in every scene. Measured on two hand films
    (2026-11-28): following a twin beat for beat is what made them read as the channel; the twin never lends its
    sentences, frames or graphics.
-3. **For the film's key lines, see how the channel showed lines like them**: `film-tools ref similar "<line>"`
-   (and `film-tools ref technique` for a device). Plan each scene from what the channel actually puts on screen.
+3. **For every kind of beat, see how the channel built beats like it** (checked in code: at least one
+   `film-tools ref similar "<line>"` or `film-tools ref technique "<device>"` search for every three beats): what the
+   channel actually puts on screen there. Each beat in your plan names the channel shot it is built like (`ref`), and
+   from that shot takes five things — never from an earlier film of ours, and never one recipe for every beat:
+   - **its source**: where the picture comes from. The channel reaches for film and TV scenes, real adverts and news
+     first; it uses stock only for some kinds of line (a stock beat's `ref` must be a shot the channel filled with
+     stock — checked against its labelled shots). Generic stock and website screenshots under every line read as an
+     imitation (hand Emma blind test, 2026-11-29: the judges' first tell, every time).
+   - **its gag**: the channel builds a picture on the line's own words out of real cut-outs (a coffin with a halo for
+     "1996", a hand drawing the mascot, a fist of cash grabbing a logo) — not a caption lockup. Beats that play clean
+     say so and why. About a quarter of beats or more carry a gag (checked).
+   - **its palette and type, from the subject's own things**: the channel's Chanel film is Chanel's pink monogram,
+     its Hugo Boss film Boss gold. Name in `palette.from` and `fonts.from` the brand, product, packaging or document
+     they come from (checked: a mood or a house look is refused).
+   - **its layers**: what moves inside the beat, back to front, each with its own move (a plate drifting, a cut-out
+     dropping in, words sliding, a texture). One slow push on a still is the imitation's tell; a beat built on stills
+     has two layers or more and they never all push in (checked).
+   - **its hand-over**: how it takes over from the beat before — a hard cut, a whip, a shaped wipe, an ink splatter,
+     a burn, a flash — as the channel joins beats like these (checked: no one hand-over on more than 80 % of beats;
+     the channel's commonest, the hard cut, is 66 % of its shots).
    **Find the story's world and its metaphors.** What does THIS story look like — its places, its materials, its
    light? What one real thing does it own (the signature object, returning 2–3 times with its meaning changing)? It must
    be a thing the camera saw — name it and where its picture comes from ("the Juicero press in Bloomberg's
@@ -32,7 +50,8 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
    searched for — `film-tools press`, `film-tools screenshot` of the source articles, `film-tools commons`) before you plan on them: a few quick `film-tools press …` and
    `film-tools stock …` searches for the scenes that depend on real material (the people, the company, the places).
    Plan around what can be found; a scene that needs footage nobody has becomes a designed scene or another idea.
-5. **Write `WORLD.md`:** the world in words — grade, type (one strong family with real size range), texture,
+5. **Write `WORLD.md`:** the world in words — where its colours and type come from (the subject's own brand, product
+   and documents), grade, type (one strong family with real size range), texture,
    how words sit in the picture, the hand-overs the film uses, the signature object and where it returns
    (write it on its own line as `Signature object: …`), the visual metaphors and which scenes carry them.
 6. **Write `src/world.tsx`:** the world as code every scene imports — palette constants, the loaded fonts
@@ -50,10 +69,15 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
        "seen": "what is on screen — the real subject first", "camera": "how it moves on the words",
        "onScreen": "words set into the picture, if any", "enter": "how it enters over the scene before",
        "sound": "hits, drop-out, riser", "pictures": [ { "need": "…", "how": "press: … / stock: … / commons: …" } ],
-       "entities": [ { "name": "Markus Braun", "type": "person" } ], "year": 2016, "mark": "turn" } ],
-     "palette": { "primary": "#…", "accent": "#…", "surface": "#…", "text": "#…" },
-     "fonts": { "display": "…", "body": "…" } }
+       "entities": [ { "name": "Markus Braun", "type": "person" } ], "year": 2016, "mark": "turn",
+       "ref": "<YYYYMMDD> <seconds>", "source": { "kind": "film|tv|advert|press|archive|document|photo|screenshot|stock|designed", "what": "…" },
+       "gag": { "idea": "…", "cutouts": ["…", "…"] }, "layers": [ { "what": "…", "move": "…" } ],
+       "transition": { "kind": "…", "ref": "<YYYYMMDD> <seconds>" } } ],
+     "palette": { "primary": "#…", "accent": "#…", "surface": "#…", "text": "#…", "from": "the subject's own thing" },
+     "fonts": { "display": "…", "body": "…", "from": "the subject's own thing" }, "mocks": ["s0…", "…"] }
    ```
+   - `ref`, `source`, `gag` (or `{ "none": "why it plays clean" }`), `layers`, `transition`: every beat, each taken
+     from the channel shot named in `ref` (step 3). The values above are slots, not a look.
    - `pictures[].how` starts the searches before any builder begins (several separated by " / "):
      `press: <a news library's words>`, `film scene: <film or TV scene>`, `stock: <what is seen>`,
      `commons: <subject>`, `films: <public-domain film moment>`. Write them as a picture researcher would:
@@ -68,7 +92,8 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
    - `entities`: the real people, companies and places the scene's words name (the face check and the thumbnail
      use them). `year`: the year the line is about (footage is dated against it). `mark`: `turn` for each story turn,
      `biggest` for the film's biggest line (the sound draft puts a riser, a hit or a drop-out there).
-   - `palette` and `fonts`: the world's colours and typefaces (the thumbnail is made in them).
+   - `palette` and `fonts`: the world's colours and typefaces, and `from`: the subject's own things they are taken
+     from (the thumbnail is made in them).
    - **Cast what the referee rewards, measured** (`film-tools rank`, hand Eiffel, 106 candidates): feature-film clips
      with people 6.1–7.9, stock of people performing the line 6.0–6.4, period photos 4.9–5.6, objects, money piles,
      smoke and drawn graphics 3.1–4.5. Plan footage of people for most scenes; a graphic never carries a beat alone.
@@ -80,4 +105,13 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
    2.5–9 s a scene (an idea that grows over clauses is one scene of 5–8 s). Footage first: most scenes show real
    moving footage; designed scenes few and never more than two in a row. `lead` (0–1.5 s) is how long the scene
    enters over the one before. Tell each builder exactly what you want: a builder cannot ask you.
-8. Stop when `WORLD.md`, `src/world.tsx` and `plan.json` are complete.
+8. **Mock the beats and run the blind check before anyone builds** (checked in code: the builders start only when it
+   passes). Build at least six beats as mocks in `src/mocks/<id>.tsx` — the same props as a scene (`{ start, lead,
+   length }`), importing `../world`, with the beat's real pictures (fetch them with film-tools), its gag, its layers
+   and its hand-over — spread over the film and covering the 8 s from 45 % of its length (the strip); list them in
+   `plan.json` `"mocks"`. Then `film-tools blind`: it renders the mocks as stills and puts them beside five of the
+   channel's films for three judges. It passes when ours is not the first pick of a majority and the median
+   probability on ours is below 50 %. When it fails, `BLIND.md` lists what gave ours away: answer each tell the way
+   the channel builds that beat (`ref similar`), change the plan, the world and the mocks, and run it again. A blind
+   set takes minutes; the rendered film takes half an hour — find it here.
+9. Stop when `WORLD.md`, `src/world.tsx`, `plan.json` and the mocks are complete and `film-tools blind` passes.

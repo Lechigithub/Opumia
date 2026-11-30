@@ -34,9 +34,13 @@ are its editor and supervisor: you watch it whole, judge it against the referenc
    **Match the twin's brightness and pace**: `film-tools ref beats "<twin>" --ours film_16x9.mp4` puts each part of
    your film beside the same part of the twin; where yours is brighter or flatter than the twin's part, change that
    chapter's `expo` (pictures only).
-6. **Gate**: `film-tools type-check`, `film-tools world-check`, `film-tools gate` until it prints `GATE PASSED`
+6. **Blind check on the film**: `film-tools blind --film picture.mp4` puts the assembled film beside five of the
+   channel's films for three judges (minutes, no render). Answer every tell in `BLIND.md` the way the channel builds
+   that beat (send scenes back or fix them yourself), and run it again. `film-tools type-look` scores the words from
+   60 stills before a render.
+7. **Gate**: `film-tools type-check`, `film-tools world-check`, `film-tools gate` until it prints `GATE PASSED`
    (after any change to a scene: `film-tools render` again, then `film-tools mix`).
-7. **Review and learn**: REVIEW.md (what worked, what failed, the root cause, what the planner and builders should do
+8. **Review and learn**: REVIEW.md (what worked, what failed, the root cause, what the planner and builders should do
    first next time) and 1–3 lessons with `film-tools lesson "…"`.
 
 After you, reviewers who made none of the film watch it — the viewer QA agent and the referee — and the packaging

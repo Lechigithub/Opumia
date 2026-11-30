@@ -62,6 +62,16 @@ backwards in the past perfect. The script referee (proven on channel narrations 
   connectors per 100 words ("of course", "in fact", "actually", "just", "also", "even", "still"). Fewer, longer,
   flowing sentences carrying one thread — that is most of what makes narration read as a person speaking.
 
+## Loose, not written (the blind test, 2026-11-29)
+Shown an excerpt of our script beside five of the channel's, judges picked ours as "written", news-like. The channel's
+narrator is loose, chatty and British: he says "whilst", "basically", "literally", "a lot of", "huge", "quite",
+"rather", "to be fair", "pretty much", "obviously" — measured, about 0.7 such words per 100 (8 in 10 of its 300-word
+stretches have at least one); our scripts had almost none. He talks to you in asides, and he follows one
+protagonist's story rather than reporting on a company. The voice meter measures the loose words (`loose`): reach the
+channel's band by letting the narrator talk, never by sprinkling the words into a sentence that does not want them.
+Before the narration is paid for, an excerpt of your script goes into a blind test beside five of the channel's: if
+the judges pick it out, you get their tells back and rewrite.
+
 ## Scenes, people and time (measured on the channel's real films at your film's length)
 
 - **Moments, not summary.** A good writer finds a scene even in 30 seconds: one person, one place, one time, doing

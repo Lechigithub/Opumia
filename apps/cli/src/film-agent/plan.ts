@@ -31,12 +31,33 @@ export interface ScenePlan {
   /** exposure of the scene's pictures (never its words): the twin film's brightness for this part over its brightest
    *  part (`film-tools ref beats`); 1 = as shot. The channel darkens later chapters (hand Eiffel twin: 0.32 → 0.19). */
   expo?: number;
+  // ---- how the beat is built, each taken from how the channel built that kind of beat (hand Emma, 2026-11-29: three
+  // blind judges picked our film out of five channel films at 88–97 % — generic stock and screenshots, caption lockups
+  // instead of gags, a house colour, slow pushes on stills, plain cuts; see docs/HAND-FILMS-2.md)
+  /** where the beat's picture comes from: film, TV, a real advert or press first; stock only where the channel used
+   *  stock under that kind of line (its `ref` shot is stock) */
+  source?: { kind: SourceKind; what: string };
+  /** the channel shot this beat is built like, "<YYYYMMDD> <seconds>" (a reference film's date, from `film-tools ref
+   *  similar` / `ref technique`) — never one of our films */
+  ref?: string;
+  /** the beat's visual gag made of real cut-outs (a coffin with a halo for "1996", a fist of cash grabbing a logo), or
+   *  `none` with why (the beat plays clean, as the channel's ref shot does) */
+  gag?: { idea: string; cutouts: string[] } | { none: string };
+  /** what moves inside the beat, back to front: each layer and its own move */
+  layers?: Array<{ what: string; move: string }>;
+  /** how the beat takes over from the one before (a cut, a whip, a shaped wipe, an ink splatter, a burn…) */
+  transition?: { kind: string; ref?: string };
 }
+export const SOURCE_KINDS = ["film", "tv", "advert", "press", "archive", "document", "photo", "screenshot", "stock", "designed"] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
 export interface FilmPlan {
   title?: string; world: string; signatureObject: string; scenes: ScenePlan[];
-  /** the world's colours and typefaces (also handed to the thumbnail) */
-  palette?: { primary?: string; accent?: string; surface?: string; text?: string };
-  fonts?: { display?: string; body?: string };
+  /** the world's colours and typefaces (also handed to the thumbnail); `from` names the subject's own things they are
+   *  taken from (its brand, its product, its documents — Chanel's pink monogram, Hugo Boss gold), never a house look */
+  palette?: { primary?: string; accent?: string; surface?: string; text?: string; from?: string };
+  fonts?: { display?: string; body?: string; from?: string };
+  /** the scenes the planner mocked in src/mocks/<id>.tsx for the blind check before any builder starts */
+  mocks?: string[];
 }
 
 /** Run tasks with at most n at once. */
@@ -125,6 +146,103 @@ export function needsPerformedSearch(s: ScenePlan): boolean {
   return !searches.some((q) => PERSON.test(q));
 }
 
+// ---- how each beat is built (hand Emma blind tests, 2026-11-29). Measured on the channel (data/technique-inventory,
+// 160 stretches): a film clip or reenactment in 41 % of stretches, visuals built on the narration's own words (the
+// gag) in 26 %; hand-overs (data/reference-index/shots.jsonl, labelled shots): hard cut 66 %, then other shaped
+// hand-overs 11 %, whip 5 %, flash 5 %, dissolve 3 % — the channel's commonest hand-over never carries every beat.
+const STILL_KINDS = new Set<SourceKind>(["photo", "document", "screenshot", "designed", "archive"]);
+const DRAWN_CUTOUT = /\b(icon|vector|clip ?art|emoji|drawn|illustrat\w*|cartoon|svg shape|graphic)\b/i;
+const PUSH_ONLY = /\b(push(es|ing)?[- ]?in|zoom(s|ing)?[- ]?in|ken burns|slow push|slow zoom|creep(s|ing)? in)\b/i;
+/** a hand-over's family, for the variety check ("hard cut" and "cut on the word" are one kind) */
+export const transitionKind = (k: string) => {
+  const t = k.toLowerCase();
+  return /\bcut\b/.test(t) ? "cut" : /whip|swipe|motion blur/.test(t) ? "whip" : /ink|splat|paint/.test(t) ? "ink" : /burn|fire|film burn/.test(t) ? "burn" : /flash/.test(t) ? "flash" : /dissolve|cross ?fade/.test(t) ? "dissolve" : /dip|fade/.test(t) ? "fade" : /wipe|shape|mask|reveal/.test(t) ? "wipe" : t.split(/\W+/).filter(Boolean)[0] ?? "";
+};
+/** The share of beats one hand-over may take (the channel's commonest, the hard cut, is 66 % of its labelled shots). */
+export const TRANSITION_MAX_SHARE = 0.8;
+/** Beats built on the narration's own words as a gag of real cut-outs: at least this share (the channel: 26 % of stretches). */
+export const GAG_MIN_SHARE = 0.25;
+const GENERIC_LOOK = /^(?:\s*(?:a|an|the|dark|moody|cinematic|documentary|noir|neutral|classic|modern|bold|clean|minimal|warm|cold|cool|gritty|premium|elegant|corporate|news|house|our|film|look|style|palette|colou?rs?|tones?|grade|and|with|,|-))+\s*$/i;
+
+/** What is wrong with how the plan's beats are built (part of validatePlan). */
+export function beatErrors(plan: FilmPlan): string[] {
+  const e: string[] = [];
+  const sc = plan.scenes ?? [];
+  const named = [plan.signatureObject, plan.title ?? "", ...sc.flatMap((s) => (s.entities ?? []).map((x) => x.name))].join(" ").toLowerCase().match(/[a-z0-9]{4,}/g) ?? [];
+  for (const [k, what] of [["palette", plan.palette?.from], ["fonts", plan.fonts?.from]] as const) {
+    if (!what?.trim()) e.push(`${k}.from: name the subject's own thing the film's ${k === "palette" ? "colours" : "type"} are taken from (its brand, product, packaging, documents — the channel's Chanel film is Chanel's pink monogram, its Hugo Boss film Boss gold), never a house look`);
+    else if (GENERIC_LOOK.test(what)) e.push(`${k}.from "${what}": a mood, not the subject's own thing — name the brand, product, packaging or document it comes from`);
+    else if (named.length && !named.some((w) => what.toLowerCase().includes(w))) e.push(`${k}.from "${what}": it names nothing of this story (its people, company, products or signature object) — take it from the subject's own things`);
+  }
+  let gags = 0;
+  const kinds = new Map<string, number>();
+  for (const [i, s] of sc.entries()) {
+    const n = `scene ${s.id ?? i + 1}`;
+    if (!s.source || !SOURCE_KINDS.includes(s.source.kind) || !s.source.what?.trim()) e.push(`${n}: "source" { kind: ${SOURCE_KINDS.join("|")}, what } — where its picture comes from: a film, TV, real advert or press clip first`);
+    else if (s.source.kind === "stock" && !(s.pictures ?? []).some((p) => /\b(film scene|films?|press|clip|tv|advert|commercial)\s*:/i.test(p.how ?? ""))) e.push(`${n}: stock is planned but no film, TV, advert or press search was — the channel shows lines like this with film and TV clips first; add a "film scene: …" or "press: …" search to pictures[].how`);
+    if (!/^\d{8}\b.*?\d+(?:\.\d+)?\s*s?\s*$/.test(s.ref ?? "")) e.push(`${n}: "ref": the channel shot this beat is built like, "<YYYYMMDD> <seconds>" (from film-tools ref similar / ref technique)`);
+    const g = s.gag;
+    if (!g) e.push(`${n}: "gag": the beat's visual gag made of real cut-outs ({ idea, cutouts: [...] }) or { none: "why — it plays clean, as the channel's ref shot does" }`);
+    else if ("none" in g) { if (!g.none?.trim()) e.push(`${n}: gag.none: say why the beat plays clean`); }
+    else if (!g.idea?.trim() || !g.cutouts?.length) e.push(`${n}: gag: an idea and the real cut-outs it is built from`);
+    else {
+      const drawn = g.cutouts.find((c) => DRAWN_CUTOUT.test(c));
+      if (drawn) e.push(`${n}: gag cut-out "${drawn}": a gag is built from real things cut out of real pictures (film-tools cutout), never icons or drawings`);
+      else gags++;
+    }
+    const L = s.layers ?? [];
+    if (!L.length || L.some((l) => !l.what?.trim() || !l.move?.trim())) e.push(`${n}: "layers": what moves inside the beat, back to front, each with its own move`);
+    else if (s.source && STILL_KINDS.has(s.source.kind)) {
+      if (L.length < 2) e.push(`${n}: a ${s.source.kind} beat with one layer — the channel moves several layers inside a beat built on stills (a cut-out over its plate, words, a texture), not one push on a still`);
+      else if (L.every((l) => PUSH_ONLY.test(l.move))) e.push(`${n}: every layer pushes in — the channel moves layers against each other (pulls out as often as it pushes in, drifts, slides, drops in)`);
+    }
+    if (!s.transition?.kind?.trim()) e.push(`${n}: "transition": how it takes over from the beat before (cut, whip, shaped wipe, ink splatter, burn, flash…), from the channel's ref`);
+    else { const k = transitionKind(s.transition.kind); kinds.set(k, (kinds.get(k) ?? 0) + 1); }
+  }
+  if (sc.length >= 5) {
+    const top = [...kinds].sort((a, b) => b[1] - a[1])[0];
+    if (top && top[1] / sc.length > TRANSITION_MAX_SHARE) e.push(`transitions: "${top[0]}" hands over ${top[1]} of ${sc.length} beats — the channel's commonest hand-over (the hard cut) is 66 % of its shots; join beats the way its ref shots are joined (whips, shaped wipes, ink, burns, flashes)`);
+    if (gags / sc.length < GAG_MIN_SHARE) e.push(`gags: ${gags} of ${sc.length} beats carry a visual gag of real cut-outs — the channel builds a picture on the line's own words in about a quarter of its stretches or more (a coffin with a halo for "1996", a hand drawing the mascot); plan at least ${Math.ceil(sc.length * GAG_MIN_SHARE)}`);
+  }
+  return e;
+}
+
+/** One labelled shot of the channel (data/reference-index/shots.jsonl). */
+export interface RefShot { film: string; t0: number; t1: number; picture: string }
+/** The channel's labelled shots by film date, held-back films left out (they are never shown to an agent). */
+export function loadRefShots(root: string, channel = "magnates-media"): Map<string, RefShot[]> | null {
+  const f = path.join(root, "data", "reference-index", "shots.jsonl");
+  if (!existsSync(f)) return null;
+  let held = new Set<string>();
+  try { held = new Set(((JSON.parse(readFileSync(path.join(root, "data", "referee", `${channel}.json`), "utf8")) as { holdout?: string[] }).holdout ?? []).map((x) => x.replace(/^[A-Z]+-/, ""))); } catch { /* none */ }
+  const out = new Map<string, RefShot[]>();
+  for (const l of readFileSync(f, "utf8").split("\n")) {
+    if (!l.includes(`"channel":"${channel}"`)) continue;
+    try {
+      const s = JSON.parse(l) as RefShot;
+      const d = s.film.replace(/^[A-Z]+-/, "");
+      if (!held.has(d)) (out.get(d) ?? out.set(d, []).get(d)!).push({ film: d, t0: s.t0, t1: s.t1, picture: s.picture });
+    } catch { /* skip */ }
+  }
+  return out;
+}
+/** Every beat's `ref` must be a real shot of a channel film the agents may see, and a stock beat's ref must be a shot
+ *  the channel itself filled with stock (stock only where the channel uses stock). */
+export function refErrors(plan: FilmPlan, shots: Map<string, RefShot[]> | null): string[] {
+  if (!shots) return [];
+  const e: string[] = [];
+  for (const s of plan.scenes ?? []) {
+    const m = /^(\d{8})\b.*?(\d+(?:\.\d+)?)\s*s?\s*$/.exec(s.ref ?? "");
+    if (!m) continue;
+    const film = shots.get(m[1]!), t = Number(m[2]);
+    if (!film) { e.push(`scene ${s.id}: ref "${s.ref}" — no channel film of ${m[1]} the agents may see (film-tools ref list)`); continue; }
+    const near = film.filter((x) => t >= x.t0 - 4 && t <= x.t1 + 4);
+    if (!near.length) { e.push(`scene ${s.id}: ref "${s.ref}" — no shot of that film near ${t} s`); continue; }
+    if (s.source?.kind === "stock" && !near.some((x) => /^stock/.test(x.picture))) e.push(`scene ${s.id}: stock, but the channel's shot at ${s.ref} is ${[...new Set(near.map((x) => x.picture))].join("/")} — stock only where the channel itself used stock for that kind of line; find the film, TV, advert or press clip it would use`);
+  }
+  return e;
+}
+
 /** What is wrong with a plan (empty = usable). lengthS is the film (narration + title); narrationS the voice alone. */
 export function validatePlan(plan: FilmPlan | null, lengthS: number, narrationS: number, job?: string): string[] {
   if (!plan) return ["plan.json is missing or not valid JSON"];
@@ -152,6 +270,7 @@ export function validatePlan(plan: FilmPlan | null, lengthS: number, narrationS:
     if (prev && Math.abs(prev.to - s.from) > 0.05) e.push(`${n}: starts at ${s.from} but ${prev.id} ends at ${prev.to} — scenes must touch`);
     if (needsPerformedSearch(s)) e.push(`${n}: no real material and no search for a person acting out the line — add to pictures[].how a "stock: …" search for a person performing or reacting to it ("man counting money desk lamp", "man staring at machine dark room"): the channel's most common shot; objects, places and moods rarely read like it`);
   });
+  e.push(...beatErrors(plan));
   const last = sc.at(-1);
   if (last && (last.to < narrationS - 0.05 || last.to > lengthS + 0.1)) e.push(`the last scene must end at ${lengthS.toFixed(2)} s (the film's length), not ${last.to}`);
   // a long film's chapters (the script's segments carry them): each chapter opens on a scene marked "chapter" (the
@@ -188,6 +307,17 @@ export function scaffold(job: string, plan: FilmPlan, lengthS: number): void {
   write(path.join(src, "Film.tsx"), `// generated from plan.json by the film agent's orchestrator — edit the scenes, not this file\nimport React from "react";\nimport { AbsoluteFill, Sequence } from "remotion";\n${imports}\nexport const FilmRoot: React.FC = () => (\n  <AbsoluteFill style={{ background: "#000" }}>\n${seqs}\n  </AbsoluteFill>\n);\n`);
 }
 
+/** The planner's mock beats (src/mocks/<id>.tsx, the same props as a scene) mounted where their scenes sit in the film,
+ *  black elsewhere: src/entries/_mocks.tsx, rendered as stills in one bundle for the blind check. Returns the mocked ids. */
+export function scaffoldMocks(job: string, plan: FilmPlan, lengthS: number): string[] {
+  const src = path.join(job, "src"), fr = frameOf(job);
+  const ids = plan.scenes.map((s, i) => ({ s, i })).filter(({ s }) => existsSync(path.join(src, "mocks", `${s.id}.tsx`)));
+  const imports = ids.map(({ s }) => `import M_${s.id.toUpperCase()} from "../mocks/${s.id}";`).join("\n");
+  const seqs = ids.map(({ s, i }) => { const w = sceneWindow(plan, i, lengthS); return `    <Sequence from={${w.fromFrame}} durationInFrames={${w.frames}} name="mock ${s.id}"><M_${s.id.toUpperCase()} start={${s.from}} lead={${(s.from - w.startS).toFixed(3)}} length={${(s.to - s.from).toFixed(3)}} /></Sequence>`; }).join("\n");
+  write(path.join(src, "entries", "_mocks.tsx"), `// generated: the planner's mock beats where their scenes sit, black elsewhere (the blind check renders stills of it)\nimport React from "react";\nimport { AbsoluteFill, Composition, Sequence, registerRoot } from "remotion";\n${imports}\nconst Mocks: React.FC = () => (\n  <AbsoluteFill style={{ background: "#000" }}>\n${seqs}\n  </AbsoluteFill>\n);\nconst Root: React.FC = () => <Composition id="Film" component={Mocks} width={${fr.w}} height={${fr.h}} fps={${FPS}} durationInFrames={${Math.max(1, Math.round(lengthS * FPS))}} />;\nregisterRoot(Root);\n`);
+  return ids.map(({ s }) => s.id);
+}
+
 /** The brief a builder gets: its scene, its neighbours, where it sits. */
 export function sceneBrief(plan: FilmPlan, i: number, lengthS: number): string {
   const s = plan.scenes[i]!, w = sceneWindow(plan, i, lengthS);
@@ -196,6 +326,11 @@ export function sceneBrief(plan: FilmPlan, i: number, lengthS: number): string {
     `Your scene: ${s.id}, words ${s.from}–${s.to} s of the film. Your component is mounted from ${w.startS.toFixed(2)} s (that is its frame 0) for ${(w.frames / FPS).toFixed(2)} s: it receives props { start, lead, length } — its first word lands at frame round(lead × 24); after length + lead seconds the next scene enters over you while you keep playing.`,
     `Words: "${s.words}"`, `Idea: ${s.idea}`, `Seen: ${s.seen}`,
     s.camera ? `Camera: ${s.camera}` : "", s.onScreen ? `On screen: ${s.onScreen}` : "", s.enter ? `Enters: ${s.enter}` : "", s.sound ? `Sound (the finisher mixes it): ${s.sound}` : "",
+    s.source ? `Source: ${s.source.kind} — ${s.source.what}` : "", s.ref ? `Built like the channel's shot at ${s.ref} (film-tools ref watch "${s.ref.slice(0, 8)}" … to see it move)` : "",
+    s.gag ? ("none" in s.gag ? `Gag: none — ${s.gag.none}` : `Gag: ${s.gag.idea} — real cut-outs: ${s.gag.cutouts.join(", ")} (film-tools cutout)`) : "",
+    s.layers?.length ? `Layers (back to front):\n${s.layers.map((l) => `  - ${l.what}: ${l.move}`).join("\n")}` : "",
+    s.transition ? `Takes over from the beat before with: ${s.transition.kind}${s.transition.ref ? ` (as the channel at ${s.transition.ref})` : ""}` : "",
+    (plan.mocks ?? []).includes(s.id) ? `The planner mocked this beat in src/mocks/${s.id}.tsx and the blind judges could not tell it from the channel: build from it (bring its media in under your own names).` : "",
     s.pictures?.length ? `Pictures it needs:\n${s.pictures.map((p) => `  - ${p.need}${p.how ? ` (${p.how})` : ""}`).join("\n")}` : "",
     show(plan.scenes[i - 1], "Before you:"), show(plan.scenes[i + 1], "After you:"),
   ].filter(Boolean).join("\n");

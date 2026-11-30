@@ -37,6 +37,17 @@ Eight of the channel's films are held back for the referee and never shown here.
 - `film-tools rank <clips/photos/folder> …` — the referee on candidate footage BEFORE you choose: each scored against
   the channel. Footage decides most of a scene's score (the same untouched frames ranged 2.4–6.2); choose among the
   pictures that show your line from the top of this list.
+- `film-tools blind [--film picture.mp4] [--times t1,t2,…] [--no-judges]` — the blind test, in minutes, before money is
+  spent: ours among five of the channel's films (never a held-back one), every film as 12 stills (10–90 %, borders
+  trimmed 5 %), an 8 s strip (3 fps from 45 %) and a ~220-word lowercase transcript excerpt, letters shuffled, every
+  file the same timestamp; three judges with the same brief each say which set is the imitation. With no `--film` it
+  renders the planner's mock beats (`src/mocks/<id>.tsx`, at least 6, covering the strip window) as stills. **Passes
+  when ours is not the first pick of a majority of the judges and their median probability on ours is below 50 %**
+  (chance is 1 in 6). Writes `BLIND.md` (the verdict and every tell the judges named on ours) and
+  `blind/film/round-N/` (the set; `key.json` says which letter is ours — the set itself never does). The type look
+  also runs on the same stills. The plan goes to the builders only when this passes. `--no-judges` builds the set only.
+- `film-tools type-look` — the gate's type look from 60 stills of the assembled film (the gate's own sample times),
+  no full render: words set like an earlier film of ours are caught in minutes.
 - `film-tools gate` — the hard rules. Must print GATE PASSED.
 - `film-tools taste <thumbnail.jpg> [more …]` — the trained thumbnail taste, 0–10 against the channel's real thumbnails
   (its median and lowest tenth printed), and the nearest real ones. Score every variant; keep the highest.

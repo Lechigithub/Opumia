@@ -90,7 +90,11 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
      PDFs / YouTube captions, every claim checked word for word on its page → `facts.json`.
    - **Writer** (`agents/writer-agent.ts`, `writer.md`): writes to the channel's measured story bands and structure
      (`story-structure.ts`: intro ≈ 50 s, chapters ≈ 3:11, twist mid-film), checked by the script referee (below);
-     long films get a parallel first draft. Can ask the researcher for facts → `script.draft.json`.
+     long films get a parallel first draft. Can ask the researcher for facts → `script.draft.json`. The voice meter
+     includes the narrator's loose British words (`loose`: "whilst", "basically", "a lot of"…, channel median 0.67 per
+     100 words, ours mostly 0).
+   - **Blind script check** (`blind.ts:runScriptBlind`, before the paid narration): an ASR-style excerpt among five
+     channel narrations, three judges; picked out → back to the writer with the tells (3 rounds, then the run stops).
    - **Voice** (`narration/directed.ts`, voice director `voice.md`): one take per sentence, listen-back (Whisper +
      phoneme check), retakes of failing lines, lines that still fail reworded for speech; length fitted by pauses
      and rewording, never by speed; cold open shaped (pauses ≤ 0.6 s; a title breath for long films)
@@ -98,7 +102,15 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
 2. **Planner** (one Sonnet session, `film-planner.md`): watches the reference, checks the pictures exist, writes
    `WORLD.md`, `src/world.tsx` (the film's look as code) and `plan.json` (a scene per idea against the word times,
    the signature object, chapter scenes). `plan.ts:validatePlan` refuses an unusable plan; `process.ts` refuses a plan
-   made without watching the reference or searching for real material of every named subject.
+   made without watching the reference or searching for real material of every named subject. Every beat names its
+   `source` (film/TV/advert/press first; stock only where its `ref` channel shot is stock), `ref` (the channel shot it
+   is built like), `gag` of real cut-outs (or none, why), `layers` and `transition`; `palette.from` / `fonts.from` name
+   the subject's own things. The planner mocks ≥ 6 beats in `src/mocks/<id>.tsx`.
+2b. **Blind check** (`blind.ts:runBlind`, `film-tools blind`): the mocks as 12 stills + an 8 s strip + a script
+   excerpt among five channel films (anonymised, equal timestamps), three Sonnet judges; the builders start only when
+   ours is not a majority's first pick and the median probability on it is < 50 % (3 rounds with the planner, then
+   the run stops). The type look runs on the same stills. Why: hand Emma passed every gate and was picked out at
+   88–97 %, found only after two 35-minute renders.
 3. **Prefetch** (code): every scene's planned searches run at once into `downloads/<id>/PREFETCH.md`.
 4. **Scene builders** (one session per scene, 4 at once, `scene-builder.md`): find their pictures, build
    `src/scenes/<id>.tsx` until `film-tools scene-check <id>` passes.
@@ -137,12 +149,12 @@ look for every film or name an earlier film of ours as the model.
 `ref` (list / watch / similar / technique / beats — the channel's real shots, held-back films hidden; `beats` maps a twin film and sets ours beside it), `watch`, `press`,
 `clip` (≤ 8.5 s, muted, logged; a moment a recent film used is refused), `screenshot`, `commons`, `stock`,
 `stock-get`, `films` (public-domain), `credit`, `cutout`, `depth`, `render`, `referee`, `rank`, `scene-check`,
-`beds` / `sfx` (licensed and off cooldown only), `mix`, `type-check`, `world-check`, `gate`, `taste` (thumbnail taste), `lesson`, `spend`.
+`beds` / `sfx` (licensed and off cooldown only), `mix`, `type-check`, `type-look` (the gate's 60 times from stills), `world-check`, `blind`, `gate`, `taste` (thumbnail taste), `lesson`, `spend`.
 
 ### Checks
 | Where | Checks |
 |---|---|
-| Plan (`plan.ts`, `process.ts`) | scene count and lengths, scenes touch end to end, signature object is a real thing (no drawn instrument), a person-performing search where nothing real exists, each chapter opened by a `chapter` scene; the planner watched ≥ 3 reference stretches from ≥ 2 films and searched for every named subject |
+| Plan (`plan.ts`, `process.ts`) | every beat's source, ref shot (real, non-held-back; stock only where the channel's shot is stock), gag (≥ 25 % of beats, real cut-outs), layers (≥ 2 on stills, not all push-ins), hand-over (one kind ≤ 80 %), palette/type from the subject; ≥ 1 ref similar/technique per 3 beats; mocks; scene count and lengths, scenes touch end to end, signature object is a real thing (no drawn instrument), a person-performing search where nothing real exists, each chapter opened by a `chapter` scene; the planner watched ≥ 3 reference stretches from ≥ 2 films and searched for every named subject |
 | Scene (`scene-check.ts`, `footage.ts`) | built, own media only, every file credited, renders, not blank, not too dark (channel's darkest 5 %), fair-use share so far ≤ 27 %, the builder looked at its stills and studied the reference, real material searched first, picture referee ≥ the channel's weakest tenth (4.57), best footage used, footage shows through, no burned-in text, searched enough |
 | Before the finisher (`checks.ts`, FIX or look) | captions.srt, LICENSES.md, figures on screen vs narration and facts, period of footage vs the line's year, a stranger's face where the real person's material exists, repeats, dark stretches, closing title over the strongest footage, **type look** vs our earlier films, motion (advisory), world check (advisory) |
 | Gate (`gate.ts`) | whole narration at the film's frame and 24 fps; a 9:16 film opens on its cover (`cover_9x16.jpg`, made frame one by `mix.ts`); −12.5 ± 1 LUFS, peak ≤ −1.4 dB; the mix is of the current picture; type checks; fair use (≤ 8.5 s clips, ≤ 27 %, never a documentary or reference channel); every picture credited; no AI; nothing of the channel's own; signature object not reused or generic; **type look**; voice pace ±12 % of natural, word error ≤ 1 %, ≤ 1 unresolved line; every bed and effect licensed; every FIX answered; picture referee ≥ 4.9; REVIEW.md |

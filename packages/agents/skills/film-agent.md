@@ -59,6 +59,21 @@ refused. The owner should never have to ask this question for you.
 - **Fair use as the channel practises it:** clips ≤ 8.5 s, real/film footage ≤ 27 % of the runtime, muted, graded,
   under commentary, every clip logged (`film-tools clip` logs it). Several clips from one source are allowed.
 
+## What gave our films away (hand Emma blind tests, 2026-11-29)
+A film that passed every gate check was picked out of five channel films at 88–97 % by three judges, twice — "a
+reusable template". Restyling its colour, type and captions did not move it. What they named, each the opposite of
+how the channel builds a beat (each beat's answer comes from the channel shot it is built like, `film-tools ref
+similar`, never from a habit or an earlier film of ours):
+- generic stock and website screenshots where the channel uses film, TV and real-advert clips;
+- caption lockups where the channel builds a visual gag on the line from real cut-outs;
+- a house colour where the channel takes its palette and type from the subject's own brand and things;
+- slow pushes on stills where the channel moves several layers inside a beat and joins beats with shaped wipes,
+  ink splatters, burns and whips;
+- a written, news-like script where the channel's narrator is loose and chatty (British: "whilst", "basically",
+  "literally", "a lot of", "huge") and follows one protagonist.
+The judges need only 12 stills, an 8 s strip and a script excerpt, so the platform asks them first: the script before
+the narration is paid for, the planner's mock beats before any builder starts (`film-tools blind`).
+
 ## Formats and lengths (the platform makes both, at any length)
 - **16:9** (1920×1080) and **9:16** (1080×1920, `job.json` says which; `src/length.json` carries the frame). In 9:16
   the subject sits in the centre column, words stay inside the vertical safe area (clear of the top 12 % and bottom

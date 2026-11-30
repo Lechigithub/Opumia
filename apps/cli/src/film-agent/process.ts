@@ -35,6 +35,10 @@ export function plannerProcess(job: string, plan: FilmPlan, label = "planner"): 
   const sheets = reads(calls).filter((f) => /\/watch\/ref-/.test(f)).length;
   if (w.length < 3 || films.size < 2 || secs < 45) errs.push(`watch the reference before planning: ${w.length} stretch(es) of ${films.size} film(s), ${Math.round(secs)} s so far — watch at least 3 stretches from 2 different films, 45 s or more (an opening and a middle), with film-tools ref watch`);
   if (sheets < 3) errs.push(`look at what you watched: ${sheets} reference sheet(s) read — Read at least 3 of the frame sheets film-tools ref watch writes`);
+  // every beat is built like a channel shot (its plan.json "ref"): found with ref similar / ref technique, never taken
+  // from an earlier film of ours (hand Emma, 2026-11-29)
+  const studied = commands(calls).filter((c) => /film-tools\s+ref\s+(similar|technique)\b/.test(c)).length, needStudy = Math.ceil(plan.scenes.length / 3);
+  if (studied < needStudy) errs.push(`see how the channel builds beats like yours before you name each beat's ref: ${studied} film-tools ref similar / ref technique search(es) for ${plan.scenes.length} beats — run at least ${needStudy} (one for each kind of beat: its source, gag, layers and hand-over come from what the channel did there)`);
   const cmds = commands(calls).join("\n").toLowerCase();
   const subjects = [...new Map(plan.scenes.flatMap((s) => s.entities ?? []).filter((e) => e.type === "person" || e.type === "company").map((e) => [e.name.toLowerCase(), e])).values()];
   const unsearched = subjects.filter((e) => !new RegExp(`film-tools\\s+(press|screenshot|commons)[^\\n]*${lastName(e.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(cmds));
