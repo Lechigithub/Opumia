@@ -128,6 +128,30 @@ export function screenSeconds(job: string, files: string[], lengthS: number): Ma
   return out;
 }
 
+/** The film this job rebuilds (job.json "versionOf"): checks that compare against our earlier films leave it out, and
+ *  the referee scores without it in its training (hand Uber's rebuild shares its real footage; in-sample it scored low). */
+export function versionOf(job: string): string | undefined {
+  try { return (JSON.parse(readFileSync(path.join(job, "job.json"), "utf8")) as { versionOf?: string }).versionOf || undefined; } catch { return undefined; }
+}
+
+/** What media is on screen at a film time: the files in public/ (v/, img/) the scene or <S> line at that time names.
+ *  The source mix counts a frame as stock only when it shows stock (hand Uber, 2026-11-30: real dashcam and press
+ *  footage of drivers in cars read as stock b-roll to the nearest-shot labels). */
+export function mediaAt(job: string, lengthS: number): (t: number) => string[] {
+  const files: string[] = [];
+  for (const sub of ["v", "img"]) { const d = path.join(job, "public", sub); if (existsSync(d)) for (const f of readdirSync(d)) files.push(`${sub}/${f}`); }
+  const stems = files.map((f) => ({ f, re: new RegExp(`["'\`/]${path.basename(f).replace(/\.\w+$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`.]`) }));
+  const hits = (code: string) => stems.filter((x) => x.re.test(code)).map((x) => x.f);
+  const spans: Array<{ a: number; b: number; media: string[] }> = [];
+  const plan = readPlan(job);
+  if (plan?.scenes?.length) plan.scenes.forEach((sc, i) => { const f = path.join(job, "src", "scenes", `${sc.id}.tsx`); if (!existsSync(f)) return; const w = sceneWindow(plan, i, lengthS); spans.push({ a: w.startS, b: w.startS + w.frames / FPS, media: hits(readFileSync(f, "utf8")) }); });
+  else {
+    const walk = (d: string) => { if (!existsSync(d)) return; for (const e of readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { if (e.name !== "entries" && e.name !== "mocks") walk(p); } else if (/\.tsx$/.test(e.name) && !/\.(v\d+|bak|old)\.tsx$/.test(e.name)) for (const line of readFileSync(p, "utf8").split("\n")) { const m = /<S\b[^>]*\ba=\{([\d.]+)\}[^>]*\bb=\{([\d.]+)\}/.exec(line); if (m) spans.push({ a: Number(m[1]), b: Number(m[2]), media: hits(line) }); } } };
+    walk(path.join(job, "src"));
+  }
+  return (t) => spans.filter((x) => t >= x.a && t < x.b).flatMap((x) => x.media);
+}
+
 export const STUB = "// STUB — this scene has not been built yet";
 const lead = (s: ScenePlan | undefined) => Math.max(0, Math.min(1.5, s?.lead ?? 0.5));
 /** Where scene i sits in the film: it starts `lead` before its words and runs until the next scene's entrance ends. */

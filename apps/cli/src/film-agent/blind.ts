@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { frameOf, readPlan, scaffoldMocks, type FilmPlan } from "./plan.js";
+import { frameOf, readPlan, scaffoldMocks, versionOf, type FilmPlan } from "./plan.js";
 import { recordStage } from "../../../../packages/motion-engine/src/hand/stamp.js";
 
 export const BLIND = {
@@ -155,6 +155,16 @@ export function filmSamples(film: string, dir: string, job: string): Samples {
   const grab = (t: number, k: string) => { const f = path.join(raw, `${k}.jpg`); ff(["-ss", t.toFixed(2), "-i", film, "-frames:v", "1", f]); return f; };
   return { stills: stillTimes(L).map((t, k) => grab(t, `s${k}`)), strip: stripTimes(L).map((t, k) => grab(t, `p${k}`)), script: oursScript(job) };
 }
+/** Ours from the film's own source before any full render (a hand film's mocks): the film's entry rendered as stills at
+ *  exactly the times the channel's films are sampled at (hand Uber, 2026-11-30: judged only after three renders). */
+export function sourceSamples(job: string, dir: string, root: string, lengthS: number): Samples | { error: string } {
+  const raw = ensure(path.join(dir, "ours-raw")), st = stillTimes(lengthS), sp = stripTimes(lengthS), all = [...st, ...sp];
+  const r = spawnSync("npx", ["tsx", path.join(root, "packages/motion-engine/src/hand/render-film.ts"), job, "--stills", all.map((t) => t.toFixed(2)).join(","), "--stills-dir", raw, "--scale", "1"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 });
+  const f = (t: number) => path.join(raw, `t${t.toFixed(2)}.jpg`);
+  const missing = all.filter((t) => !existsSync(f(t)));
+  if (r.status !== 0 || missing.length) return { error: `the source stills did not render (${missing.length} of ${all.length} missing): ${(r.stderr ?? "").split("\n").filter((l) => /error/i.test(l)).slice(0, 3).join(" ")}` };
+  return { stills: st.map(f), strip: sp.map(f), script: oursScript(job) };
+}
 /** Our narration as spoken (timed-script.json), or the draft (script.draft.json) before it is narrated. */
 export function oursScript(job: string): string {
   try { return (JSON.parse(readFileSync(path.join(job, "timed-script.json"), "utf8")) as { segments: Array<{ words: Array<{ word: string }> }> }).segments.flatMap((s) => s.words.map((w) => w.word)).join(" "); } catch { /* not narrated */ }
@@ -244,17 +254,17 @@ function report(kind: string, v: BlindVerdict | null, extra: string[]): string {
 }
 
 /** The blind check on the film's pictures: the plan's mocks (default) or a rendered film. */
-export async function runBlind(o: { root: string; job: string; channel?: string; film?: string; times?: number[]; judge?: Judge | null; refs?: RefFilm[]; log?: (s: string) => void }): Promise<BlindResult> {
+export async function runBlind(o: { root: string; job: string; channel?: string; film?: string; times?: number[]; sourceLength?: number; judge?: Judge | null; refs?: RefFilm[]; log?: (s: string) => void }): Promise<BlindResult> {
   const dir = nextRound(path.join(o.job, "blind", "film"));
-  const ours = o.film ? filmSamples(o.film, dir, o.job) : mockSamples({ root: o.root, job: o.job, dir, ...(o.times ? { times: o.times } : {}) });
+  const ours = o.film ? filmSamples(o.film, dir, o.job) : o.sourceLength ? sourceSamples(o.job, dir, o.root, o.sourceLength) : mockSamples({ root: o.root, job: o.job, dir, ...(o.times ? { times: o.times } : {}) });
   if ("error" in ours) { const r = report("film", null, [ours.error]); writeFileSync(path.join(o.job, "BLIND.md"), `# Blind check\n\n${r}\n`); return { pass: false, verdict: null, report: r, dir, usd: 0 }; }
   // the type look on the same stills (no render): words set like an earlier film of ours fail here, before any builder
-  const tl = typeLookFrames(o.root, path.basename(o.job), [...ours.stills, ...ours.strip]);
+  const tl = typeLookFrames(o.root, path.basename(o.job), [...ours.stills, ...ours.strip], false, versionOf(o.job));
   const refs = (o.refs ?? shuffle(refFilmsForBlind(o.root, o.channel), path.basename(o.job))).slice(0, BLIND.refs);
   if (refs.length < BLIND.refs) { const r = report("film", null, [`only ${refs.length} channel films to compare with (Reference/MagnatesMedia with data/story-profile/*-films.json)`]); return { pass: false, verdict: null, report: r, dir, usd: 0 }; }
   const set = buildSet({ dir, aspect: frameOf(o.job).aspect, ours, refs, seed: path.basename(dir) + path.basename(o.job) });
   o.log?.(`  blind set: ${set.letters.length} films in ${path.relative(o.job, set.dir)} (ours is in key.json)`);
-  writeFileSync(path.join(dir, "round.json"), JSON.stringify({ mode: o.film ? "film" : "mocks", ...(o.film ? { film: path.relative(o.job, o.film), filmStamp: fileStamp(o.film) } : {}), at: new Date().toISOString() }, null, 1));
+  writeFileSync(path.join(dir, "round.json"), JSON.stringify({ mode: o.film ? "film" : "mocks", ...(o.sourceLength ? { from: "source stills" } : {}), ...(o.film ? { film: path.relative(o.job, o.film), filmStamp: fileStamp(o.film) } : {}), at: new Date().toISOString() }, null, 1));
   if (o.judge === null) return { pass: false, verdict: null, report: `BLIND SET BUILT (no judges asked): ${set.dir}`, dir, usd: 0, typeLook: tl };
   const { js, usd } = await judgeAll(set, o.judge ?? sonnetJudge);
   const v = blindVerdict(js, set.ours);
@@ -281,9 +291,9 @@ export async function runScriptBlind(o: { root: string; job: string; channel?: s
 
 // ---- the type look from stills (no full render)
 /** tools/world/type_look.py on stills: window mode for a handful (the mocks), film mode for the gate's 60 times. */
-export function typeLookFrames(root: string, name: string, frames: string[], asFilm = false): { pass: boolean; tooClose: Array<{ film: string; distance: number }>; nearest?: Array<{ film: string; distance: number }>; bar: number } | null {
+export function typeLookFrames(root: string, name: string, frames: string[], asFilm = false, versionOf?: string): { pass: boolean; tooClose: Array<{ film: string; distance: number }>; nearest?: Array<{ film: string; distance: number }>; bar: number } | null {
   if (!existsSync(path.join(root, "data", "world-profile", "magnates-media", "type-look.json")) || !frames.length) return null;
-  const r = spawnSync(PY(), ["-I", path.join(root, "tools/world/type_look.py"), "check", name, "--frames", ...frames, ...(asFilm ? ["--as-film"] : []), "--json"], { cwd: root, encoding: "utf8", timeout: 300_000, maxBuffer: 1 << 24 });
+  const r = spawnSync(PY(), ["-I", path.join(root, "tools/world/type_look.py"), "check", name, "--frames", ...frames, ...(asFilm ? ["--as-film"] : []), ...(versionOf ? ["--version-of", versionOf] : []), "--json"], { cwd: root, encoding: "utf8", timeout: 300_000, maxBuffer: 1 << 24 });
   try { return JSON.parse((r.stdout ?? "").trim().split("\n").at(-1) ?? ""); } catch { return null; }
 }
 /** The gate's 60 type-look times (type_look.py film_boxes: 2–98 % of the film). */

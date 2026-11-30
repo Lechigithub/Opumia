@@ -94,16 +94,19 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
      `biggest` for the film's biggest line (the sound draft puts a riser, a hit or a drop-out there).
    - `palette` and `fonts`: the world's colours and typefaces, and `from`: the subject's own things they are taken
      from (the thumbnail is made in them).
-   - **Cast what the referee rewards, measured** (`film-tools rank`, hand Eiffel, 106 candidates): feature-film clips
-     with people 6.1–7.9, stock of people performing the line 6.0–6.4, period photos 4.9–5.6, objects, money piles,
-     smoke and drawn graphics 3.1–4.5. Plan footage of people for most scenes; a graphic never carries a beat alone.
+   - **Cast the channel's mix, measured on its own labelled shots** (`source_mix`, checked in preflight and the gate):
+     its films are about half designed beats (real cut-outs, documents, maps and logos composed into a picture of the
+     line: median 48 %), a quarter actors performing a scene (film and TV first: 23 %), generic stock b-roll at most a
+     quarter (median 13 %), news footage the rest. Stock of anonymous people under word cards lifts the picture
+     referee but reads as an imitation (hand Uber, 2026-11-30: 53 % stock b-roll, picked out by three of three judges).
+     A designed beat is built from the story's own real pictures, never a bare caption on a background.
    - **A reenactment is cast like the real person**: age, sex, ethnicity, dress and era. A period feature film (fair
      use, ≤ 8.5 s) beats modern stock for an earlier century; a modern actor of another ethnicity under a real name
      misrepresents them (caught and recast on the Eiffel film).
    - **A chapter's brightness** goes into the scene (`"expo": 0.62` … `1`, the share of the twin's luma for that part):
      builders apply it to pictures only, never to words.
-   2.5–9 s a scene (an idea that grows over clauses is one scene of 5–8 s). Footage first: most scenes show real
-   moving footage; designed scenes few and never more than two in a row. `lead` (0–1.5 s) is how long the scene
+   2.5–9 s a scene (an idea that grows over clauses is one scene of 5–8 s). Mix as the channel mixes (above): designed beats
+   built from real pictures about half, footage the rest; never a bare caption on a background. `lead` (0–1.5 s) is how long the scene
    enters over the one before. Tell each builder exactly what you want: a builder cannot ask you.
 8. **Mock the beats and run the blind check before anyone builds** (checked in code: the builders start only when it
    passes). Build at least six beats as mocks in `src/mocks/<id>.tsx` — the same props as a scene (`{ start, lead,

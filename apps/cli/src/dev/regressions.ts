@@ -187,6 +187,21 @@ const cases: Case[] = [
     if (!ok) console.log(`  ! ${JSON.stringify(b)}`);
     return ok;
   } },
+  { id: "rebuild-and-real-footage", defect: "hand Uber rebuild (2026-11-30): the checks compared the rebuild with the film it replaces (signature object, type look) and the referee scored its shared real footage in-sample (4.42); the source mix counted real dashcam and press footage of drivers in cars as stock b-roll — a rebuild names versionOf and is compared without it; a frame counts as stock only when what is on screen then is credited as stock", run: async () => {
+    const { versionOf, mediaAt } = await import("../film-agent/plan.js");
+    const { mkdirSync } = await import("node:fs");
+    const job = mkdtempSync(path.join(tmpdir(), "rb-"));
+    mkdirSync(path.join(job, "src"), { recursive: true }); mkdirSync(path.join(job, "public", "v"), { recursive: true });
+    for (const f of ["s_pexels_1", "dash_out"]) writeFileSync(path.join(job, "public", "v", `${f}.mp4`), "x");
+    writeFileSync(path.join(job, "job.json"), JSON.stringify({ versionOf: "hand-x" }));
+    writeFileSync(path.join(job, "src", "Film.tsx"), '    <S a={0} b={5}>{V("s_pexels_1")}</S>\n    <S a={5} b={9}>{V("dash_out")}</S>\n');
+    const at = mediaAt(job, 9), v = versionOf(job);
+    rmSync(job, { recursive: true, force: true });
+    const gate = readFileSync("apps/cli/src/film-agent/gate.ts", "utf8"), score = readFileSync("apps/cli/src/referee/score.ts", "utf8");
+    const ok = v === "hand-x" && at(2).join() === "v/s_pexels_1.mp4" && at(6).join() === "v/dash_out.mp4" && gate.includes("k.job !== prior") && gate.includes("isStock: stockAtFor") && score.includes("excludeJobs: [excludeJob]");
+    if (!ok) console.log(`  ! version ${v} at2 ${at(2)} at6 ${at(6)}`);
+    return ok;
+  } },
   { id: "foreign-text", defect: "hand Uber (2026-11-30): a Cyrillic book page was chapter two's backdrop and overlay, and a São Paulo street map sat on a phone, in a US/UK story — nothing looked for words in another script; the type check must report them and the gate must refuse them unless WORLD.md says why", run: async () => {
     const { spawnSync: sp } = await import("node:child_process");
     const dir = mkdtempSync(path.join(tmpdir(), "foreign-"));

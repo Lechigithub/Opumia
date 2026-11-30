@@ -229,9 +229,9 @@ export async function preFinishChecks(o: { root: string; job: string; channel: s
 }
 
 /** tools/world/type_look.py check on a film; null when it cannot run (no band, no OCR). */
-export function typeLook(root: string, name: string, video: string): { pass: boolean; bar: number; channelMedian: number; tooClose: Array<{ film: string; distance: number }> } | null {
+export function typeLook(root: string, name: string, video: string, versionOf?: string): { pass: boolean; bar: number; channelMedian: number; tooClose: Array<{ film: string; distance: number }> } | null {
   const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
   if (!existsSync(path.join(root, "data", "world-profile", "magnates-media", "type-look.json"))) return null;
-  const r = spawnSync(py, ["-I", path.join(root, "tools/world/type_look.py"), "check", name, video, "--json"], { cwd: root, encoding: "utf8", timeout: 300_000, maxBuffer: 1 << 24 });
+  const r = spawnSync(py, ["-I", path.join(root, "tools/world/type_look.py"), "check", name, video, "--json", ...(versionOf ? ["--version-of", versionOf] : [])], { cwd: root, encoding: "utf8", timeout: 300_000, maxBuffer: 1 << 24 });
   try { return JSON.parse((r.stdout ?? "").trim().split("\n").at(-1) ?? ""); } catch { return null; }
 }

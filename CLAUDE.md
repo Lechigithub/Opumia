@@ -118,7 +118,7 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
    gate's own source checks (`gate.ts:sourceChecks`: fair use on screen, credits, licences listed, no AI, signature
    object, licences), type, foreign script, type look (stills must clear the bar by 0.02), dark frames, the referee,
    the **source mix** (`source-mix.ts`: share of frames that read as generic stock b-roll by the channel's own shot
-   labels, ≤ 27 %) on 120 stills at the gate's own sample times, and a **passing blind check** (mocks or stills) — in
+   labels and show media credited as stock, ≤ 27 %) on 120 stills at the gate's own sample times, and a **passing blind check** (mocks or stills) — in
    minutes. **A full film render refuses to start until a preflight passed for the current sources** (`stamp.ts`;
    `--no-preflight "<reason>"` is logged). The agent never renders on a failed preflight: the planner's session fixes
    it at the source (two tries), else the run stops. Then the render (`packages/motion-engine/src/hand/render-film.ts`)
@@ -128,7 +128,9 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
    enforces it (`film-tools lesson … --check <id>` or `--open "<why>"`; the regression suite refuses an untagged one);
    audit: `docs/LESSON-CHECKS.md`. Every render, preflight, gate run and blind verdict is logged in
    `<job>/stages.jsonl`; `film-tools benchmark` records the film in `data/benchmarks.json` against the best earlier one
-   (baseline: hand Uber, seven full renders, blind failed at 45 %).
+   (baseline: hand Uber, seven full renders, blind failed at 45 %). A rebuild names the film it replaces in `job.json`
+   (`"versionOf"`): the signature, type look and referee then leave that film out (its shared footage is not scored
+   in-sample). A hand film's mocks: `film-tools blind --source` (its source as stills at the judged times).
 6. **Checks before the finisher** (`checks.ts` → `FINDINGS.md`), then the **finisher** (the planner's session
    resumed, `film-finisher.md`): watches the film whole beside the reference, sends scenes back (`REBUILD.json`, up to
    three rounds), fixes seams, mixes, answers every FIX in `FIXES.md`, runs the gate.

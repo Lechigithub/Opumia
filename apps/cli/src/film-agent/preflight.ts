@@ -17,6 +17,7 @@ import { ocrBinary } from "@opumia/senses";
 import { sourceChecks, type GateCheck } from "./gate.js";
 import { darkBar, litShare } from "./scene-check.js";
 import { gateTimes, typeLookFrames } from "./blind.js";
+import { versionOf } from "./plan.js";
 import { recordStage, sourceStamp } from "../../../../packages/motion-engine/src/hand/stamp.js";
 
 const jread = <T>(f: string, d: T): T => { try { return JSON.parse(readFileSync(f, "utf8")) as T; } catch { return d; } };
@@ -118,7 +119,7 @@ export async function preflight(o: { root: string; job: string; channel: string;
   {
     // rendered stills read a little differently from frames seeked out of the encoded film (hand Uber, 2026-11-30:
     // ≥ 1.906 on stills, 1.898 at the gate), so preflight asks for a margin over the bar before a 35-minute render
-    const tl = typeLookFrames(o.root, path.basename(o.job), gateTimes(d).map(still), true);
+    const tl = typeLookFrames(o.root, path.basename(o.job), gateTimes(d).map(still), true, versionOf(o.job));
     const near = tl?.nearest?.[0];
     const ok = Boolean(tl && near ? near.distance >= tl.bar + TYPE_LOOK_MARGIN : tl?.pass);
     add("type_look", ok, !tl ? "the type look could not be measured" : `nearest of ours ${near ? `${near.film} at ${near.distance}` : "—"} — needs ≥ ${tl.bar} at the gate, ≥ ${(tl.bar + TYPE_LOOK_MARGIN).toFixed(3)} on stills (they read slightly unlike the encoded film)${ok ? "" : "; set each kind of line the way the channel does, in this film's own world"}`);
@@ -135,7 +136,7 @@ export async function preflight(o: { root: string; job: string; channel: string;
     const { refereeConfig, refereeScore } = await import("../referee/score.js");
     if (refereeConfig(path.join(o.root, "data"), o.channel)) {
       log("  picture referee…");
-      const v = await refereeScore({ root: o.root, data: path.join(o.root, "data"), reference: path.resolve(o.root, process.env.OPUMIA_REFERENCE_DIR ?? "Reference"), channel: o.channel, stills: all.map(still) });
+      const v = await refereeScore({ root: o.root, data: path.join(o.root, "data"), reference: path.resolve(o.root, process.env.OPUMIA_REFERENCE_DIR ?? "Reference"), channel: o.channel, stills: all.map(still), excludeJob: versionOf(o.job) });
       // the weakest moments by film time (each still is scored on its own)
       const weak = v.stretches.filter((x) => x.file && x.score > 0).sort((a, b) => a.score - b.score).slice(0, 5).map((x) => `${path.basename(x.file!).replace(/^t|\.jpg$/g, "")} s (${x.score.toFixed(2)})`);
       // every still's score, for the fix list (lowest first)
@@ -147,8 +148,8 @@ export async function preflight(o: { root: string; job: string; channel: string;
   // 5b. where the pictures come from, by the channel's own labels (hand Uber: 53 % generic stock b-roll, the channel's
   //     films at most 31 %; three blind judges named it first)
   try {
-    const { sourceMix } = await import("./source-mix.js");
-    const m = await sourceMix({ root: o.root, data: path.join(o.root, "data"), frames: all.map(still) });
+    const { sourceMix, stockAtFor } = await import("./source-mix.js");
+    const m = await sourceMix({ root: o.root, data: path.join(o.root, "data"), frames: all.map(still), isStock: stockAtFor(o.job, d, (f) => Number(path.basename(f).replace(/^t|\.jpg$/g, ""))) });
     if (m) add("source_mix", m.pass, `${Math.round(m.stockBroll * 100)} % of the stills read as generic stock b-roll (the channel's films at most ${Math.round(m.bar * 100)} %)${m.pass ? "" : `; the stock-looking stills: ${m.stockFrames.slice(0, 12).map((f) => f.replace(/^t|\.jpg$/g, "")).join(", ")} s — build them from film, TV and press of the named people and events, or the subject's own things`}`);
   } catch (e) { add("source_mix", false, `the source mix could not be measured: ${(e as Error).message.slice(0, 160)}`); }
 

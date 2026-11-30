@@ -17,13 +17,13 @@ export function refereeConfig(data: string, channel: string): RefereeConfig | nu
 }
 
 /** The production taste model: trained on every film except the held-back ones (ours included), saved for the referee. */
-export async function refereeModel(o: { root: string; data: string; reference: string; channel: string; log?: (s: string) => void }) {
-  const f = path.join(o.data, "referee", `${o.channel}-taste.json`);
+export async function refereeModel(o: { root: string; data: string; reference: string; channel: string; log?: (s: string) => void }, excludeJob?: string) {
+  const f = path.join(o.data, "referee", excludeJob ? `${o.channel}-taste.without-${excludeJob}.json` : `${o.channel}-taste.json`);
   if (existsSync(f)) return JSON.parse(readFileSync(f, "utf8")) as import("@opumia/agents").TasteModel;
   const cfg = refereeConfig(o.data, o.channel);
   if (!cfg) throw new Error("the referee has not been built: npx tsx apps/cli/src/dev/referee-build.ts");
   const { trainTaste } = await import("@opumia/agents");
-  const m = await trainTaste({ root: o.root, data: o.data, reference: o.reference, channel: o.channel as never, kind: "shot", excludeFilms: cfg.holdout, write: false, ...(o.log ? { log: o.log } : {}) });
+  const m = await trainTaste({ root: o.root, data: o.data, reference: o.reference, channel: o.channel as never, kind: "shot", excludeFilms: cfg.holdout, ...(excludeJob ? { excludeJobs: [excludeJob] } : {}), write: false, ...(o.log ? { log: o.log } : {}) });
   mkdirSync(path.dirname(f), { recursive: true });
   writeFileSync(`${f}.tmp`, JSON.stringify(m));
   renameSync(`${f}.tmp`, f);
@@ -34,10 +34,10 @@ export interface RefereeVerdict { score: number; bar: number; pass: boolean; str
 const dur = (f: string) => Number(spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f], { encoding: "utf8" }).stdout.trim() || 0);
 
 /** Score a video (a film, or a scene's clip) in 8 s stretches (3 masked frames each), or a set of still images. */
-export async function refereeScore(o: { root: string; data: string; reference: string; channel: string; video?: string; from?: number; to?: number; stills?: string[]; log?: (s: string) => void }): Promise<RefereeVerdict> {
+export async function refereeScore(o: { root: string; data: string; reference: string; channel: string; video?: string; from?: number; to?: number; stills?: string[]; log?: (s: string) => void; /** a film of ours this one rebuilds: left out of the model, so shared footage is not scored in-sample */ excludeJob?: string }): Promise<RefereeVerdict> {
   const cfg = refereeConfig(o.data, o.channel);
   if (!cfg) throw new Error("the referee has not been built: npx tsx apps/cli/src/dev/referee-build.ts");
-  const m = await refereeModel(o);
+  const m = await refereeModel(o, o.excludeJob);
   const { embedPictures, tasteOf } = await import("@opumia/agents");
   const ranges: Array<{ from: number; to: number; file?: string; items: Array<{ file: string; t?: number; degrade: string }> }> = [];
   // stills: each its own stretch (the mean is the same as one lump; the weakest stills can then be named)

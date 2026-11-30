@@ -4,11 +4,12 @@
 // channel's labelled shots; the share of stock_broll frames is compared with the channel's own films (labels: p50
 // 13 %, p95 27 %; leave-one-film-out the nearest-shot labels miss a film's share by 3.5 points on average).
 import path from "node:path";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { mediaAt } from "./plan.js";
 
 export const SOURCE_MIX = { k: 9, stockBrollMax: 0.27, channelMedian: 0.13 };
 
-export async function sourceMix(o: { root: string; data: string; frames: string[]; channel?: string }): Promise<{ stockBroll: number; stockActor: number; designed: number; real: number; n: number; pass: boolean; bar: number; stockFrames: string[] } | null> {
+export async function sourceMix(o: { root: string; data: string; frames: string[]; channel?: string; /** a frame counts as stock b-roll only when what is on screen then is credited as stock */ isStock?: (frame: string) => boolean }): Promise<{ stockBroll: number; stockActor: number; designed: number; real: number; n: number; pass: boolean; bar: number; stockFrames: string[] } | null> {
   const ag = await import("@opumia/agents");
   const ix = await ag.loadReferenceIndex(o.data);
   if (!ix) return null;
@@ -22,12 +23,20 @@ export async function sourceMix(o: { root: string; data: string; frames: string[
     const votes: Record<string, number> = {};
     for (const x of nn) { const p = ix.shots[x.i]!.picture; votes[p] = (votes[p] ?? 0) + 1; }
     const top = Object.entries(votes).sort((a, b) => b[1] - a[1])[0]![0];
-    count[top] = (count[top] ?? 0) + 1; n++;
-    if (top === "stock_broll") stockFrames.push(path.basename(o.frames[i]!));
+    const label = top === "stock_broll" && o.isStock && !o.isStock(o.frames[i]!) ? "real_footage" : top;
+    count[label] = (count[label] ?? 0) + 1; n++;
+    if (label === "stock_broll") stockFrames.push(path.basename(o.frames[i]!));
   });
   if (!n) return null;
   const share = (k: string) => Math.round(((count[k] ?? 0) / n) * 1000) / 1000;
   const stockBroll = share("stock_broll");
   return { stockBroll, stockActor: share("stock_actor"), designed: share("designed"), real: Math.round((((count.real_footage ?? 0) + (count.real_photo ?? 0)) / n) * 1000) / 1000, n, pass: stockBroll <= SOURCE_MIX.stockBrollMax, bar: SOURCE_MIX.stockBrollMax, stockFrames };
 }
-void readFileSync; void existsSync;
+
+/** isStock for a job's frames: what is on screen at the frame's film time is credited as stock (credits.json). */
+export function stockAtFor(job: string, lengthS: number, timeOf: (frame: string) => number): (frame: string) => boolean {
+  const credits = (() => { try { return JSON.parse(readFileSync(path.join(job, "credits.json"), "utf8")) as Array<{ file: string; kind: string }>; } catch { return []; } })();
+  const stock = new Set(credits.filter((c) => c.kind === "stock").map((c) => path.basename(c.file)));
+  const at = mediaAt(job, lengthS);
+  return (frame) => at(timeOf(frame)).some((m) => stock.has(path.basename(m)));
+}

@@ -49,6 +49,8 @@ Eight of the channel's films are held back for the referee and never shown here.
   and writes a judge packet outside the project (frames, strips, transcripts and the brief — no key), for judges that
   need no API key; `film-tools blind-score <answer1> <answer2> <answer3>` then scores their answers. **Preflight needs
   a passing blind verdict (mocks or stills) and the gate one on the current `picture.mp4`** (`--film picture.mp4`).
+  `--source` (a hand film): the film's own source rendered as stills at exactly the times the channel's films are
+  sampled at — the mocks before any full render.
 - `film-tools type-look` — the gate's type look from 60 stills of the assembled film (the gate's own sample times),
   no full render: words set like an earlier film of ours are caught in minutes.
 - `film-tools preflight` — every gate check that needs no full render (fair use on screen, credits, licences listed, no
@@ -87,6 +89,7 @@ ledgers, and the tools refuse a video moment, stock clip or Commons photo anothe
 - `film-tools lesson "<one lesson>" --check <check id>` — saved to your memory for every later film, with the check
   that enforces it (a gate, preflight, scene-check or regression id); `--open "<why>"` when no check exists yet. A
   lesson with neither is refused.
+- `film-tools licences` — LICENSES.md's pictures section rebuilt from credits.json for every picture and clip on screen.
 - `film-tools benchmark [--note "…"]` — this film's record (full and part renders, what preflight and the gate caught,
   the blind verdict) in `data/benchmarks.json`, against the best earlier film.
 - `film-tools spend` — what the film has cost so far and its limit.

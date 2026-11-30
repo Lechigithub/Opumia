@@ -404,7 +404,8 @@ async function main() {
       const { runBlind } = await import("./blind.js");
       const film = opt("--film");
       const times = opt("--times")?.split(",").map(Number).filter((x) => Number.isFinite(x));
-      const r = await runBlind({ root: ROOT, job: JOB, channel: CHANNEL, ...(film ? { film: path.resolve(JOB, film) } : {}), ...(times?.length ? { times } : {}), ...(flag("--no-judges") ? { judge: null } : {}), log: console.log });
+      const { plannedLength } = await import("./preflight.js");
+      const r = await runBlind({ root: ROOT, job: JOB, channel: CHANNEL, ...(film ? { film: path.resolve(JOB, film) } : {}), ...(times?.length ? { times } : {}), ...(flag("--source") ? { sourceLength: plannedLength(JOB) } : {}), ...(flag("--no-judges") ? { judge: null } : {}), log: console.log });
       console.log(r.report);
       if (r.typeLook) console.log(`type look on these stills: ${r.typeLook.pass ? "PASS" : `TOO CLOSE to ${r.typeLook.tooClose.map((x) => x.film).join(", ")}`}`);
       if (flag("--no-judges") && existsSync(path.join(r.dir, "key.json"))) {
@@ -488,6 +489,21 @@ async function main() {
       const f = path.join(ensure(path.join(ROOT, "data", "agents", "film-agent")), `${CHANNEL}.md`);
       appendFileSync(f, `- (${path.basename(JOB)}${SCENE ? ` ${SCENE}` : ""}, ${new Date().toISOString().slice(0, 10)}) ${text} ${check ? `[check: ${check}]` : `[open: ${open}]`}\n`);
       console.log("lesson saved");
+      return;
+    }
+    case "licences": {
+      // LICENSES.md's pictures section from credits.json, for every picture and clip on screen (the gate's
+      // licences_listed check reads it; hand Uber's list went stale while credits.json was right)
+      const { filmMedia } = await import("./plan.js");
+      const credits = jread<Array<{ file: string; kind?: string; source?: string; license?: string; url?: string; note?: string }>>(path.join(JOB, "credits.json"), []);
+      const shown = new Set([...filmMedia(JOB)].map((m) => path.basename(m)));
+      const lines = credits.filter((c) => shown.has(path.basename(c.file))).sort((a, b) => a.file.localeCompare(b.file)).map((c) => `- \`${c.file}\` — ${c.source ?? ""} — ${c.license ?? ""} — ${c.url ?? ""} — ${c.note ?? ""}`);
+      const f = path.join(JOB, "LICENSES.md"), L = existsSync(f) ? readFileSync(f, "utf8") : "# LICENSES\n\n## Pictures and footage\n";
+      const i = L.indexOf("## Pictures and footage"), j = i < 0 ? -1 : L.indexOf("\n## ", i + 5);
+      const body = `## Pictures and footage\n\n${lines.join("\n")}\n`;
+      const next = i < 0 ? `${L.trimEnd()}\n\n${body}` : `${L.slice(0, i)}${body}${j > 0 ? L.slice(j) : ""}`;
+      writeFileSync(`${f}.tmp`, next); (await import("node:fs")).renameSync(`${f}.tmp`, f);
+      console.log(`LICENSES.md: ${lines.length} picture(s) and clip(s) on screen listed`);
       return;
     }
     case "benchmark": {

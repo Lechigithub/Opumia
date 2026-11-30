@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { sameObject, objectWords, GENERIC_OBJECTS } from "@opumia/agents";
+import { versionOf } from "./plan.js";
 import { ocrBinary } from "@opumia/senses";
 import { filmMedia, drawnObject, frameOf, filmPath, coverPath, screenSeconds } from "./plan.js";
 
@@ -70,22 +71,23 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
   try {
     const { refereeConfig, refereeScore } = await import("../referee/score.js");
     if (refereeConfig(path.join(o.root, "data"), o.channel)) {
-      const v = await refereeScore({ root: o.root, data: path.join(o.root, "data"), reference: path.resolve(o.root, process.env.OPUMIA_REFERENCE_DIR ?? "Reference"), channel: o.channel, video: film });
+      const v = await refereeScore({ root: o.root, data: path.join(o.root, "data"), reference: path.resolve(o.root, process.env.OPUMIA_REFERENCE_DIR ?? "Reference"), channel: o.channel, video: film, excludeJob: versionOf(o.job) });
       add("referee", v.pass, `${v.score} against the channel (every held-back channel film ≥ ${v.bar}); weakest: ${v.weakest} — film-tools referee for every stretch, film-tools ref similar for how the channel shows those lines`);
     } else add("referee", true, "the referee has not been built (npx tsx apps/cli/src/dev/referee-build.ts) — not checked");
   } catch (e) { add("referee", false, `the referee could not score the film: ${(e as Error).message.slice(0, 160)}`); }
   // how the words are set, against our earlier films (the channel's own film-to-film spread is the bar)
   {
     const { typeLook } = await import("./checks.js");
-    const tl = typeLook(o.root, path.basename(o.job), film);
+    const tl = typeLook(o.root, path.basename(o.job), film, versionOf(o.job));
     add("type_look", tl ? tl.pass : false, tl ? (tl.pass ? `words set unlike our earlier films (nearest farther than the channel's own films sit: ≥ ${tl.bar})` : `words set like ${tl.tooClose.map((x) => `${x.film} (${x.distance})`).join(", ")} — closer than the channel's own films are to each other (≥ ${tl.bar}); set each kind of line the way the channel does, in this film's own world`) : "the type look could not be measured (tools/world/type_look.py; build its band once with `build`)");
   }
   // where the pictures come from, by the channel's own labels: generic stock b-roll no more than the channel's films use
   try {
-    const { sourceMix } = await import("./source-mix.js");
+    const { sourceMix, stockAtFor } = await import("./source-mix.js");
     const tmp = mkdtempSync(path.join(tmpdir(), "mix-")), frames: string[] = [];
-    for (let i = 0; i < 60; i++) { const f = path.join(tmp, `f${i}.jpg`); spawnSync("ffmpeg", ["-v", "error", "-y", "-ss", (d * (0.02 + (0.96 * i) / 59)).toFixed(2), "-i", film, "-frames:v", "1", "-vf", "scale=960:-2", f]); if (existsSync(f)) frames.push(f); }
-    const m = await sourceMix({ root: o.root, data: path.join(o.root, "data"), frames });
+    const times = new Map<string, number>();
+    for (let i = 0; i < 60; i++) { const f = path.join(tmp, `f${i}.jpg`), t = d * (0.02 + (0.96 * i) / 59); spawnSync("ffmpeg", ["-v", "error", "-y", "-ss", t.toFixed(2), "-i", film, "-frames:v", "1", "-vf", "scale=960:-2", f]); if (existsSync(f)) { frames.push(f); times.set(f, t); } }
+    const m = await sourceMix({ root: o.root, data: path.join(o.root, "data"), frames, isStock: stockAtFor(o.job, d, (f) => times.get(f) ?? 0) });
     rmSync(tmp, { recursive: true, force: true });
     if (m) add("source_mix", m.pass, `${Math.round(m.stockBroll * 100)} % of frames read as generic stock b-roll (the channel's films: median ${Math.round((await import("./source-mix.js")).SOURCE_MIX.channelMedian * 100)} %, at most ${Math.round(m.bar * 100)} %)${m.pass ? "" : " — build those beats from film, TV and press of the named people and events (within fair use) or the subject's own things; stock only where the channel's own shot is stock"}`);
   } catch (e) { add("source_mix", false, `the source mix could not be measured: ${(e as Error).message.slice(0, 160)}`); }
@@ -191,7 +193,8 @@ export async function sourceChecks(o: { root: string; job: string; channel: stri
   const world = ["WORLD.md", "SCENES.md"].map((f) => path.join(o.job, f)).filter(existsSync).map((f) => readFileSync(f, "utf8")).join("\n");
   const so = /signature object\s*[:\-—]\s*(.+)/i.exec(world)?.[1]?.trim() ?? "";
   const kits = jread<Array<{ job: string; signatureObject?: string }>>(path.join(o.root, "data", "film-kits.json"), []);
-  const clash = kits.find((k) => k.job !== path.basename(o.job) && k.signatureObject && sameObject(so, k.signatureObject));
+  const prior = versionOf(o.job);
+  const clash = kits.find((k) => k.job !== path.basename(o.job) && k.job !== prior && k.signatureObject && sameObject(so, k.signatureObject));
   const generic = GENERIC_OBJECTS.find((g) => objectWords(so).includes(g.replace(/s$/, "")));
   const drawn = so ? drawnObject(so) : null;
   add("signature_object", Boolean(so) && !clash && !generic && !drawn, !so ? 'name it in SCENES.md: "Signature object: …"' : clash ? `"${so}" is ${clash.job}'s — choose a thing THIS story owns` : generic ? `"${generic}" is a generic money symbol` : drawn ? drawn : `"${so.slice(0, 80)}" — its own`);
