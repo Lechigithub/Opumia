@@ -126,6 +126,19 @@ const cases: Case[] = [
     if (!ok) console.log(`  ! margin ${TYPE_LOOK_MARGIN}, used ${/TYPE_LOOK_MARGIN/.test(pf)}`);
     return ok;
   } },
+  { id: "licences-listed", defect: "hand Uber (2026-11-30): credits.json had 14 new clips the published LICENSES.md never named, and filmMedia read backups (Film.v1.tsx) as the film (23 clips on screen counted as 36) — the licence list must name every picture on screen, and backups are not the film", run: async () => {
+    const { filmMedia } = await import("../film-agent/plan.js");
+    const { mkdirSync } = await import("node:fs");
+    const job = mkdtempSync(path.join(tmpdir(), "lic-"));
+    mkdirSync(path.join(job, "src"), { recursive: true }); mkdirSync(path.join(job, "public", "v"), { recursive: true });
+    for (const f of ["shown", "oldcut"]) writeFileSync(path.join(job, "public", "v", `${f}.mp4`), "x");
+    writeFileSync(path.join(job, "src", "Film.tsx"), 'V("shown")'); writeFileSync(path.join(job, "src", "Film.v1.tsx"), 'V("oldcut")');
+    const m = filmMedia(job); rmSync(job, { recursive: true, force: true });
+    const gate = readFileSync("apps/cli/src/film-agent/gate.ts", "utf8");
+    const ok = m.has("v/shown.mp4") && !m.has("v/oldcut.mp4") && gate.includes('add("licences_listed"');
+    if (!ok) console.log(`  ! media ${[...m].join(",")} check ${gate.includes('add("licences_listed"')}`);
+    return ok;
+  } },
   { id: "foreign-text", defect: "hand Uber (2026-11-30): a Cyrillic book page was chapter two's backdrop and overlay, and a São Paulo street map sat on a phone, in a US/UK story — nothing looked for words in another script; the type check must report them and the gate must refuse them unless WORLD.md says why", run: async () => {
     const { spawnSync: sp } = await import("node:child_process");
     const dir = mkdtempSync(path.join(tmpdir(), "foreign-"));

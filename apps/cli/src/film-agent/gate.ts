@@ -142,6 +142,15 @@ export async function sourceChecks(o: { root: string; job: string; channel: stri
   for (const sub of ["v", "img"]) { const dir = path.join(o.job, "public", sub); if (existsSync(dir)) for (const f of readdirSync(dir)) if (/\.(mp4|mov|webm|jpg|jpeg|png|webp)$/i.test(f) && !/_depth\.|_cut\.|_crop|_mask/.test(f)) media.push(`${sub}/${f}`); }
   const unknown = media.filter((m) => !known.has(path.basename(m)) && !credits.some((c) => m.includes(path.basename(c.file).replace(/\.\w+$/, ""))));
   add("sources", unknown.length === 0, unknown.length ? `${unknown.length} picture(s) in public/ without a credit: ${unknown.slice(0, 8).join(", ")} — film-tools credit <file> <kind> <source> <url> (derived files: name them *_cut, *_crop, *_depth)` : `${media.length} picture(s), all credited`);
+  // LICENSES.md names every picture and clip on screen (hand Uber, 2026-11-30: credits.json had the new footage, the
+  // published licence list did not — no check compared them)
+  {
+    const licF = path.join(o.job, "LICENSES.md"), lic = existsSync(licF) ? readFileSync(licF, "utf8") : "";
+    const stem = (m: string) => path.basename(m).replace(/\.\w+$/, "").replace(/_(cut|crop\w*|depth|mask)$/, "");
+    const shown = (onScreen.size ? [...onScreen] : media).filter((m) => /\.(mp4|mov|webm|jpg|jpeg|png|webp|svg)$/i.test(m) && existsSync(path.join(o.job, "public", m)));
+    const unlisted = [...new Set(shown.filter((m) => !lic.includes(stem(m))))];
+    add("licences_listed", Boolean(lic) && !unlisted.length, !lic ? "LICENSES.md is missing — every picture, clip and sound with its source and licence" : unlisted.length ? `${unlisted.length} picture(s) on screen not in LICENSES.md: ${unlisted.slice(0, 8).join(", ")} — list each with its source and licence (from credits.json)` : `${shown.length} picture(s) on screen, all in LICENSES.md`);
+  }
 
   // no generated pixels in the film (its thumbnail and cover may be); never the channel's own material
   const cands: Record<string, { aiGenerated?: boolean }> = { ...jread<Record<string, { aiGenerated?: boolean }>>(path.join(o.job, "downloads", "stock-look", "candidates.json"), {}) };
