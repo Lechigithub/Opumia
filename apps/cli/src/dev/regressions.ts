@@ -223,6 +223,16 @@ const cases: Case[] = [
     if (!ok) console.log("  ! the mix can chop the music again, or drafts can be named like the film");
     return ok;
   } },
+  { id: "sound-referee", defect: "owner (2026-12-01): 'I don't want my ears in the loop' — a hard-muted measuring mix was heard by the owner, not caught. A sound referee trained on the channel's own sound against the same windows broken must judge every draft and the film, and the mix cuts music only on its own beat", run: async () => {
+    const f = path.join("data", "referee", "magnates-media-sound-referee.json");
+    if (!existsSync(f)) { console.log("  ! no sound referee built (python -I tools/referee/sound_referee.py build)"); return false; }
+    const m = JSON.parse(readFileSync(f, "utf8")) as { bar: number; held: { windowsFlagged: number; brokenCaught: Record<string, number> } };
+    const caught = m.held.brokenCaught;
+    const cmp = readFileSync("tools/referee/compare.py", "utf8"), mix = readFileSync("apps/cli/src/film-agent/mix.ts", "utf8");
+    const ok = m.bar >= 0.5 && m.held.windowsFlagged <= 0.15 && (caught.hard_mutes ?? 0) >= 0.9 && (caught.chopped ?? 0) >= 0.9 && cmp.includes("sound_referee.py") && mix.includes("tools/audio/beats.py");
+    if (!ok) console.log(`  ! bar ${m.bar} flagged ${m.held.windowsFlagged} caught ${JSON.stringify(caught)}`);
+    return ok;
+  } },
   { id: "foreign-text", defect: "hand Uber (2026-11-30): a Cyrillic book page was chapter two's backdrop and overlay, and a São Paulo street map sat on a phone, in a US/UK story — nothing looked for words in another script; the type check must report them and the gate must refuse them unless WORLD.md says why", run: async () => {
     const { spawnSync: sp } = await import("node:child_process");
     const dir = mkdtempSync(path.join(tmpdir(), "foreign-"));

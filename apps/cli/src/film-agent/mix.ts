@@ -68,7 +68,14 @@ if (beds.length) {
   const pauses = (spec as { autoDrops?: boolean }).autoDrops === false ? [] : words.slice(1).map((w, i) => ({ from: words[i]!.endS + 0.03, to: w.startS - 0.05 })).filter((p) => p.to - p.from >= 0.45 && p.from > 2);  // phrase and sentence breaks only, back before the next word (owner 2026-12-01: hard mutes in every short pause sounded broken)
   // one volume filter per 15 drop-outs (a single expression with a hundred-odd terms runs ffmpeg out of memory); the
   // drop-outs never overlap, so the chain is the same as one filter
-  const all = [...(spec.drops ?? []), ...pauses];
+  // on the music's own beat, as the channel's editors cut it (tools/audio/beats.py): a pause's drop-out starts on the
+  // nearest beat of the bed playing then (within 0.25 s) and returns on a beat before the next word; no beat near → no
+  // drop-out (a cut off the beat in the narration's pause sounded broken: owner, 2026-12-01)
+  const bedFiles = [...new Set((spec.beds ?? []).map((b) => abs(b.file)))];
+  const grids = (() => { try { const r = spawnSync(process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts/venv/bin/python"), ["-I", path.join(ROOT, "tools/audio/beats.py"), ...bedFiles], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 24 }); return JSON.parse(r.stdout) as Record<string, { beats: number[] }>; } catch { return {} as Record<string, { beats: number[] }>; } })();
+  const beatsAt = (t: number) => { const b = (spec.beds ?? []).find((x) => t >= x.from && t < x.to); if (!b) return []; const g = grids[abs(b.file)]?.beats ?? []; return g.map((m) => b.from + (m - (b.inS ?? 0))).filter((x) => x >= b.from && x < b.to); };
+  const onBeat = pauses.flatMap((p) => { const bs = beatsAt(p.from); const a = bs.filter((x) => Math.abs(x - p.from) <= 0.25).sort((x, y) => Math.abs(x - p.from) - Math.abs(y - p.from))[0]; if (a === undefined) return []; const b = bs.filter((x) => x > a + 0.2 && x <= p.to).at(-1); return b === undefined ? [] : [{ from: a, to: b }]; });
+  const all = [...(spec.drops ?? []), ...onBeat];
   const chunks = all.length ? Array.from({ length: Math.ceil(all.length / 15) }, (_, i) => all.slice(i * 15, i * 15 + 15)) : [[]];
   // each drop-out fades out over 80 ms and back over 150 ms (an instant mute reads as a broken file)
   const term = (d: { from: number; to: number }) => `(1-0.94*between(t,${d.from.toFixed(2)},${d.to.toFixed(2)})*clip((t-${d.from.toFixed(2)})/0.08,0,1)*clip((${d.to.toFixed(2)}-t)/0.15,0,1))`;

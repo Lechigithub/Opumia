@@ -102,6 +102,13 @@ def main():
         for k, words in [("voice_over_bed", "voice over music bed (dB)"), ("ducking", "bed ducking under the voice (dB)"), ("bed_movement", "bed movement (dB spread)"), ("drops_per_min", "music drop-outs a minute"), ("bed_rises_per_min", "bed rises and hits a minute"), ("speech_share", "share of time speaking"), ("bed_presence", "share of time with the bed present")]:
             rows.append(("sound", words, sf[k], band([c[k] for c in cs])))
 
+    # the sound referee: does it sound like a finished channel film or a broken file (owner 2026-12-01: no ears in the loop)
+    r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools/referee/sound_referee.py"), "score", src, "--json"], capture_output=True, text=True)
+    try:
+        sr = json.loads(r.stdout.strip().splitlines()[-1])
+        rows.append(("sound", "sound referee (sounds like the channel's finished films, not a broken file)", sr["score"], {"p10": sr["bar"], "p50": None, "p90": None, "n": 0}))
+    except Exception:
+        rows.append(("sound", "sound referee", None, {"p10": None, "p50": None, "p90": None, "n": 0}))
     gaps = []
     for craft, words, ours, b in rows:
         if ours is None: continue

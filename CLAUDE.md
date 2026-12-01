@@ -133,9 +133,10 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
    in-sample). A hand film's mocks: `film-tools blind --source` (its source as stills at the judged times). The still checks cannot see
    the cut, the camera or the sound: `film-tools render --draft` (third size, no preflight) then `film-tools compare`
    against the channel's own films; preflight needs the last comparison inside the channel's range. A draft's mix is
-   `draft_mix.mp4`, never named like the film. Any change to the sound is listened to by the owner (a 30 s sample)
-   before it is kept — no measure fully replaces ears (a measuring mix that hard-muted the music in every pause passed
-   every number and sounded broken).
+   `draft_mix.mp4`, never named like the film. No ears in the loop: the **sound referee** (`tools/referee/sound_referee.py`, AST embeddings of the channel's
+   own sound against the same windows broken — hard mutes, chopped music, clicks, level jumps, pumping; held-back films
+   ≥ 0.74, bar 0.70) judges every draft and the finished film (a measuring mix that hard-muted the music scored 0.12, the
+   real film 0.95). The mix cuts music only on its own beat (`tools/audio/beats.py`).
 6. **Checks before the finisher** (`checks.ts` → `FINDINGS.md`), then the **finisher** (the planner's session
    resumed, `film-finisher.md`): watches the film whole beside the reference, sends scenes back (`REBUILD.json`, up to
    three rounds), fixes seams, mixes, answers every FIX in `FIXES.md`, runs the gate.
