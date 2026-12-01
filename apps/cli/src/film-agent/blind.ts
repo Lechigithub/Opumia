@@ -86,6 +86,10 @@ function sheet(frames: string[], out: string, cols: number): boolean {
   return existsSync(out);
 }
 const stillTimes = (L: number) => Array.from({ length: BLIND.stills }, (_, k) => L * (BLIND.stillFrom + ((BLIND.stillTo - BLIND.stillFrom) * k) / (BLIND.stills - 1)));
+// the whole-film view (owner, 2026-12-01: judges never saw motion): three 20 s stretches at 2 fps — a quarter, half and
+// three quarters through — so the cut, the movement inside beats and how a beat develops can be seen, not only stills
+const LONG = [0.25, 0.5, 0.75], LONG_N = 40;
+const longTimes = (L: number) => LONG.flatMap((p) => Array.from({ length: LONG_N }, (_, k) => Math.min(L - 0.05, L * p + k / 2)));
 const stripTimes = (L: number) => Array.from({ length: BLIND.stripS * BLIND.stripFps }, (_, k) => Math.min(L - 0.05, L * BLIND.stripFrom + k / BLIND.stripFps));
 
 // ---- the channel's films (the ones the agents may see)
@@ -105,7 +109,7 @@ export function refFilmsForBlind(root: string, channel = "magnates-media"): RefF
 }
 
 // ---- our samples
-export interface Samples { stills: string[]; strip: string[]; script: string }
+export interface Samples { stills: string[]; strip: string[]; script: string; long?: string[] }
 /** Which mocks exist and what the blind check still needs of them. */
 export function mockErrors(job: string, plan: FilmPlan, lengthS: number): string[] {
   const has = (id: string) => existsSync(path.join(job, "src", "mocks", `${id}.tsx`));
@@ -153,17 +157,17 @@ export function mockSamples(o: { root: string; job: string; dir: string; times?:
 export function filmSamples(film: string, dir: string, job: string): Samples {
   const L = dur(film), raw = ensure(path.join(dir, "ours-raw"));
   const grab = (t: number, k: string) => { const f = path.join(raw, `${k}.jpg`); ff(["-ss", t.toFixed(2), "-i", film, "-frames:v", "1", f]); return f; };
-  return { stills: stillTimes(L).map((t, k) => grab(t, `s${k}`)), strip: stripTimes(L).map((t, k) => grab(t, `p${k}`)), script: oursScript(job) };
+  return { stills: stillTimes(L).map((t, k) => grab(t, `s${k}`)), strip: stripTimes(L).map((t, k) => grab(t, `p${k}`)), long: longTimes(L).map((t, k) => grab(t, `l${k}`)), script: oursScript(job) };
 }
 /** Ours from the film's own source before any full render (a hand film's mocks): the film's entry rendered as stills at
  *  exactly the times the channel's films are sampled at (hand Uber, 2026-11-30: judged only after three renders). */
 export function sourceSamples(job: string, dir: string, root: string, lengthS: number): Samples | { error: string } {
-  const raw = ensure(path.join(dir, "ours-raw")), st = stillTimes(lengthS), sp = stripTimes(lengthS), all = [...st, ...sp];
+  const raw = ensure(path.join(dir, "ours-raw")), st = stillTimes(lengthS), sp = stripTimes(lengthS), lg = longTimes(lengthS), all = [...st, ...sp, ...lg];
   const r = spawnSync("npx", ["tsx", path.join(root, "packages/motion-engine/src/hand/render-film.ts"), job, "--stills", all.map((t) => t.toFixed(2)).join(","), "--stills-dir", raw, "--scale", "1"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 });
   const f = (t: number) => path.join(raw, `t${t.toFixed(2)}.jpg`);
   const missing = all.filter((t) => !existsSync(f(t)));
   if (r.status !== 0 || missing.length) return { error: `the source stills did not render (${missing.length} of ${all.length} missing): ${(r.stderr ?? "").split("\n").filter((l) => /error/i.test(l)).slice(0, 3).join(" ")}` };
-  return { stills: st.map(f), strip: sp.map(f), script: oursScript(job) };
+  return { stills: st.map(f), strip: sp.map(f), long: lg.map(f), script: oursScript(job) };
 }
 /** Our narration as spoken (timed-script.json), or the draft (script.draft.json) before it is narrated. */
 export function oursScript(job: string): string {
@@ -200,6 +204,13 @@ export function buildSet(o: { dir: string; aspect: "16:9" | "9:16"; ours: Sample
       }
       sheet(stills, path.join(set, `stills_${L}.jpg`), o.aspect === "9:16" ? 6 : 4);
       sheet(strip, path.join(set, `strip_${L}.jpg`), o.aspect === "9:16" ? 8 : 6);
+      const wantLong = "stills" in o.ours && (o.ours as Samples).long?.length;
+      if (wantLong) {
+        let lg: string[];
+        if (e.ref) { const d = dur(e.ref.mp4); lg = longTimes(d).map((t, k) => path.join(tmp, `l${k}.jpg`)).filter((f, k) => prepFrame(e.ref!.mp4, f, { aspect: o.aspect, t: longTimes(d)[k]!, refWide: true })); }
+        else lg = (o.ours as Samples).long!.map((f, k) => ({ f, out: path.join(tmp, `l${k}.jpg`) })).filter((x) => prepFrame(x.f, x.out, { aspect: o.aspect })).map((x) => x.out);
+        LONG.forEach((_, i) => sheet(lg.slice(i * LONG_N, (i + 1) * LONG_N), path.join(set, `long${i + 1}_${L}.jpg`), 8));
+      }
     }
     writeFileSync(path.join(set, `script_${L}.txt`), excerpt(e.ref ? e.ref.script : o.ours.script, n) + "\n");
   });
@@ -213,7 +224,7 @@ export function buildSet(o: { dir: string; aspect: "16:9" | "9:16"; ours: Sample
 // ---- the judges
 export type Judge = (set: BlindSet, k: number) => Promise<Judgement>;
 export const JUDGE_BRIEF = (set: BlindSet) => `You are judging documentary YouTube films. Below are ${set.letters.length} sets, ${set.letters[0]}–${set.letters.at(-1)}, each from a different film.
-${set.kind === "film" ? "Each set has 12 stills sampled 10–90 % through the film (borders trimmed), an 8-second strip (3 frames a second, left to right then down) and a short transcript excerpt (machine transcription, lowercase)." : "Each set is a short transcript excerpt from the middle of the film (machine transcription, lowercase)."}
+${set.kind === "film" ? "Each set has 12 stills sampled 10–90 % through the film (borders trimmed), an 8-second strip (3 frames a second, left to right then down), when given three 20-second stretches a quarter, half and three quarters through (long1–3: 2 frames a second, left to right then down — watch how shots cut, move and develop), and a short transcript excerpt (machine transcription, lowercase)." : "Each set is a short transcript excerpt from the middle of the film (machine transcription, lowercase)."}
 ${set.letters.length - 1} of the sets are from films of one channel. One set is from a film made by someone else imitating that channel's style.
 Which set is the imitation? Give, for every set, the percent chance that it is the imitation (all of them sum to 100; equal shares mean you cannot tell), your first pick, and for every set you suspect, the concrete tells that give it away (where the pictures come from, how each beat is built and moves, how beats are joined, how words sit in the picture, the palette, how the narrator talks).
 File names, order and dates carry no information.`;
@@ -332,8 +343,8 @@ export function judgePacket(roundDir: string): string {
   const set: BlindSet = { dir: path.join(roundDir, "set"), letters: Object.keys(key.films).sort(), ours: key.ours, films: key.films, kind: "film" };
   const out = path.join(tmpdir(), `blind-${Math.random().toString(36).slice(2, 10)}`);
   mkdirSync(out, { recursive: true });
-  for (const f of readdirSync(set.dir)) if (/^(stills|strip|script)_[A-Z]\.(jpg|txt)$/.test(f)) copyFileSync(path.join(set.dir, f), path.join(out, f));
-  writeFileSync(path.join(out, "JUDGE.md"), `${JUDGE_BRIEF(set)}\n\nThe files are in this folder: stills_<letter>.jpg, strip_<letter>.jpg, script_<letter>.txt. Look at every image (each strip too) and read every transcript; use nothing else — no other file, folder or search, and nothing you may know about who made what.\n\nEnd with exactly one JSON object:\n{"pick": "<letter>", "p": {${set.letters.map((l) => `"${l}": n`).join(", ")}}, "tells": {"<letter>": ["tell", "..."]}}\n`);
+  for (const f of readdirSync(set.dir)) if (/^(stills|strip|long\d|script)_[A-Z]\.(jpg|txt)$/.test(f)) copyFileSync(path.join(set.dir, f), path.join(out, f));
+  writeFileSync(path.join(out, "JUDGE.md"), `${JUDGE_BRIEF(set)}\n\nThe files are in this folder: stills_<letter>.jpg, strip_<letter>.jpg, long1/long2/long3_<letter>.jpg when present, script_<letter>.txt. Look at every image (each strip too) and read every transcript; use nothing else — no other file, folder or search, and nothing you may know about who made what.\n\nEnd with exactly one JSON object:\n{"pick": "<letter>", "p": {${set.letters.map((l) => `"${l}": n`).join(", ")}}, "tells": {"<letter>": ["tell", "..."]}}\n`);
   return out;
 }
 /** Score judges' answers for a built round: verdict.json and BLIND.md, as runBlind writes them. */

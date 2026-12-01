@@ -71,7 +71,7 @@ def channel_sound():
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("film"); ap.add_argument("--shots"); ap.add_argument("--audio"); ap.add_argument("--json", action="store_true")
+    ap = argparse.ArgumentParser(); ap.add_argument("film"); ap.add_argument("--shots"); ap.add_argument("--audio"); ap.add_argument("--json", action="store_true"); ap.add_argument("--words")
     a = ap.parse_args()
     rows = []  # (craft, measure, ours, band, plain words)
 
@@ -109,6 +109,13 @@ def main():
         rows.append(("sound", "sound referee (sounds like the channel's finished films, not a broken file)", sr["score"], {"p10": sr["bar"], "p50": None, "p90": None, "n": 0}))
     except Exception:
         rows.append(("sound", "sound referee", None, {"p10": None, "p50": None, "p90": None, "n": 0}))
+    # every other craft (tools/referee/crafts.py): transitions, sound effects, music changes, light, faces, words on
+    # screen and their timing, kinetic type, palette, the narrator — when the channel's bands are built
+    extra = []
+    if os.path.exists(os.path.join(ROOT, "data", "referee", "magnates-media-crafts.json")):
+        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools/referee/crafts.py"), "check", a.audio or a.film, *(["--words", a.words] if a.words else []), "--json"], capture_output=True, text=True)
+        try: extra = json.loads(r.stdout.strip().splitlines()[-1])["gaps"]
+        except Exception: extra = []
     gaps = []
     for craft, words, ours, b in rows:
         if ours is None: continue
@@ -120,7 +127,9 @@ def main():
             z = (ours - b["p10"]); out = ours < b["p10"]
         else:  # motion gap vs the channel's mean
             z = (ours - b["p50"]) / max(1e-6, abs(b["p50"])); out = True
-        gaps.append({"craft": craft, "measure": words, "ours": round(float(ours), 3), "channel": {k: (round(v, 3) if isinstance(v, float) else v) for k, v in b.items()}, "z": round(float(z), 2), "outside": bool(out)})
+        ext = bool(b.get("p90") is not None and b.get("p10") is not None and (ours < b["p10"] - 0.5 * (b["p90"] - b["p10"]) or ours > b["p90"] + 0.5 * (b["p90"] - b["p10"])))
+        gaps.append({"craft": craft, "measure": words, "ours": round(float(ours), 3), "channel": {k: (round(v, 3) if isinstance(v, float) else v) for k, v in b.items()}, "z": round(float(z), 2), "outside": bool(out), "extreme": ext})
+    gaps += [{**g, "craft": g.get("craft", "crafts")} for g in extra]
     gaps.sort(key=lambda g: (not g["outside"], -abs(g["z"])))
     if a.json: print(json.dumps({"film": a.film, "gaps": gaps}))
     else:

@@ -6,12 +6,20 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 
 /** Measures the owner's rules decide, not the channel's spread: the narration keeps its own natural pace and pauses. */
-export const CRAFT_EXEMPT = new Set(["share of time speaking"]);
-type Gap = { craft: string; measure: string; ours: number; channel: { p10?: number | null; p50?: number | null; p90?: number | null }; outside: boolean };
+export const CRAFT_EXEMPT = new Set(["share of time speaking", "narration words a minute", "typical pause (s)", "long pause (s)"]);  // the narration keeps its own natural pace (owner rule)
+type Gap = { craft: string; measure: string; ours: number; channel: { p10?: number | null; p50?: number | null; p90?: number | null }; outside: boolean; extreme?: boolean };
+const allowedOutside = (root: string) => { try { return (JSON.parse(readFileSync(path.join(root, "data", "referee", "magnates-media-crafts.json"), "utf8")) as { allowedOutside?: number }).allowedOutside ?? 0; } catch { return 0; } };
 
-export function verdictOf(gaps: Gap[]): { pass: boolean; out: Gap[] } {
-  const out = gaps.filter((g) => g.outside && !CRAFT_EXEMPT.has(g.measure));
-  return { pass: out.length === 0, out };
+/** A film passes when nothing is far beyond the channel's whole range and it has no more measures outside the channel's
+ *  10–90 % band than the channel's own films have (leave one out: data/referee/magnates-media-crafts.json
+ *  allowedOutside) — a 10–90 % band leaves a fifth of the channel outside on every measure. Referee bars (a score
+ *  against a bar) and the cut/camera/sound measures with no allowance count as hard. */
+export function verdictOf(gaps: Gap[], allowed = 0): { pass: boolean; out: Gap[] } {
+  const live = gaps.filter((g) => !CRAFT_EXEMPT.has(g.measure));
+  const isBar = (g: Gap) => g.channel.p90 == null && g.channel.p10 != null;  // a referee score against its bar
+  const hard = live.filter((g) => g.outside && (g.extreme || isBar(g)));
+  const soft = live.filter((g) => g.outside && !g.extreme && !isBar(g));
+  return { pass: hard.length === 0 && soft.length <= allowed, out: [...hard, ...soft] };
 }
 const say = (g: Gap) => `${g.craft} ${g.measure}: ${g.ours} (channel ${g.channel.p90 != null ? `${g.channel.p10}–${g.channel.p90}` : g.channel.p10 != null ? `bar ${g.channel.p10}` : g.channel.p50})`;
 
@@ -20,15 +28,15 @@ export function craftsVerdict(job: string): { pass: boolean; detail: string } {
   const f = path.join(job, "COMPARE.json");
   if (!existsSync(f)) return { pass: false, detail: "no comparison yet — film-tools render --draft, then film-tools compare (the cut, the camera and the sound against the channel)" };
   const rep = JSON.parse(readFileSync(f, "utf8")) as { gaps: Gap[]; at?: string; video?: string };
-  const v = verdictOf(rep.gaps);
+  const v = verdictOf(rep.gaps, allowedOutside(path.resolve(job, "..", "..")));
   return { pass: v.pass, detail: v.pass ? `cut, camera and sound inside the channel's range (${rep.video ?? "draft"}, ${rep.at?.slice(0, 16) ?? ""})` : `${v.out.length} outside the channel's range: ${v.out.slice(0, 6).map(say).join("; ")}` };
 }
 
 /** Gate: the finished film measured now. */
 export function craftsOfFilm(root: string, film: string): { pass: boolean; detail: string } {
-  const r = spawnSync(process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts/venv/bin/python"), ["-I", path.join(root, "tools/referee/compare.py"), film, "--json"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 26, timeout: 3_600_000 });
+  const r = spawnSync(process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts/venv/bin/python"), ["-I", path.join(root, "tools/referee/compare.py"), film, ...(existsSync(path.join(path.dirname(film), "timed-script.json")) ? ["--words", path.join(path.dirname(film), "timed-script.json")] : []), "--json"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 26, timeout: 3_600_000 });
   try {
-    const v = verdictOf((JSON.parse((r.stdout ?? "").trim().split("\n").at(-1) ?? "") as { gaps: Gap[] }).gaps);
+    const v = verdictOf((JSON.parse((r.stdout ?? "").trim().split("\n").at(-1) ?? "") as { gaps: Gap[] }).gaps, allowedOutside(root));
     return { pass: v.pass, detail: v.pass ? "cut, camera and sound inside the channel's range" : `${v.out.length} outside the channel's range: ${v.out.slice(0, 6).map(say).join("; ")}` };
   } catch { return { pass: false, detail: `the comparison could not run: ${(r.stderr ?? "").split("\n").slice(-3).join(" ").slice(0, 200)}` }; }
 }

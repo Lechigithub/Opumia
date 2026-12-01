@@ -92,7 +92,9 @@ ledgers, and the tools refuse a video moment, stock clip or Commons photo anothe
 - `film-tools compare [--film draft.mp4] [--audio film.mp4]` — the cut, the camera and the sound against the channel's
   own films (what the still referee cannot see): shot lengths and long holds, the motion referee and its gaps (pushes vs
   pulls, pans, whips, holds), voice over bed, drop-outs, bed movement. Render a third-size draft for it first:
-  `film-tools render --draft` (no preflight needed; never delivered).
+  `film-tools render --draft` (no preflight needed; never delivered). It also runs every other craft against the channel
+  (tools/referee/crafts.py): transitions by kind, sound effects by class, music changes, silences, light and its trend,
+  faces, words on screen and whether they land with the narration, kinetic type, palette, the narrator's delivery.
 - `python -I tools/audio/bed_rank.py <twin YYYYMMDD> <sections.json> <length s> <bed files…>` — music beds chosen by
   measurement: closeness to the channel's own music-only moments (AST), rhythm against its music, mood against the
   twin's music at the same point of its story; a bed per section with its reasons. Give it the beds `film-tools beds` lists.

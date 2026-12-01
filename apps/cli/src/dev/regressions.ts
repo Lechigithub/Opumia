@@ -233,6 +233,21 @@ const cases: Case[] = [
     if (!ok) console.log(`  ! bar ${m.bar} flagged ${m.held.windowsFlagged} caught ${JSON.stringify(caught)}`);
     return ok;
   } },
+  { id: "every-craft", defect: "owner (2026-12-01): 'first lets cover all the craft, every single craft' — transitions, sound effects, music changes and silences, light and its trend, faces, words on screen and their timing, kinetic type, palette and the narrator were never compared with the channel; each is measured by one function on both sides and ranked in compare", run: async () => {
+    const c = readFileSync("tools/referee/crafts.py", "utf8"), cmp = readFileSync("tools/referee/compare.py", "utf8");
+    const keys = ["transitions_per_min", "share_whip", "wipe_per_min", "shaped_per_min", "burn_per_min", "moving_layers_share", "layer_moves_per_min", "text_entries_per_min", "text_scaling", "word_loudness_spread_db", "word_pitch_spread_st", "music_tempo", "sfx_total_per_min", "music_changes_per_min", "silences_per_min", "late_darkening", "face_share", "text_share", "words_synced", "kinetic_text", "hue_spread", "pitch_range_st"];
+    const missing = keys.filter((k) => !c.includes(`"${k}"`));
+    const ok = !missing.length && cmp.includes("crafts.py") && c.includes("def build(") && c.includes("Reference");
+    if (!ok) console.log(`  ! missing ${missing.join(", ")} or not in compare`);
+    return ok;
+  } },
+  { id: "whole-film-judge", defect: "owner (2026-12-01): the blind judges never saw motion — 12 stills and an 8 s strip; the set now carries three 20 s stretches at 2 fps from every film, and the crafts verdict is calibrated on the channel's own films (a 10–90 % band leaves a fifth of the channel outside on every measure)", run: async () => {
+    const b = readFileSync("apps/cli/src/film-agent/blind.ts", "utf8"), cc = await import("../film-agent/compare-check.js");
+    const g = (outside: boolean, extreme = false, bar = false) => ({ craft: "x", measure: "m", ours: 1, channel: bar ? { p10: 0.5, p50: null, p90: null } : { p10: 0, p50: 1, p90: 2 }, outside, extreme });
+    const ok = b.includes("longTimes") && /long\\d\|script/.test(b) && cc.verdictOf([g(true), g(true)], 2).pass && !cc.verdictOf([g(true), g(true), g(true)], 2).pass && !cc.verdictOf([g(true, true)], 5).pass && !cc.verdictOf([g(true, false, true)], 5).pass;
+    if (!ok) console.log("  ! long sequences or the calibrated verdict are missing");
+    return ok;
+  } },
   { id: "foreign-text", defect: "hand Uber (2026-11-30): a Cyrillic book page was chapter two's backdrop and overlay, and a São Paulo street map sat on a phone, in a US/UK story — nothing looked for words in another script; the type check must report them and the gate must refuse them unless WORLD.md says why", run: async () => {
     const { spawnSync: sp } = await import("node:child_process");
     const dir = mkdtempSync(path.join(tmpdir(), "foreign-"));
