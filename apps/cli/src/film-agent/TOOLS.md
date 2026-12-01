@@ -93,6 +93,9 @@ ledgers, and the tools refuse a video moment, stock clip or Commons photo anothe
   own films (what the still referee cannot see): shot lengths and long holds, the motion referee and its gaps (pushes vs
   pulls, pans, whips, holds), voice over bed, drop-outs, bed movement. Render a third-size draft for it first:
   `film-tools render --draft` (no preflight needed; never delivered).
+- `python -I tools/audio/bed_rank.py <twin YYYYMMDD> <sections.json> <length s> <bed files…>` — music beds chosen by
+  measurement: closeness to the channel's own music-only moments (AST), rhythm against its music, mood against the
+  twin's music at the same point of its story; a bed per section with its reasons. Give it the beds `film-tools beds` lists.
 - `film-tools weak-beats [--n 20] [--bar 4.9]` — after a preflight: each beat's stills on the referee, ranked by
   shortfall × length, with what each beat shows and its credited kind — fix the top of this list first.
 - `film-tools licences` — LICENSES.md's pictures section rebuilt from credits.json for every picture and clip on screen.
