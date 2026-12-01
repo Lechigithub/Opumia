@@ -137,7 +137,8 @@ export function versionOf(job: string): string | undefined {
 /** What media is on screen at a film time: the files in public/ (v/, img/) the scene or <S> line at that time names.
  *  The source mix counts a frame as stock only when it shows stock (hand Uber, 2026-11-30: real dashcam and press
  *  footage of drivers in cars read as stock b-roll to the nearest-shot labels). */
-export function mediaAt(job: string, lengthS: number): (t: number) => string[] {
+/** The film's beats in time order — agent scenes or a hand film's <S> lines — with the media each names. */
+export function beatsOf(job: string, lengthS: number): Array<{ a: number; b: number; media: string[] }> {
   const files: string[] = [];
   for (const sub of ["v", "img"]) { const d = path.join(job, "public", sub); if (existsSync(d)) for (const f of readdirSync(d)) files.push(`${sub}/${f}`); }
   const stems = files.map((f) => ({ f, re: new RegExp(`["'\`/]${path.basename(f).replace(/\.\w+$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`.]`) }));
@@ -149,6 +150,10 @@ export function mediaAt(job: string, lengthS: number): (t: number) => string[] {
     const walk = (d: string) => { if (!existsSync(d)) return; for (const e of readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { if (e.name !== "entries" && e.name !== "mocks") walk(p); } else if (/\.tsx$/.test(e.name) && !/\.(v\d+|bak|old)\.tsx$/.test(e.name)) for (const line of readFileSync(p, "utf8").split("\n")) { const m = /<S\b[^>]*\ba=\{([\d.]+)\}[^>]*\bb=\{([\d.]+)\}/.exec(line); if (m) spans.push({ a: Number(m[1]), b: Number(m[2]), media: hits(line) }); } } };
     walk(path.join(job, "src"));
   }
+  return spans.sort((x, y) => x.a - y.a);
+}
+export function mediaAt(job: string, lengthS: number): (t: number) => string[] {
+  const spans = beatsOf(job, lengthS);
   return (t) => spans.filter((x) => t >= x.a && t < x.b).flatMap((x) => x.media);
 }
 

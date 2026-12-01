@@ -491,6 +491,21 @@ async function main() {
       console.log("lesson saved");
       return;
     }
+    case "weak-beats": {
+      // where the film loses most against the channel: each beat's stills on the referee (PREFLIGHT.referee.json),
+      // ranked by shortfall to the bar times the beat's length, with what the beat shows and its credited kind
+      const { beatsOf } = await import("./plan.js");
+      const { plannedLength } = await import("./preflight.js");
+      const sc = jread<Array<{ t: number; score: number }>>(path.join(JOB, "PREFLIGHT.referee.json"), []);
+      if (!sc.length) { console.log("no PREFLIGHT.referee.json — run film-tools preflight first"); process.exitCode = 1; return; }
+      const bar = Number(opt("--bar") ?? 4.9), credits = jread<Array<{ file: string; kind?: string }>>(path.join(JOB, "credits.json"), []);
+      const kind = (m: string) => credits.find((c) => path.basename(c.file) === path.basename(m))?.kind ?? "?";
+      const rows = beatsOf(JOB, plannedLength(JOB)).map((b) => { const s = sc.filter((x) => x.t >= b.a && x.t < b.b); const mean = s.length ? s.reduce((t, x) => t + x.score, 0) / s.length : NaN; return { ...b, n: s.length, mean, loss: s.length ? Math.max(0, bar - mean) * (b.b - b.a) : 0 }; }).filter((r) => r.n).sort((x, y) => y.loss - x.loss);
+      const total = rows.reduce((t, r) => t + r.loss, 0);
+      for (const r of rows.slice(0, Number(opt("--n") ?? 20))) console.log(`${r.a.toFixed(1).padStart(6)}–${r.b.toFixed(1).padEnd(6)} ${r.mean.toFixed(2)} (${r.n}) loss ${r.loss.toFixed(1)}  ${r.media.map((m) => `${path.basename(m)} [${kind(m)}]`).join(", ") || "designed (no media)"}`);
+      console.log(`total shortfall ${total.toFixed(1)} beat-seconds under ${bar}; the film mean is ${(sc.reduce((t, x) => t + x.score, 0) / sc.length).toFixed(2)}`);
+      return;
+    }
     case "licences": {
       // LICENSES.md's pictures section from credits.json, for every picture and clip on screen (the gate's
       // licences_listed check reads it; hand Uber's list went stale while credits.json was right)

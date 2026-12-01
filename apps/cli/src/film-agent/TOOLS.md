@@ -89,6 +89,8 @@ ledgers, and the tools refuse a video moment, stock clip or Commons photo anothe
 - `film-tools lesson "<one lesson>" --check <check id>` — saved to your memory for every later film, with the check
   that enforces it (a gate, preflight, scene-check or regression id); `--open "<why>"` when no check exists yet. A
   lesson with neither is refused.
+- `film-tools weak-beats [--n 20] [--bar 4.9]` — after a preflight: each beat's stills on the referee, ranked by
+  shortfall × length, with what each beat shows and its credited kind — fix the top of this list first.
 - `film-tools licences` — LICENSES.md's pictures section rebuilt from credits.json for every picture and clip on screen.
 - `film-tools benchmark [--note "…"]` — this film's record (full and part renders, what preflight and the gate caught,
   the blind verdict) in `data/benchmarks.json`, against the best earlier film.
