@@ -14,7 +14,10 @@ const job = path.resolve(process.argv[2]!);
 const arg = (k: string) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : undefined);
 const offset = Number(arg("--offset") ?? 0);
 // a full film render (not stills, not one scene's or the mocks' own entry) needs a passing preflight of these sources
-if (!arg("--stills") && !arg("--entry")) {
+// --draft: a third-size render to measure the cut, the camera and the sound against the channel (film-tools compare)
+// before the real render — never delivered, so it needs no preflight
+const draft = process.argv.includes("--draft");
+if (!arg("--stills") && !arg("--entry") && !draft) {
   const { preflightBlock } = await import("./stamp.js");
   const block = preflightBlock(job), skip = arg("--no-preflight");
   if (block && !skip) { console.error(`render refused: ${block}\n(to render anyway, say why: --no-preflight "<reason>")`); process.exit(3); }
@@ -37,11 +40,11 @@ if (stills) {
   }
 } else {
   const fr = arg("--frames")?.split("-").map(Number) as [number, number] | undefined;
-  const out = path.join(job, arg("--out") ?? (fr ? `picture_${fr[0]}-${fr[1]}.mp4` : "picture.mp4"));
+  const out = path.join(job, arg("--out") ?? (draft ? "draft.mp4" : fr ? `picture_${fr[0]}-${fr[1]}.mp4` : "picture.mp4"));
   const last = comp.durationInFrames - 1;
-  await renderMedia({ composition: comp, serveUrl: url, codec: "h264", outputLocation: out, crf: 18, muted: true, concurrency: Number(arg("--concurrency") ?? 6), scale: Number(arg("--scale") ?? 1), frameRange: fr ? [Math.max(0, Math.round((fr[0] - offset) * comp.fps)), Math.min(last, Math.round((fr[1] - offset) * comp.fps) - 1)] : undefined, onProgress: ({ progress }) => { if (Math.round(progress * 100) % 20 === 0) process.stdout.write(`\r  render ${Math.round(progress * 100)}%`); } });
+  await renderMedia({ composition: comp, serveUrl: url, codec: "h264", outputLocation: out, crf: 18, muted: true, concurrency: Number(arg("--concurrency") ?? 6), scale: Number(arg("--scale") ?? (draft ? 1 / 3 : 1)), frameRange: fr ? [Math.max(0, Math.round((fr[0] - offset) * comp.fps)), Math.min(last, Math.round((fr[1] - offset) * comp.fps) - 1)] : undefined, onProgress: ({ progress }) => { if (Math.round(progress * 100) % 20 === 0) process.stdout.write(`\r  render ${Math.round(progress * 100)}%`); } });
   console.log("\n" + out);
-  if (!arg("--entry")) (await import("./stamp.js")).recordStage(job, { stage: "render", kind: fr ? "part" : "full", frames: fr ? `${fr[0]}-${fr[1]}` : "all", seconds: Math.round(fr ? fr[1] - fr[0] : comp.durationInFrames / comp.fps), preflightSkipped: Boolean(arg("--no-preflight")) });
+  if (!arg("--entry")) (await import("./stamp.js")).recordStage(job, { stage: draft ? "draft" : "render", kind: draft ? "draft" : fr ? "part" : "full", frames: fr ? `${fr[0]}-${fr[1]}` : "all", seconds: Math.round(fr ? fr[1] - fr[0] : comp.durationInFrames / comp.fps), preflightSkipped: Boolean(arg("--no-preflight")) });
 }
 // the bundle links public/ (no copy of every clip per render) and is removed once rendered
 if (path.isAbsolute(url) && path.resolve(url).startsWith(path.resolve(tmpdir()))) await rm(url, { recursive: true, force: true }).catch(() => {});

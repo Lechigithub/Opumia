@@ -89,6 +89,10 @@ ledgers, and the tools refuse a video moment, stock clip or Commons photo anothe
 - `film-tools lesson "<one lesson>" --check <check id>` — saved to your memory for every later film, with the check
   that enforces it (a gate, preflight, scene-check or regression id); `--open "<why>"` when no check exists yet. A
   lesson with neither is refused.
+- `film-tools compare [--film draft.mp4] [--audio film.mp4]` — the cut, the camera and the sound against the channel's
+  own films (what the still referee cannot see): shot lengths and long holds, the motion referee and its gaps (pushes vs
+  pulls, pans, whips, holds), voice over bed, drop-outs, bed movement. Render a third-size draft for it first:
+  `film-tools render --draft` (no preflight needed; never delivered).
 - `film-tools weak-beats [--n 20] [--bar 4.9]` — after a preflight: each beat's stills on the referee, ranked by
   shortfall × length, with what each beat shows and its credited kind — fix the top of this list first.
 - `film-tools licences` — LICENSES.md's pictures section rebuilt from credits.json for every picture and clip on screen.
