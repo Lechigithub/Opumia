@@ -31,15 +31,29 @@ def shot_stats(lengths, minutes):
             "p90_shot_s": float(np.percentile(L, 90))}
 
 
-def channel_cutting():
+SCENE = 0.39  # ffmpeg scene threshold that finds the twin's own shot list (Nestlé: 187 cuts against its 192 shots)
+
+
+def detected_shots(f):
+    """Cut times by ffmpeg's scene score, calibrated on the channel's shot lists — the same detector for any video."""
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-vf", f"scale=320:-2,select='gt(scene,{SCENE})',metadata=print:file=-", "-an", "-f", "null", "-"], capture_output=True, text=True)
+    ts = [float(x) for x in __import__("re").findall(r"pts_time:([0-9.]+)", r.stdout)]
+    d = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f], capture_output=True, text=True).stdout)
+    edges = [0.0] + ts + [d]
+    return [b - a for a, b in zip(edges, edges[1:]) if b - a > 0.05]
+
+
+def channel_cutting(n=24):
+    """The channel's films cut by the same detector as ours (its own shot lists use a finer one: Silk Road 957 shots
+    against 492 detected), cached per film."""
+    os.makedirs(CACHE, exist_ok=True)
     out = []
-    for p in sorted(glob.glob(os.path.join(REF, "*", "pretrain.json"))):
-        try:
-            sh = json.load(open(p))["shots"]
-            L = [s["t1"] - s["t0"] for s in sh if s["t1"] > s["t0"]]
-            if len(L) > 40: out.append(shot_stats(L, sum(L) / 60))
-        except Exception:
-            pass
+    for mp4 in sorted(glob.glob(os.path.join(REF, "*", "*.mp4")))[:n]:
+        k = os.path.join(CACHE, "cuts-" + os.path.basename(os.path.dirname(mp4))[:8] + ".json")
+        if os.path.exists(k): L = json.load(open(k))
+        else:
+            L = detected_shots(mp4); json.dump(L, open(k, "w"))
+        if len(L) > 40: out.append(shot_stats(L, sum(L) / 60))
     return out
 
 
@@ -63,8 +77,8 @@ def main():
 
     # cutting
     ch = channel_cutting()
-    if a.shots:
-        L = [b - a_ for a_, b in json.load(open(a.shots)) if b > a_]
+    L = [b - a_ for a_, b in json.load(open(a.shots)) if b > a_] if a.shots else detected_shots(a.film)
+    if L:
         ours = shot_stats(L, sum(L) / 60)
         for k, words in [("median_shot_s", "median shot length (s)"), ("long_hold_share", "share of the film in holds of 8 s or more"), ("cuts_per_min", "cuts a minute"), ("p90_shot_s", "longest tenth of shots (s)")]:
             rows.append(("cutting", words, ours[k], band([c[k] for c in ch])))

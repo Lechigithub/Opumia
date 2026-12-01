@@ -500,13 +500,14 @@ async function main() {
       const shots = beatsOf(JOB, plannedLength(JOB)).map((b) => [b.a, b.b]);
       const sf = path.join(JOB, "compare.shots.json"); writeFileSync(sf, JSON.stringify(shots));
       const video = opt("--film") ? path.resolve(JOB, opt("--film")!) : ["draft.mp4", "picture.mp4", "film_16x9.mp4", "film_9x16.mp4"].map((f) => path.join(JOB, f)).find(existsSync);
-      const audio = opt("--audio") ? path.resolve(JOB, opt("--audio")!) : ["film_16x9.mp4", "film_9x16.mp4"].map((f) => path.join(JOB, f)).find(existsSync);
+      const audio = opt("--audio") ? path.resolve(JOB, opt("--audio")!) : ["draft_mix.mp4", "film_16x9.mp4", "film_9x16.mp4"].map((f) => path.join(JOB, f)).find(existsSync);
       if (!video) { console.log("no picture yet — film-tools render --draft (a third-size render for measuring, no preflight needed)"); process.exitCode = 1; return; }
       const { spawnSync: sp } = await import("node:child_process");
-      const r = sp(process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts/venv/bin/python"), ["-I", path.join(ROOT, "tools/referee/compare.py"), video, "--shots", sf, ...(audio ? ["--audio", audio] : []), "--json"], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26 });
+      const r = sp(process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts/venv/bin/python"), ["-I", path.join(ROOT, "tools/referee/compare.py"), video, ...(flag("--source-shots") ? ["--shots", sf] : []), ...(audio ? ["--audio", audio] : []), "--json"], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26 });
       try {
         const rep = JSON.parse((r.stdout ?? "").trim().split("\n").at(-1) ?? "") as { gaps: Array<{ craft: string; measure: string; ours: number; channel: { p10?: number | null; p50?: number | null; p90?: number | null }; outside: boolean }> };
-        writeFileSync(path.join(JOB, "COMPARE.json"), JSON.stringify(rep, null, 1));
+        const { sourceStamp } = await import("../../../../packages/motion-engine/src/hand/stamp.js");
+        writeFileSync(path.join(JOB, "COMPARE.json"), JSON.stringify({ ...rep, at: new Date().toISOString(), video: path.basename(video), stamp: sourceStamp(JOB) }, null, 1));
         for (const g of rep.gaps) { const c = g.channel; console.log(`${g.outside ? "OUT" : "in "} ${g.craft.padEnd(8)} ${g.measure.padEnd(50)} ours ${String(g.ours).padEnd(8)} channel ${c.p90 != null ? `${c.p10}–${c.p90} (median ${c.p50})` : c.p10 != null ? `bar ${c.p10}` : `${c.p50}`}`); }
         console.log(`${rep.gaps.filter((g) => g.outside).length} measure(s) outside the channel's own range — COMPARE.json`);
       } catch { console.log(`compare failed: ${(r.stderr ?? "").split("\n").slice(-4).join(" ")}`); process.exitCode = 1; }

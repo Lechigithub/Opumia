@@ -30,7 +30,9 @@ const voice = timedVoice && existsSync(timedVoice) ? timedVoice : existsSync(pat
 // Bed levels by loudness meter: 15.8 / 19.1 dB under the voice measured as LUFS on the channels' mixes; once not ducked,
 // Demucs separation (the referee's measure) read our voice 18.2 dB over the bed against the channels' 21.5. Tried on
 // agent Juicero (2026-11-27): 1.5 dB lower → 20.5 dB, sound referee 0.74 (0 dB: 0.79 but 3 dB too loud; 3 dB: 0.64).
-const VOICE = -16, COLD = 15, UNDER_COLD = 17.3, UNDER_BODY = 20.6, TONE_UNDER = 27;
+// film-tools compare on hand Uber (2026-12-01): Demucs read our voice 24.9 dB over the bed against the channel's 19.1
+// (its films 14.8–24.7) — the beds come up 4 dB from the meter's levels.
+const VOICE = -16, COLD = 15, UNDER_COLD = 13.3, UNDER_BODY = 16.6, TONE_UNDER = 27;
 // the broadcast voice chain (warmth, presence, de-ess, two-stage compression, short reflections — the same chain the
 // platform's narration was always mastered with), rendered once, then levelled to −16 LUFS
 const chained = path.join(job, "voice-chain.wav");
@@ -59,8 +61,18 @@ for (const [i, b] of (spec.beds ?? []).entries()) {
 let bedOut = "";
 if (beds.length) {
   fl.push(`${beds.join("")}amix=inputs=${beds.length}:normalize=0:duration=longest[bedraw]`);
-  const drop = (spec.drops ?? []).map((d) => `between(t,${d.from},${d.to})`).join("+");
-  fl.push(`[bedraw]volume='if(${drop || "0"},0.06,1)':eval=frame[beddrop]`);
+  // the music drops out in the narration's pauses as well as at the marked moments: the channel's bed is gone 34 times
+  // a minute (its films 18–46) and present 92 % of the time; ours, held under every word, 13 and 99.9 % (compare,
+  // hand Uber 2026-12-01). Pauses of 0.25 s or more between words, from the word times.
+  const words = (() => { try { return (JSON.parse(readFileSync(path.join(job, "timed-script.json"), "utf8")) as { segments?: Array<{ words?: Array<{ startS: number; endS: number }> }> }).segments?.flatMap((g) => g.words ?? []) ?? []; } catch { return []; } })();
+  const pauses = (spec as { autoDrops?: boolean }).autoDrops === false ? [] : words.slice(1).map((w, i) => ({ from: words[i]!.endS + 0.03, to: w.startS - 0.05 })).filter((p) => p.to - p.from >= 0.45 && p.from > 2);  // phrase and sentence breaks only, back before the next word (owner 2026-12-01: hard mutes in every short pause sounded broken)
+  // one volume filter per 15 drop-outs (a single expression with a hundred-odd terms runs ffmpeg out of memory); the
+  // drop-outs never overlap, so the chain is the same as one filter
+  const all = [...(spec.drops ?? []), ...pauses];
+  const chunks = all.length ? Array.from({ length: Math.ceil(all.length / 15) }, (_, i) => all.slice(i * 15, i * 15 + 15)) : [[]];
+  // each drop-out fades out over 80 ms and back over 150 ms (an instant mute reads as a broken file)
+  const term = (d: { from: number; to: number }) => `(1-0.94*between(t,${d.from.toFixed(2)},${d.to.toFixed(2)})*clip((t-${d.from.toFixed(2)})/0.08,0,1)*clip((${d.to.toFixed(2)}-t)/0.15,0,1))`;
+  chunks.forEach((c, i) => fl.push(`[${i ? `bd${i - 1}` : "bedraw"}]volume='${c.map(term).join("*") || "1"}':eval=frame[${i === chunks.length - 1 ? "beddrop" : `bd${i}`}]`));
   bedOut = "[beddrop]";
 }
 const cues: string[] = [];
@@ -83,7 +95,11 @@ const picLen = (() => { const p = path.join(job, opt("--picture") ?? "picture.mp
 execFileSync("ffmpeg", ["-v", "error", "-y", "-i", pre, "-af", picLen ? af : af.replace(/,apad$/, ""), ...(picLen ? ["-t", picLen.toFixed(3)] : []), "-c:a", "pcm_s24le", master]);
 const pic = path.join(job, opt("--picture") ?? "picture.mp4");
 const aspect = (() => { try { return (JSON.parse(readFileSync(path.join(job, "job.json"), "utf8")) as { aspect?: string }).aspect; } catch { return undefined; } })();
-const outF = path.join(job, opt("--out") ?? (aspect === "9:16" ? "film_9x16.mp4" : "film_16x9.mp4"));
+// a picture smaller than the film's frame is a draft (film-tools render --draft): its mix is never named like the film —
+// a measuring draft written as film_16x9.mp4 was watched as the film (owner, 2026-12-01)
+const picH = existsSync(pic) ? Number(spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0", pic], { encoding: "utf8" }).stdout) : 0;
+const isDraft = picH > 0 && picH < (aspect === "9:16" ? 1920 : 1080);
+const outF = path.join(job, opt("--out") ?? (isDraft ? "draft_mix.mp4" : aspect === "9:16" ? "film_9x16.mp4" : "film_16x9.mp4"));
 // a 9:16 film carries its cover as frame one, so the shorts/reels feed shows it with no separate upload (owner, 2026-11-28);
 // a 16:9 film's thumbnail stays a separate file. The packaging writes cover_9x16.jpg; every mix puts it back in.
 const cover = aspect === "9:16" ? coverPath(job) : null;

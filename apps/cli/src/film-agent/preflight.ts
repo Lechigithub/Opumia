@@ -158,6 +158,14 @@ export async function preflight(o: { root: string; job: string; channel: string;
     if (des.length >= 5) { const med = des[Math.floor((des.length - 1) / 2)]!.score; add("designed_craft", med >= DESIGNED_BAND.p25, `${des.length} designed stills, median ${med} on the referee (the channel's own designed shots: median ${DESIGNED_BAND.median}, p25 ${DESIGNED_BAND.p25})${med >= DESIGNED_BAND.p25 ? "" : `; the weakest: ${des.slice(0, 8).map((x) => `${x.t} s (${x.score})`).join(", ")} — build them as the twin builds its designed beats: one lit, textured world; hero objects that fill the frame with depth; documents as paper; the brand in a real person's hands`}`); }
   } catch (e) { add("source_mix", false, `the source mix could not be measured: ${(e as Error).message.slice(0, 160)}`); }
 
+  // 5c. the cut, the camera and the sound against the channel (film-tools compare on a draft): what the stills cannot
+  //     show (hand Uber: a still camera, a quiet constant bed — 14 measures outside the channel's range)
+  {
+    const { craftsVerdict } = await import("./compare-check.js");
+    const v = craftsVerdict(o.job);
+    add("crafts", v.pass, v.detail);
+  }
+
   // 6. the blind check before any full render (hand Uber, 2026-11-30: picked out at 42–50 % only after three
   //    renders) — mocks or stills judged among five of the channel's films, passed
   {

@@ -121,6 +121,15 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
     const current = Boolean(film && film.film && existsSync(path.join(o.job, film.film)) && fileStamp(path.join(o.job, film.film)) === film.filmStamp && (!existsSync(pic) || path.resolve(o.job, film.film) !== pic || fileStamp(pic) === film.filmStamp));
     add("blind_film", Boolean(film && current && film.verdict.pass), !film ? "no blind check of the finished film — film-tools blind --film picture.mp4 [--no-judges]" : !current ? `the blind verdict (${path.basename(film.dir)}) is of an older picture — judge the current one` : film.verdict.pass ? `judges could not pick it out: ${film.verdict.why}` : `picked out: ${film.verdict.why} — BLIND.md lists the tells`);
   }
+  // the cut, the camera and the sound against the channel's own films (what the still referee cannot see)
+  {
+    const { craftsOfFilm } = await import("./compare-check.js");
+    const c = craftsOfFilm(o.root, film);
+    add("crafts", c.pass, c.detail);
+    const { integrityOfFilm } = await import("./compare-check.js");
+    const i = integrityOfFilm(o.root, film);
+    add("integrity", i.pass, i.detail);
+  }
   add("review", existsSync(path.join(o.job, "REVIEW.md")), existsSync(path.join(o.job, "REVIEW.md")) ? "REVIEW.md written" : "write REVIEW.md: what worked, what failed, the root cause, what you would do first next time");
 
   const pass = checks.every((c) => c.pass);

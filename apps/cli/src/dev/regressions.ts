@@ -207,6 +207,22 @@ const cases: Case[] = [
     const pf = readFileSync("apps/cli/src/film-agent/preflight.ts", "utf8");
     return DESIGNED_BAND.p25 >= 4.5 && DESIGNED_BAND.median >= 5 && pf.includes('add("designed_craft"');
   } },
+  { id: "crafts-measured", defect: "owner (2026-12-01): 'are we missing the craft, treatment, style and editing?' — the referee and the blind judges see stills; hand Uber's camera held still and pushed one way, its bed sat 25 dB under the voice and never dropped out (14 measures outside the channel's range), and no check saw it; preflight and the gate now measure the cut, the camera and the sound against the channel", run: async () => {
+    const { verdictOf, CRAFT_EXEMPT } = await import("../film-agent/compare-check.js");
+    const g = (measure: string, outside: boolean) => ({ craft: "sound", measure, ours: 1, channel: { p10: 0, p50: 1, p90: 2 }, outside });
+    const exemptOnly = verdictOf([g("share of time speaking", true), g("voice over music bed (dB)", false)]);
+    const real = verdictOf([g("music drop-outs a minute", true)]);
+    const gate = readFileSync("apps/cli/src/film-agent/gate.ts", "utf8"), pf = readFileSync("apps/cli/src/film-agent/preflight.ts", "utf8");
+    const ok = exemptOnly.pass && !real.pass && CRAFT_EXEMPT.has("share of time speaking") && gate.includes('add("crafts"') && pf.includes('add("crafts"');
+    if (!ok) console.log(`  ! exempt ${exemptOnly.pass} real ${real.pass}`);
+    return ok;
+  } },
+  { id: "mix-never-chops", defect: "owner (2026-12-01): a measuring mix hard-muted the music in every pause of 0.22 s to move a drop-out count toward the channel's — it sounded broken, and the owner caught it, not a check. The mix drops music only at phrase breaks of 0.45 s or more, with fades, never into a word; drafts are never named like the film; the gate checks hard mutes, freezes and stutters against the channel's own", run: async () => {
+    const mix = readFileSync("apps/cli/src/film-agent/mix.ts", "utf8"), gate = readFileSync("apps/cli/src/film-agent/gate.ts", "utf8");
+    const ok = mix.includes("p.to - p.from >= 0.45") && mix.includes("clip((t-") && mix.includes("w.startS - 0.05") && mix.includes('"draft_mix.mp4"') && gate.includes('add("integrity"') && !/volume='if\(\$\{drop/.test(mix);
+    if (!ok) console.log("  ! the mix can chop the music again, or drafts can be named like the film");
+    return ok;
+  } },
   { id: "foreign-text", defect: "hand Uber (2026-11-30): a Cyrillic book page was chapter two's backdrop and overlay, and a São Paulo street map sat on a phone, in a US/UK story — nothing looked for words in another script; the type check must report them and the gate must refuse them unless WORLD.md says why", run: async () => {
     const { spawnSync: sp } = await import("node:child_process");
     const dir = mkdtempSync(path.join(tmpdir(), "foreign-"));
