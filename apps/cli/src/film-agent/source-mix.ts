@@ -8,14 +8,18 @@ import { readFileSync } from "node:fs";
 import { mediaAt } from "./plan.js";
 
 export const SOURCE_MIX = { k: 9, stockBrollMax: 0.27, channelMedian: 0.13 };
+/** The channel's designed shots on the picture referee, held-back films only (out of sample, 1 537 shots): p10 4.2,
+ *  p25 4.7, median 5.3. Its own designed beats are not what the referee marks down — weak ones are (hand Uber's
+ *  rebuild: maps, documents and cards at 3.3–4.1 against the twin's 5.0–6.8). */
+export const DESIGNED_BAND = { p10: 4.2, p25: 4.7, median: 5.3 };
 
-export async function sourceMix(o: { root: string; data: string; frames: string[]; channel?: string; /** a frame counts as stock b-roll only when what is on screen then is credited as stock */ isStock?: (frame: string) => boolean }): Promise<{ stockBroll: number; stockActor: number; designed: number; real: number; n: number; pass: boolean; bar: number; stockFrames: string[] } | null> {
+export async function sourceMix(o: { root: string; data: string; frames: string[]; channel?: string; /** a frame counts as stock b-roll only when what is on screen then is credited as stock */ isStock?: (frame: string) => boolean }): Promise<{ stockBroll: number; stockActor: number; designed: number; real: number; n: number; pass: boolean; bar: number; stockFrames: string[]; labels: Record<string, string> } | null> {
   const ag = await import("@opumia/agents");
   const ix = await ag.loadReferenceIndex(o.data);
   if (!ix) return null;
   const ch = o.channel ?? "magnates-media";
   const vs = await ag.embedPictures({ root: o.root, data: o.data, items: o.frames.map((file) => ({ file })) });
-  const count: Record<string, number> = {}; const stockFrames: string[] = [];
+  const count: Record<string, number> = {}; const stockFrames: string[] = []; const labels: Record<string, string> = {};
   let n = 0;
   vs.forEach((v, i) => {
     if (!v) return;
@@ -24,13 +28,13 @@ export async function sourceMix(o: { root: string; data: string; frames: string[
     for (const x of nn) { const p = ix.shots[x.i]!.picture; votes[p] = (votes[p] ?? 0) + 1; }
     const top = Object.entries(votes).sort((a, b) => b[1] - a[1])[0]![0];
     const label = top === "stock_broll" && o.isStock && !o.isStock(o.frames[i]!) ? "real_footage" : top;
-    count[label] = (count[label] ?? 0) + 1; n++;
+    count[label] = (count[label] ?? 0) + 1; n++; labels[path.basename(o.frames[i]!)] = label;
     if (label === "stock_broll") stockFrames.push(path.basename(o.frames[i]!));
   });
   if (!n) return null;
   const share = (k: string) => Math.round(((count[k] ?? 0) / n) * 1000) / 1000;
   const stockBroll = share("stock_broll");
-  return { stockBroll, stockActor: share("stock_actor"), designed: share("designed"), real: Math.round((((count.real_footage ?? 0) + (count.real_photo ?? 0)) / n) * 1000) / 1000, n, pass: stockBroll <= SOURCE_MIX.stockBrollMax, bar: SOURCE_MIX.stockBrollMax, stockFrames };
+  return { stockBroll, stockActor: share("stock_actor"), designed: share("designed"), real: Math.round((((count.real_footage ?? 0) + (count.real_photo ?? 0)) / n) * 1000) / 1000, n, pass: stockBroll <= SOURCE_MIX.stockBrollMax, bar: SOURCE_MIX.stockBrollMax, stockFrames, labels };
 }
 
 /** isStock for a job's frames: what is on screen at the frame's film time is credited as stock (credits.json). */

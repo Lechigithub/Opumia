@@ -202,6 +202,11 @@ const cases: Case[] = [
     if (!ok) console.log(`  ! version ${v} at2 ${at(2)} at6 ${at(6)}`);
     return ok;
   } },
+  { id: "designed-craft", defect: "hand Uber rebuild (2026-12-01): its designed beats (maps, documents, cards) scored 3.3–4.1 on the referee against the twin's designed beats at 5.0–6.8 — the channel's own designed shots score median 5.3 out of sample, so designed is not what the referee marks down, weak craft is; preflight measures our designed stills against that band", run: async () => {
+    const { DESIGNED_BAND } = await import("../film-agent/source-mix.js");
+    const pf = readFileSync("apps/cli/src/film-agent/preflight.ts", "utf8");
+    return DESIGNED_BAND.p25 >= 4.5 && DESIGNED_BAND.median >= 5 && pf.includes('add("designed_craft"');
+  } },
   { id: "foreign-text", defect: "hand Uber (2026-11-30): a Cyrillic book page was chapter two's backdrop and overlay, and a São Paulo street map sat on a phone, in a US/UK story — nothing looked for words in another script; the type check must report them and the gate must refuse them unless WORLD.md says why", run: async () => {
     const { spawnSync: sp } = await import("node:child_process");
     const dir = mkdtempSync(path.join(tmpdir(), "foreign-"));

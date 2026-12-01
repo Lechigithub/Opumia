@@ -151,6 +151,11 @@ export async function preflight(o: { root: string; job: string; channel: string;
     const { sourceMix, stockAtFor } = await import("./source-mix.js");
     const m = await sourceMix({ root: o.root, data: path.join(o.root, "data"), frames: all.map(still), isStock: stockAtFor(o.job, d, (f) => Number(path.basename(f).replace(/^t|\.jpg$/g, ""))) });
     if (m) add("source_mix", m.pass, `${Math.round(m.stockBroll * 100)} % of the stills read as generic stock b-roll (the channel's films at most ${Math.round(m.bar * 100)} %)${m.pass ? "" : `; the stock-looking stills: ${m.stockFrames.slice(0, 12).map((f) => f.replace(/^t|\.jpg$/g, "")).join(", ")} s — build them from film, TV and press of the named people and events, or the subject's own things`}`);
+    // the designed beats at the channel's craft: their stills on the referee against the channel's own designed shots
+    const scores = (() => { try { return JSON.parse(readFileSync(path.join(o.job, "PREFLIGHT.referee.json"), "utf8")) as Array<{ t: number; score: number }>; } catch { return []; } })();
+    const { DESIGNED_BAND } = await import("./source-mix.js");
+    const des = m ? scores.filter((x) => m.labels[`t${x.t.toFixed(2)}.jpg`] === "designed").sort((a, b) => a.score - b.score) : [];
+    if (des.length >= 5) { const med = des[Math.floor((des.length - 1) / 2)]!.score; add("designed_craft", med >= DESIGNED_BAND.p25, `${des.length} designed stills, median ${med} on the referee (the channel's own designed shots: median ${DESIGNED_BAND.median}, p25 ${DESIGNED_BAND.p25})${med >= DESIGNED_BAND.p25 ? "" : `; the weakest: ${des.slice(0, 8).map((x) => `${x.t} s (${x.score})`).join(", ")} — build them as the twin builds its designed beats: one lit, textured world; hero objects that fill the frame with depth; documents as paper; the brand in a real person's hands`}`); }
   } catch (e) { add("source_mix", false, `the source mix could not be measured: ${(e as Error).message.slice(0, 160)}`); }
 
   // 6. the blind check before any full render (hand Uber, 2026-11-30: picked out at 42–50 % only after three
