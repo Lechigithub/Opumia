@@ -64,6 +64,11 @@ Whichever way:
   photo behind, real objects (banknotes are public domain), our own lettering — then the channel's finish over the
   whole picture. Generate only a part no real picture can give, and composite it in. Some of the channel's thumbnails
   carry a boxed two-line title in its lettering: that format is open to us in our own type; its "M" logo never is.
+- The third, composited from real pictures (the real photo cut out, a real traffic jam graded teal against orange, real
+  banknotes, the real wordmark, a boxed two-line title in our own type, the channel's finish): **passed** — 1 of 3 judges,
+  median 22 % — although its taste score was only 4.8. What the judges still named on it, for the next one: the hero is
+  a real photo with too little retouching (the channel paints its heroes), the caption box is plain, the logo sits flat
+  instead of built into the scene, and a low-resolution source shows.
 - Every thumbnail goes through `python -I tools/thumb/thumb_blind.py` (ours among five real ones, three judges) before
   it is shipped; a pass is not a majority's first pick and a median under 50 %.
 
