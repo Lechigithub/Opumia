@@ -21,6 +21,9 @@ Eight of the channel's films are held back for the referee and never shown here.
 
 ## Your film
 - `film-tools render [--stills 1.2,5.0,…] [--frames a-b]` — render `src/` (stills to `stills/`, or `picture.mp4`).
+  The whole film (and `--draft`) goes through the scene cache: only the chunks your change reaches are drawn again,
+  the rest are reused (`--plan`: what would be drawn; `--fresh`: all of it, e.g. after replacing a file whose name the
+  code never spells out).
   A scene builder renders only its own scene (`--scene <id>` is implied): stills to `stills/<id>/`, or
   `scene_<id>.mp4`; times are always film seconds.
 - `film-tools scene-check <id>` — the scene is built, compiles, uses only files that exist and are credited, and is
@@ -103,6 +106,9 @@ ledgers, and the tools refuse a video moment, stock clip or Commons photo anothe
 - `film-tools licences` — LICENSES.md's pictures section rebuilt from credits.json for every picture and clip on screen.
 - `film-tools benchmark [--note "…"]` — this film's record (full and part renders, what preflight and the gate caught,
   the blind verdict) in `data/benchmarks.json`, against the best earlier film.
+- `film-tools timing` — where this film's time went, stage by stage, and how many checked stages passed first time.
+- `film-tools predict-miss <check> --why "…"` — a check passed preflight and then failed the gate: record why, and
+  what now catches it before the render.
 - `film-tools spend` — what the film has cost so far and its limit.
 
 ## Remotion (src/)

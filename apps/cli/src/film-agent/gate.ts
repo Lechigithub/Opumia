@@ -33,6 +33,7 @@ const LIFT = /\b(how money works|logically answered|modern mba|moon|big company|
 export async function filmGate(o: { root: string; job: string; channel: string; record?: boolean }): Promise<{ pass: boolean; checks: GateCheck[] }> {
   const checks: GateCheck[] = [];
   const add = (id: string, pass: boolean, detail: string) => checks.push({ id, pass, detail });
+  const t0 = Date.now();
   const fr = frameOf(o.job), film = filmPath(o.job);
   const timed = jread<{ durationS?: number }>(path.join(o.job, "timed-script.json"), {});
   if (!existsSync(film)) { add("film", false, `no ${fr.film} — render (film-tools render) and mix (film-tools mix)`); return { pass: false, checks }; }
@@ -148,7 +149,9 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
   add("review", existsSync(path.join(o.job, "REVIEW.md")), existsSync(path.join(o.job, "REVIEW.md")) ? "REVIEW.md written" : "write REVIEW.md: what worked, what failed, the root cause, what you would do first next time");
 
   const pass = checks.every((c) => c.pass);
-  if (o.record !== false) (await import("../../../../packages/motion-engine/src/hand/stamp.js")).recordStage(o.job, { stage: "gate", pass, fails: checks.filter((c) => !c.pass).map((c) => c.id) });
+  if (o.record !== false) (await import("../../../../packages/motion-engine/src/hand/stamp.js")).recordStage(o.job, { stage: "gate", pass, fails: checks.filter((c) => !c.pass).map((c) => c.id), wallS: Math.round((Date.now() - t0) / 1000), checks: Object.fromEntries(checks.map((c) => [c.id, c.pass])) });
+  // what preflight said about the same checks (a check that passed preflight and failed here needs a recorded reason)
+  if (o.record !== false) (await import("./benchmark.js")).recordPrediction(o.root, o.job);
   if (pass && o.record !== false && so) {
     const f = path.join(o.root, "data", "film-kits.json");
     const all = kits.filter((k) => k.job !== path.basename(o.job));

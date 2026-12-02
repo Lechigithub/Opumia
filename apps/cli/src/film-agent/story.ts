@@ -12,6 +12,7 @@ import { calibrationKey, ensureVoiceMeasured, narrateDirected, readCalibration, 
 import { closeBrowser, pageTextViaBrowser, youtubeTranscript } from "@opumia/resolver";
 import { PausedError, setPauseHooks } from "@opumia/senses";
 import { loadKeys } from "../keys.js";
+import { recordStage } from "../../../../packages/motion-engine/src/hand/stamp.js";
 
 export interface StoryOptions {
   root: string; library: string; reference: string; data: string;
@@ -44,7 +45,7 @@ export async function makeStory(o: StoryOptions): Promise<TimedScript> {
   setBudget(o.maxUsd, { spentBefore });
   const stages: Array<{ stage: string; seconds: number; usd: number }> = [];
   let open: { code: string; name: string; t: number } | null = null;
-  const close = () => { if (!open) return; stages.push({ stage: `[${open.code}] ${open.name}`, seconds: Math.round((Date.now() - open.t) / 100) / 10, usd: Math.round(stageSpent(open.code) * 1e4) / 1e4 }); open = null; setCurrentStage(null); };
+  const close = () => { if (!open) return; const st = { stage: `[${open.code}] ${open.name}`, seconds: Math.round((Date.now() - open.t) / 100) / 10, usd: Math.round(stageSpent(open.code) * 1e4) / 1e4 }; stages.push(st); recordStage(jobDir, { stage: "story", name: open.name, wallS: st.seconds, usd: st.usd }); open = null; setCurrentStage(null); };
   const begin = (code: string, name: string) => { close(); open = { code, name, t: Date.now() }; setCurrentStage(code); o.log(`\n[${code}] ${name}`); };
   const pausedFile = path.join(jobDir, "paused.json");
   setPauseHooks({

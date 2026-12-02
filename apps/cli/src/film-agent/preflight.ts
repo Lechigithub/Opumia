@@ -214,7 +214,7 @@ function finish(o: { job: string }, checks: GateCheck[], stamp: string, t0: numb
   const json = path.join(o.job, "PREFLIGHT.json");
   writeFileSync(`${json}.tmp`, JSON.stringify({ pass, stamp, fails, seconds, at: new Date().toISOString(), checks }, null, 1));
   renameSync(`${json}.tmp`, json);
-  recordStage(o.job, { stage: "preflight", pass, fails, seconds });
+  recordStage(o.job, { stage: "preflight", pass, fails, seconds, wallS: seconds, checks: Object.fromEntries(checks.map((c) => [c.id, c.pass])) });
   const md = [`# Preflight — ${pass ? "PASS: the full render may start" : "FAIL: fix these before any full render"}`, "", `${checks.length} checks in ${seconds} s, sources ${stamp}. The gate runs the same checks on the finished film, plus loudness, the mix and the encoded length.`, "", ...checks.map((c) => `- **${c.pass ? "PASS" : "FAIL"} ${c.id}** — ${c.detail}`), ""].join("\n");
   writeFileSync(path.join(o.job, "PREFLIGHT.md"), md);
   return { pass, checks, stamp, seconds };
