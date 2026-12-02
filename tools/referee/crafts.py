@@ -29,6 +29,28 @@ SR = 16000
 SCENE = 0.39
 
 
+# WHERE: the events behind each measure (times in film seconds), so a measure outside the channel's range names the
+# moments that make it so — fixes go to those moments, never guessed (owner, 2026-12-01: "find what's wrong, don't guess")
+WHERE = {}; T0 = [0.0]
+def note(key, item): WHERE.setdefault(key, []).append(item)
+WHY = {
+    "share_dip": "cuts whose 9-frame window falls below 4 % luma (a dip to black) while the cut frame is lit — of all cuts",
+    "share_flash": "cuts whose window peaks 25 % brighter than 5 frames before — of all cuts",
+    "share_whip": "cuts preceded by 3 frames of fast change (> 45 % of the cut's, peak > 0.05) — of all cuts",
+    "share_dissolve": "cuts preceded by slow change (> 45 % of the cut's, peak ≤ 0.05) — of all cuts",
+    "share_hard": "cuts with no lead-in change — of all cuts",
+    "transitions_per_min": "frame-difference peaks above max(0.08, 60 % of the film's 99th percentile), a minute",
+    "brightness": "mean luma of every frame (2 fps), 0–1",
+    "late_darkening": "mean luma of the first quarter minus the last",
+    "saturation_spread": "standard deviation of each frame's mean saturation (2 fps) — how much shots differ in colour strength",
+    "hue_spread": "entropy of the hue histogram of saturated pixels — how many different colours the film uses",
+    "moving_layers_share": "share of 6 fps steps where a block of the frame moves differently from the whole (a layer over the shot)",
+    "text_scaling": "share of word samples (every 2 s) whose word height changes > 6 % in the next 0.25 s (animated in)",
+    "text_entries_per_min": "samples 2 s apart where words appear after none, a minute",
+    "sfx_total_per_min": "onsets in the non-voice stem louder than its own 75th percentile, a minute",
+    "sfx_other_per_min": "those onsets the sound classifier names no effect class for, a minute",
+    "music_changes_per_min": "peaks in the bed's chroma novelty (harmony changes), a minute",
+}
 def dur(f): return float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f], capture_output=True, text=True).stdout)
 
 
@@ -58,10 +80,11 @@ def transitions(F, fps):
     kinds = {"hard": 0, "dissolve": 0, "whip": 0, "flash": 0, "dip": 0}
     for c in cuts:
         win = slice(max(0, c - 4), min(len(l), c + 5))
-        if l[win].min() < 0.04 and l[c] > 0.06: kinds["dip"] += 1
-        elif l[win].max() > l[max(0, c - 5)] + 0.25: kinds["flash"] += 1
-        elif diff[max(0, c - 3):c].mean() > diff[c] * 0.45: kinds["whip" if diff[max(0, c - 3):c].max() > 0.05 else "dissolve"] += 1
-        else: kinds["hard"] += 1
+        if l[win].min() < 0.04 and l[c] > 0.06: k = "dip"
+        elif l[win].max() > l[max(0, c - 5)] + 0.25: k = "flash"
+        elif diff[max(0, c - 3):c].mean() > diff[c] * 0.45: k = "whip" if diff[max(0, c - 3):c].max() > 0.05 else "dissolve"
+        else: k = "hard"
+        kinds[k] += 1; note(f"share_{k}", round(T0[0] + c / fps, 2))
     mins = len(F) / fps / 60; n = max(1, len(cuts))
     return {"transitions_per_min": len(cuts) / mins, **{f"share_{k}": v / n for k, v in kinds.items()}}
 
@@ -75,6 +98,13 @@ def light(F):
     hues = h[sat_px & (v > 0.15)]
     hist = np.histogram(hues, bins=18, range=(0, 1))[0].astype(float) if len(hues) else np.zeros(18)
     hist /= max(1, hist.sum())
+    ts = T0[0] + np.arange(len(per)) / 2.0
+    for i in np.argsort(per)[:15]: note("brightness", {"t": round(float(ts[i]), 1), "luma": round(float(per[i]), 3), "dark": True})
+    for i in np.argsort(per)[-5:]: note("brightness", {"t": round(float(ts[i]), 1), "luma": round(float(per[i]), 3), "dark": False})
+    WHERE["late_darkening"] = [{"quarter": k + 1, "luma": round(float(x.mean()), 3)} for k, x in enumerate(q)]
+    sm = s.mean((1, 2))
+    for i in np.argsort(np.abs(sm - sm.mean()))[:10]: note("saturation_spread", {"t": round(float(ts[i]), 1), "saturation": round(float(sm[i]), 3), "near_mean": True})
+    WHERE["hue_spread"] = [{"hue_deg": int(k * 20), "share": round(float(x), 3)} for k, x in sorted(enumerate(hist), key=lambda kv: -kv[1])[:8]]
     return {"brightness": float(per.mean()), "saturation": float(s.mean()), "contrast": float(luma.std((1, 2)).mean()),
             "late_darkening": float(q[0].mean() - q[3].mean()), "hue_spread": float(-(hist[hist > 0] * np.log(hist[hist > 0])).sum()),
             "saturation_spread": float(s.mean((1, 2)).std())}
@@ -169,10 +199,12 @@ def sfx_and_music(v, b, minutes):
         with torch.no_grad():
             p = torch.sigmoid(_ast["net"](**_ast["fe"]([seg], sampling_rate=SR, return_tensors="pt")).logits)[0].numpy()
         best = max(SFX, key=lambda k: p[_ast["ix"][k]].max() if _ast["ix"][k] else 0)
-        hits[best if p[_ast["ix"][best]].max() > 0.15 else "other"] += 1
+        kk = best if p[_ast["ix"][best]].max() > 0.15 else "other"; hits[kk] += 1
+        note("sfx_total_per_min", {"t": round(T0[0] + float(t), 2), "class": kk}); note(f"sfx_{kk}_per_min", round(T0[0] + float(t), 2))
     chroma = librosa.feature.chroma_cqt(y=b, sr=SR, hop_length=2048)
     nov = np.r_[0, np.linalg.norm(np.diff(chroma, axis=1), axis=0)]
     peaks = librosa.util.peak_pick(nov, pre_max=8, post_max=8, pre_avg=16, post_avg=16, delta=np.percentile(nov, 90) * 0.5, wait=30)
+    for pk in peaks: note("music_changes_per_min", round(T0[0] + float(pk) * 2048 / SR, 1))
     mix = v + b; frame = int(SR * 0.1); n = len(mix) // frame
     db = 20 * np.log10(np.sqrt((mix[: n * frame].reshape(n, frame) ** 2).mean(1)) + 1e-9)
     quiet = db < np.percentile(db, 98) - 45
@@ -242,9 +274,16 @@ def layers(F, fps):
         res = np.array(res); off = (res >= 2).mean()
         moving.append(0.04 <= off <= 0.6)
     mv = np.array(moving); mins = len(g) / (fps / 2) / 60
+    st = None
+    for k, m in enumerate(list(mv) + [False]):
+        if m and st is None: st = k
+        if not m and st is not None:
+            if k - st >= 3: note("moving_layers_share", [round(T0[0] + st / (fps / 2), 1), round(T0[0] + k / (fps / 2), 1)])
+            st = None
     return {"moving_layers_share": float(mv.mean()), "layer_moves_per_min": float((mv & ~np.r_[False, mv[:-1]]).sum() / mins)}
 
 
+TP = []
 def text_motion(paths, minutes):
     """Motion graphics on words: how often words enter (no words → words between two samples 2 s apart) and how big a
     share of them change size or place in the next 0.25 s (animated in)."""
@@ -257,7 +296,10 @@ def text_motion(paths, minutes):
         if not ba or not bb: continue
         n += 1
         ha = np.median([x["y1"] - x["y0"] for x in ba]); hb = np.median([x["y1"] - x["y0"] for x in bb])
-        if abs(hb - ha) / max(1e-6, ha) > 0.06: grow += 1
+        anim = abs(hb - ha) / max(1e-6, ha) > 0.06
+        if anim: grow += 1
+        t = next((tt for aa, bb, tt in TP if aa == a), None)
+        if t is not None: note("text_scaling", {"t": round(t, 1), "animated": bool(anim), "words": " ".join(x.get("text", "") for x in ba)[:40]})
     return {"text_entries_per_min": entries / max(1e-6, minutes), "text_scaling": grow / n if n else 0.0}
 
 
@@ -303,6 +345,7 @@ def group(cache_key, name, fn):
 
 def measure(f, t0, t1, words, cache_key=None):
     os.makedirs(CACHE, exist_ok=True)
+    WHERE.clear(); T0[0] = t0
     tmp = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
     minutes = (t1 - t0) / 60
     lazy = {}
@@ -331,6 +374,7 @@ def measure(f, t0, t1, words, cache_key=None):
                                                       **sfx_and_music(*st(), minutes), **narrator(st()[0], words, minutes)}))
     res.update(group(cache_key, "transitions_full", lambda: transitions_full(F(), 12)))
     res.update(group(cache_key, "layers", lambda: layers(F(), 12)))
+    TP[:] = pairs()
     res.update(group(cache_key, "text_motion", lambda: text_motion([(a, b) for a, b, _ in pairs()], minutes)))
     res.update(group(cache_key, "emphasis", lambda: emphasis(st()[0], words, t0)))
     res.update(group(cache_key, "music_character", lambda: music_character(st()[1])))
@@ -389,7 +433,8 @@ def check(f, words_json, as_json):
         if not b or b["p90"] - b["p10"] < 1e-6: continue   # no spread across the channel (the sound-effect classes): it cannot judge
         out = v < b["p10"] or v > b["p90"]
         z = (v - b["p50"]) / max(1e-6, (b["p90"] - b["p10"]) / 2)
-        gaps.append({"craft": "crafts", "key": k, "measure": WORDS.get(k, k), "ours": round(float(v), 3), "channel": {"p10": round(b["p10"], 3), "p50": round(b["p50"], 3), "p90": round(b["p90"], 3)}, "z": round(float(z), 2), "outside": bool(out)})
+        gaps.append({"craft": "crafts", "key": k, "measure": WORDS.get(k, k), "ours": round(float(v), 3), "channel": {"p10": round(b["p10"], 3), "p50": round(b["p50"], 3), "p90": round(b["p90"], 3)}, "z": round(float(z), 2), "outside": bool(out),
+                     "why": WHY.get(k, ""), "where": WHERE.get(k, [])[:60]})
     gaps.sort(key=lambda g: (not g["outside"], -abs(g["z"])))
     for g in gaps:  # far beyond the channel's whole range: half a band-width past either end
         c = g["channel"]; w = (c["p90"] - c["p10"]) or 1e-6

@@ -24,11 +24,19 @@ for i, u in enumerate(uses):
     for w in uses[i + 1:]:
         if w[0] - u[1] > 60: break
         if w[2] == u[2] and w[3] < u[4] and u[3] < w[4]: rep.append((u[0], w[0], u[2], f"{u[3]}–{u[4]} vs {w[3]}–{w[4]} s of the clip"))
-ok = not rep and not noLen and not slow
-if "--json" in sys.argv: print(json.dumps({"pass": ok, "uses": len(uses), "replays": rep[:8], "short": slow[:8], "no_length": noLen[:8]}))
+# a jump inside the footage: back-to-back shots from the same clip, the second starting a little further in (0–3 s after
+# where the first stopped) — on screen, frames skipped mid-shot. Pixels cannot tell it from the channel's own fast edits
+# (fault injection 2026-12-02: a 6-frame skip read ×4.7 and 0.91 like the clean minute's real cuts at ×4.1–15.6, 0.81–0.95),
+# so it is refused here, in the plan, where every cut is known
+jump = []
+for u, w in zip(uses, uses[1:]):
+    if w[2] == u[2] and abs(w[0] - u[1]) <= 0.05 and 0 < w[3] - u[4] < 3: jump.append((u[1], u[2], f"stops at {u[4]} s of the clip, the next shot starts at {w[3]} s"))
+ok = not rep and not noLen and not slow and not jump
+if "--json" in sys.argv: print(json.dumps({"pass": ok, "uses": len(uses), "replays": rep[:8], "short": slow[:8], "no_length": noLen[:8], "jumps": jump[:8]}))
 else:
-    print(f"{'PASS' if ok else 'FAIL'} footage plan: {len(uses)} uses; replays within 60 s: {len(rep)}; clips too short for their shot: {len(slow)}; no length on record: {len(noLen)}")
+    print(f"{'PASS' if ok else 'FAIL'} footage plan: {len(uses)} uses; replays within 60 s: {len(rep)}; clips too short for their shot: {len(slow)}; no length on record: {len(noLen)}; jumps inside the footage: {len(jump)}")
+    for r in jump: print("  jump", r)
     for r in rep: print("  replay", r)
     for r in noLen: print("  no length", r)
     for r in slow: print("  too short", r)
-sys.exit(2 if rep or noLen or slow else 0)
+sys.exit(2 if rep or noLen or slow or jump else 0)

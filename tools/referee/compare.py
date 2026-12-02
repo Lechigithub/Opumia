@@ -98,7 +98,28 @@ def main():
     st = M2.our_stems(src)
     sf = M2.sound_features(st["voice_db_100ms"], st["bed_db_100ms"])
     cs = channel_sound()
+    SW = {}
     if sf:
+        # where and why for the sound measures, from the same 100 ms voice and bed levels (motion_sound2.sound_features)
+        import numpy as _np
+        v_, b_ = _np.array(st["voice_db_100ms"]), _np.array(st["bed_db_100ms"]); ref = _np.percentile(b_, 90)
+        gone = b_ < ref - 15; starts = _np.where(gone & _np.r_[True, ~gone[:-1]])[0] / 10
+        rises = _np.where((_np.r_[0, _np.diff(b_)] > 8) & (b_ > ref - 6))[0] / 10
+        absent = b_ < ref - 20; runs = []; s0 = None
+        for i, x in enumerate(list(absent) + [False]):
+            if x and s0 is None: s0 = i
+            if not x and s0 is not None:
+                if i - s0 >= 10: runs.append([round(s0 / 10, 1), round(i / 10, 1)])
+                s0 = None
+        win = [(round(i / 10, 0), float(_np.median(b_[i:i + 100]))) for i in range(0, len(b_) - 100, 100)]
+        spk = v_ > _np.percentile(v_, 95) - 20
+        vw = [(round(i / 10, 0), float(_np.median((v_ - b_)[i:i + 100][spk[i:i + 100]])) if spk[i:i + 100].any() else None) for i in range(0, len(v_) - 100, 100)]
+        SW = {"music drop-outs a minute": ("bed falls 15 dB under its own 90th-percentile level (a new drop each time it does)", [round(float(t), 1) for t in starts]),
+              "bed rises and hits a minute": ("bed jumps 8 dB in 100 ms to within 6 dB of its 90th percentile", [round(float(t), 1) for t in rises]),
+              "share of time with the bed present": ("share of 100 ms frames with the bed within 20 dB of its 90th percentile — where: stretches of 1 s+ without it", runs),
+              "bed movement (dB spread)": ("standard deviation of the bed's level (frames within 25 dB of its 90th percentile) — where: 10 s windows, quietest and loudest", sorted(win, key=lambda x: x[1])[:5] + sorted(win, key=lambda x: -x[1])[:5]),
+              "voice over music bed (dB)": ("median voice-minus-bed while speaking — where: 10 s windows, widest gaps", sorted([w for w in vw if w[1] is not None], key=lambda x: -x[1])[:8]),
+              "bed ducking under the voice (dB)": ("bed level between lines minus under them", [])}
         for k, words in [("voice_over_bed", "voice over music bed (dB)"), ("ducking", "bed ducking under the voice (dB)"), ("bed_movement", "bed movement (dB spread)"), ("drops_per_min", "music drop-outs a minute"), ("bed_rises_per_min", "bed rises and hits a minute"), ("speech_share", "share of time speaking"), ("bed_presence", "share of time with the bed present")]:
             rows.append(("sound", words, sf[k], band([c[k] for c in cs])))
 
@@ -129,6 +150,8 @@ def main():
             z = (ours - b["p50"]) / max(1e-6, abs(b["p50"])); out = True
         ext = bool(b.get("p90") is not None and b.get("p10") is not None and (ours < b["p10"] - 0.5 * (b["p90"] - b["p10"]) or ours > b["p90"] + 0.5 * (b["p90"] - b["p10"])))
         gaps.append({"craft": craft, "measure": words, "ours": round(float(ours), 3), "channel": {k: (round(v, 3) if isinstance(v, float) else v) for k, v in b.items()}, "z": round(float(z), 2), "outside": bool(out), "extreme": ext})
+    for g in gaps:
+        if g["measure"] in SW: g["why"], g["where"] = SW[g["measure"]][0], SW[g["measure"]][1][:60]
     gaps += [{**g, "craft": g.get("craft", "crafts")} for g in extra]
     gaps.sort(key=lambda g: (not g["outside"], -abs(g["z"])))
     if a.json: print(json.dumps({"film": a.film, "gaps": gaps}))
@@ -136,6 +159,10 @@ def main():
         for g in gaps:
             c = g["channel"]; rng = f"{c['p10']}–{c['p90']} (median {c['p50']})" if c.get("p90") is not None else (f"bar {c['p10']}" if c.get("p10") is not None else f"channel {c['p50']}")
             print(f"{'OUT ' if g['outside'] else 'in  '} {g['craft']:8} {g['measure']:<52} ours {g['ours']:<8} channel {rng}")
+            if g["outside"] and g.get("why"): print(f"       why:   {g['why']}")
+            if g["outside"] and g.get("where"):
+                w = g["where"]; show = ", ".join(str(x if not isinstance(x, dict) else {k: v for k, v in x.items()}) for x in w[:12])
+                print(f"       where: {show}{' …' if len(w) > 12 else ''}")
 
 
 if __name__ == "__main__":

@@ -28,6 +28,9 @@ const pos = () => args.filter((a, i) => !a.startsWith("--") && !(i > 0 && args[i
 const sh = (bin: string, a: string[], o: { env?: Record<string, string>; quiet?: boolean } = {}) => {
   const r = spawnSync(bin, a, { cwd: ROOT, env: { ...process.env, ...(o.env ?? {}) }, encoding: "utf8", maxBuffer: 1 << 28 });
   if (!o.quiet) process.stdout.write((r.stdout ?? "") + (r.status ? (r.stderr ?? "").slice(-3000) : ""));
+  // a failed step fails the command (2026-12-02: a draft render crashed — "Page crashed!" — and film-tools exited 0, so a
+  // chain mixed and measured the previous draft)
+  if (r.status !== 0 && !process.exitCode) process.exitCode = r.status ?? 1;
   return r;
 };
 const tsx = (script: string, a: string[], env: Record<string, string> = {}) => sh("npx", ["tsx", path.join(ROOT, script), ...a], { env });

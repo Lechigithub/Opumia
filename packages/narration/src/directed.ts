@@ -105,6 +105,26 @@ function speakText(u: Unit, lex: Lexicon, respell: Set<string>, vkey = ""): stri
   return t;
 }
 
+/** Samples of silence the audio itself shows at a take's start (lead) and end (tail): 10 ms frames under the take's
+ *  loudest frame by 35 dB. The alignment's word times drift ±0.5 s (ElevenLabs' character timing), so a join sized from
+ *  them can crossfade over the end of a word — a word cut off, which no check of the finished audio can hear (fault
+ *  injection 2026-12-02: 150 ms spliced out mid-word passed every check). */
+export function silentEdges(audio: Float32Array, sr = SR): { lead: number; tail: number } {
+  const H = Math.round(0.01 * sr), n = Math.floor(audio.length / H);
+  const db = Array.from({ length: n }, (_, i) => { let e = 0; for (let k = 0; k < H; k++) e += audio[i * H + k]! ** 2; return 10 * Math.log10(e / H + 1e-12); });
+  const top = Math.max(-120, ...db), loud = db.map((d) => d > top - 35);
+  const first = loud.indexOf(true), last = loud.lastIndexOf(true);
+  if (first < 0) return { lead: audio.length, tail: audio.length };
+  return { lead: first * H, tail: audio.length - (last + 1) * H };
+}
+
+/** The crossfade between two takes, never longer than the silence both sides show in their audio: a wanted pause shorter
+ *  than the takes' own room is met as closely as the room allows, never by fading into a word. */
+export function joinOverlap(prev: Float32Array, next: Float32Array, wanted: number, sr = SR): number {
+  const a = silentEdges(prev, sr), b = silentEdges(next, sr);
+  return Math.max(0, Math.min(wanted, a.tail, b.lead));
+}
+
 /** The quietest 120 ms of a take that is not digital silence: its room, to fill a pause longer than the takes' own. */
 function roomOf(audio: Float32Array): Float32Array {
   const W = Math.round(0.12 * SR);
@@ -385,15 +405,15 @@ export async function narrateDirected(o: DirectedOptions): Promise<{ script: Tim
       const natural = (prev.audio.length / SR - (prev.words.at(-1)?.endS ?? prev.audio.length / SR)) + (t.words[0]?.startS ?? 0);
       const want = Math.max(0.18, gaps[i - 1]!);
       let start: number;
-      if (want <= natural) start = append(t.audio, Math.round((natural - want) * SR) + XF);
+      if (want <= natural) start = append(t.audio, joinOverlap(prev.audio, t.audio, Math.round((natural - want) * SR) + XF));
       else {
         // fill: room tone from the passage before, looped with crossfades, long enough for the wanted pause
         const room = roomOf(prev.audio);
         let fill = new Float32Array(0);
         const need = Math.round((want - natural) * SR) + 2 * XF;
         while (fill.length < need) { const nx = new Float32Array(fill.length + room.length - Math.min(XF, fill.length)); nx.set(fill.subarray(0, fill.length - Math.min(XF, fill.length))); const o0 = fill.length - Math.min(XF, fill.length); for (let k = 0; k < room.length; k++) { const g = k < XF && fill.length ? k / XF : 1; nx[o0 + k] = (k < XF && fill.length ? fill[o0 + k]! * (1 - g) : 0) + room[k]! * g; } fill = nx; }
-        append(fill.subarray(0, need), XF);
-        start = append(t.audio, XF);
+        append(fill.subarray(0, need), Math.min(XF, silentEdges(prev.audio).tail));
+        start = append(t.audio, Math.min(XF, silentEdges(t.audio).lead));
       }
       for (const w of t.words) timed.push({ word: w.word, startS: w.startS + start / SR, endS: w.endS + start / SR, unit: i });
     });

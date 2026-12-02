@@ -39,6 +39,16 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
   const probe = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=width,height,r_frame_rate", "-of", "json", film], { encoding: "utf8" }).stdout;
   const pj = JSON.parse(probe) as { format: { duration: string }; streams: Array<{ width?: number; height?: number; r_frame_rate?: string }> };
   const d = Number(pj.format.duration), v = pj.streams.find((s) => s.width);
+  // the narration's length from its audio, never a stored number (hand Uber 2026-12-02: timed-script.json kept 674.2 s
+  // from an earlier narration while the voice ran 637.2 s, and the gate failed a complete film)
+  {
+    const { narrationFile } = await import("./voice-seams.js");
+    const nf = narrationFile(o.job), nd = nf ? Number(spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", nf], { encoding: "utf8" }).stdout) : NaN;
+    if (Number.isFinite(nd) && nd > 0) {
+      if (Math.abs((timed.durationS ?? nd) - nd) > 1) add("timed_length", false, `timed-script.json says the narration runs ${(timed.durationS ?? 0).toFixed(1)} s; its audio (${path.basename(nf!)}) runs ${nd.toFixed(1)} s — re-time the script from the audio`);
+      timed.durationS = nd;
+    }
+  }
   add("film", d >= (timed.durationS ?? 0) - 0.5 && v?.width === fr.w && v?.height === fr.h && v?.r_frame_rate === "24/1", `${d.toFixed(1)} s (narration ${(timed.durationS ?? 0).toFixed(1)} s), ${v?.width}×${v?.height} at ${v?.r_frame_rate} (needs the whole narration, ${fr.w}×${fr.h}, 24 fps)`);
   // quiet, audio only, large buffer: a 10-min film's per-frame ebur128 log overflowed the default 1 MB (hand Uber read −99 LUFS)
   const ld = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", film, "-vn", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"], { encoding: "utf8", maxBuffer: 1 << 26 }).stderr;
@@ -103,7 +113,7 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
     const nat = ts.voice?.voiceId && ts.voice.modelId ? await storedVoiceMeasure(path.join(o.root, "data"), ts.voice.voiceId, ts.voice.modelId).catch(() => null) : null;
     if (nat && wpm) add("voice_pace", wpm >= nat.wpm * 0.88 && wpm <= nat.wpm * 1.12, `${wpm.toFixed(0)} wpm against this voice's natural ${nat.wpm.toFixed(0)} (±12 %) — the voice is never pushed or dragged`);
     { const { voiceSeams } = await import("./voice-seams.js"); const v = voiceSeams(o.root, o.job); add("voice_seams", v.pass, v.detail); }
-    { const q = spawnSync(py, ["-I", path.join(o.root, "tools/referee/pause_depth.py"), film, "--json"], { cwd: o.root, encoding: "utf8" });
+    { const q = spawnSync(py, ["-I", path.join(o.root, "tools/referee/pause_depth.py"), film, "--json", "--allow", (JSON.parse(existsSync(path.join(o.job, "mix.json")) ? readFileSync(path.join(o.job, "mix.json"), "utf8") : "{}") as { drops?: Array<{ from: number; to: number }> }).drops?.map((d) => `${d.from}-${d.to}`).join(",") ?? ""], { cwd: o.root, encoding: "utf8" });
       try { const v = JSON.parse((q.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; deep_pauses_per_min: number; at: number[] }; add("pauses", v.pass, `${v.deep_pauses_per_min} near-silent pauses a minute in the film${v.pass ? "" : ` at ${v.at.slice(0, 8).join(", ")} s`}`); }
       catch { add("pauses", false, "the film's pauses could not be measured"); } }
   { const { voiceTiming } = await import("./voice-seams.js"); const v = voiceTiming(o.root, o.job); add("voice_timing", v.pass, v.detail); }

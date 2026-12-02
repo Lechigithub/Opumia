@@ -13,6 +13,11 @@ Each measure is counted the same way on the channel's own films, so the bar is w
   judder      — seconds a minute where moving footage repeats its frames (a clip slowed to fill a long shot plays each
                 frame twice or more: it stutters). Hand Uber, 2026-12-01: 25 shots slowed to 0.3–0.8× after the re-voice
                 lengthened them; the owner saw the film "jump"; freezes and near-cuts could not see it.
+  hard mutes, clicks — single sound defects by their moment (sound_events.py): one in a film moves no rate a minute
+                (fault injection 2026-12-02: a 0.5 s mute and a click passed every rate check)
+  broken signal — frames that look like a corrupted file: colour channels split apart AND thin bright bars, at once
+                (broken_signal.py). Hand Uber's 22 "glitch" transitions read to the owner as freeze-then-jump; none of the
+                measures above could see them.
   python -I tools/referee/integrity.py <film.mp4> [--json]      (needs the film WITH its sound)
   python -I tools/referee/integrity.py build                    channel band → data/referee/magnates-media-integrity.json
 """
@@ -75,20 +80,40 @@ def stutters(f):
 
 
 def judder(f):
-    """Seconds a minute in which moving footage repeats frames: in a 1 s window with motion (median frame change above
-    1.5 levels), a third or more of the frame pairs are identical (change under 0.25)."""
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-vf", "scale=96:54,format=gray", "-an", "-f", "rawvideo", "-"], capture_output=True)
-    fr = np.frombuffer(r.stdout, dtype=np.uint8)
-    n = len(fr) // (96 * 54)
+    """Seconds a minute in which moving footage repeats frames: in a 1 s window with motion (median change of its moving
+    frames above 0.6 levels), a third or more of the frame pairs are repeats (change under 0.25, in runs of 1–3 frames with motion on both sides);
+    windows slide by 0.5 s."""
+    # frame by frame from ffmpeg's pipe (a whole hour-long film as int16 took this build to 4.2 GB, 2026-12-02)
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", f, "-vf", "scale=96:54,format=gray", "-an", "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
+    dl, prev = [], None
+    while True:
+        b = p.stdout.read(96 * 54)
+        if len(b) < 96 * 54: break
+        x = np.frombuffer(b, np.uint8).astype(np.int16)
+        if prev is not None: dl.append(float(np.abs(x - prev).mean()))
+        prev = x
+    p.wait(); n = len(dl) + 1
     if n < 50: return None
-    v = fr[: n * 96 * 54].reshape(n, 96 * 54).astype(np.int16)
-    d = np.abs(np.diff(v, axis=0)).mean(1)
+    d = np.array(dl)
     fps = n / dur(f); w = max(1, int(round(fps)))
-    bad = 0
-    for i in range(0, len(d) - w, w):
+    # 1 s windows sliding by half a second, so a 2 s judder measures 2 s wherever it starts; any visibly moving window
+    # (median change of its moving frames > 0.6). Fault injection 2026-12-02: a slow push at half speed (1.2 levels a frame,
+    # every other frame identical for 4 s) passed — the bar was 1.5, and fixed 1 s blocks measured a 2 s judder as 1 s
+    # A repeat counts only inside a short run (1–3 frames) with motion on both sides: a slowed clip repeats in rhythm; a cut
+    # to a still is one long run (a hold, not judder — 2026-12-02, a cut to a photo at 455.1 s read as 1 s of judder)
+    rep = np.zeros(len(d), bool); same = d < 0.25; k = 0
+    while k < len(d):
+        if same[k]:
+            e = k
+            while e + 1 < len(d) and same[e + 1]: e += 1
+            if e - k < 3 and k > 0 and e + 1 < len(d): rep[k:e + 1] = True
+            k = e + 1
+        else: k += 1
+    h = max(1, w // 2); bad = np.zeros(len(d), bool)
+    for i in range(0, len(d) - w, h):
         win = d[i:i + w]; moving = win[win > 0.25]
-        if len(moving) >= w * 0.4 and np.median(moving) > 1.5 and (win < 0.25).mean() >= 1 / 3: bad += 1
-    return bad / (dur(f) / 60)
+        if len(moving) >= w * 0.4 and np.median(moving) > 0.6 and rep[i:i + w].mean() >= 1 / 3: bad[i:i + w] = True
+    return bad.sum() / fps / (dur(f) / 60)
 
 
 def replays(f):
@@ -98,16 +123,20 @@ def replays(f):
     r = subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-vf", "fps=4,scale=64:36,format=gray", "-an", "-f", "rawvideo", "-"], capture_output=True)
     fr = np.frombuffer(r.stdout, dtype=np.uint8)
     n = len(fr) // (64 * 36)
-    if n < 40: return None
+    if n < 12: return None   # 3 s: the shortest a replay can be (2 s moved on + a 1 s run). It was 40 (10 s), which skipped nearly every scene (4–9 s) in the scene check
     v = fr[: n * 64 * 36].reshape(n, 64 * 36).astype(np.float32)
     sd = v.std(1); z = (v - v.mean(1, keepdims=True)) / (sd[:, None] + 1e-6)
     hit = np.zeros(n, bool)
     for i in range(n):
         if sd[i] < 8: continue
-        lo, hi = max(0, i - 240), i - 8
+        lo, hi = max(0, i - 240), i - 2   # 0.5 s: hand Uber jumped back 1.2 s; 2 s (i - 8) hid it. Holds are excluded by "moved on" below
         if hi <= lo: continue
-        c = (z[lo:hi] @ z[i]) / (64 * 36)
-        hit[i] = c.max() >= 0.97
+        c = (z[lo:i] @ z[i]) / (64 * 36)
+        # a replay only when the picture had moved on in between (some frame after the match < 0.85 like this one): a still
+        # photo held under a slow push matches itself 2 s later and is a hold, not a replay (hand Uber 2026-12-02: two
+        # held stills at 406–415 and 455–459 s failed a clean minute — the docstring said "moved on", the code never looked)
+        js = np.where(c[: hi - lo] >= 0.97)[0]
+        hit[i] = any(c[j + 1:].min() < 0.85 for j in js)
     # runs of ≥ 1 s (4 frames)
     secs, run = 0.0, 0
     for h in list(hit) + [False]:
@@ -156,21 +185,42 @@ def build(n=16):
     print(json.dumps(band))
 
 
+def has_video(f):
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_type", "-of", "csv=p=0", f], capture_output=True, text=True)
+    return "video" in r.stdout
+
+
+def broken(f):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import broken_signal
+    return broken_signal.verdict(f)
+
+
 def check(f, as_json):
     band = json.load(open(OUT))["band"]
     m = measure(f)
     out = []
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import sound_events
+    se = sound_events.events(f); sb = json.load(open(sound_events.OUT))["band"] if os.path.exists(sound_events.OUT) else {"mutes_max": 0, "clicks_max": 0}
+    out.append({"measure": "hard_mutes", "ours": len(se["mutes"]), "channel_p50": sb.get("mutes_p50", 0), "bar": sb["mutes_max"], "broken": len(se["mutes"]) > sb["mutes_max"], "at": se["mutes"]})
+    out.append({"measure": "clicks", "ours": len(se["clicks"]), "channel_p50": sb.get("clicks_p50", 0), "bar": round(sb.get("clicks_per_min_max", 0), 3), "broken": not sound_events.clicks_ok(se, sb), "at": se["clicks"]})
+    if has_video(f):
+        import picture_events
+        pe = picture_events.events(f); pb = json.load(open(picture_events.OUT))["band"] if os.path.exists(picture_events.OUT) else {"burnt": {"max": 0.0}}
+        out.append({"measure": "burnt_stretches", "ours": len(pe["burnt"]), "channel_p50": round(pb["burnt"].get("p50", 0), 2), "bar": round(pb["burnt"]["max"], 2), "broken": (len(pe["burnt"]) > int(pb["burnt"]["max"])) if pe["minutes"] < 2 else picture_events.per_min(pe, "burnt") > pb["burnt"]["max"], "at": [x[0] for x in pe["burnt"]]})
+        b = broken(f)
+        out.append({"measure": "broken_signal_frames", "ours": len(b["at"]), "channel_p50": round(b["band"].get("p50", 0), 2), "bar": 1, "broken": not b["pass"], "at": b["at"]})
     for k, v in m.items():
         if v is None or k not in band: continue
         # gated gaps: the channel stops its music hard at chosen moments too (7.8–35.2 a minute), so above its 90th percentile
         # fails (a test copy with hard mutes in every pause: 35.4; the real film: 19.2). Freezes and stutters: above its extreme.
         bar = band[k]["p90"] if k in ("gated_gaps_per_min", "judder_s_per_min", "replay_s_per_min", "dead_air_per_min") else band[k]["max"] * 1.1  # judder: one channel film (2022-11-16) runs 11.3 s a minute, the rest 0.3–3.2
-        if k not in band: continue
         out.append({"measure": k, "ours": round(v, 2), "channel_p50": round(band[k]["p50"], 2), "bar": round(bar, 2), "broken": v > bar})
     rep = {"pass": not any(o["broken"] for o in out), "measures": out}
-    if as_json: print(json.dumps(rep))
+    if as_json: print(json.dumps(rep, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
     else:
-        for o in out: print(f"{'BROKEN' if o['broken'] else 'ok    '} {o['measure']:<22} ours {o['ours']:<7} channel median {o['channel_p50']}, bar {o['bar']}")
+        for o in out: print(f"{'BROKEN' if o['broken'] else 'ok    '} {o['measure']:<22} ours {o['ours']:<7} channel median {o['channel_p50']}, bar {o['bar']}{' at ' + ', '.join(map(str, o['at'][:10])) + ' s' if o.get('at') else ''}")
 
 
 def scene(f, as_json):
@@ -181,9 +231,13 @@ def scene(f, as_json):
     r = subprocess.run(["ffmpeg", "-v", "info", "-i", f, "-vf", "scale=320:-2,freezedetect=n=0.002:d=0.5", "-an", "-f", "null", "-"], capture_output=True, text=True)
     fz = [float(x) for x in re.findall(r"freeze_start: ([0-9.]+)", r.stderr)]
     j = (judder(f) or 0) * d / 60; rp = (replays(f) or 0) * d / 60
-    rep = {"pass": not fz and j <= 1.0 and rp == 0, "freezes": [round(x, 2) for x in fz], "judder_s": round(j, 2), "replay_s": round(rp, 2)}
-    if as_json: print(json.dumps(rep))
-    else: print(f"{'PASS' if rep['pass'] else 'FAIL'} scene motion: {len(fz)} freeze(s){' at ' + str(rep['freezes']) if fz else ''}, judder {rep['judder_s']} s (≤ 1), footage replayed {rep['replay_s']} s (0)")
+    b = broken(f)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import picture_events
+    pe = picture_events.events(f)
+    rep = {"pass": not fz and j <= 1.0 and rp == 0 and b["pass"] and not pe["burnt"], "burnt": pe["burnt"], "freezes": [round(x, 2) for x in fz], "judder_s": round(j, 2), "replay_s": round(rp, 2), "broken_signal": b["at"]}
+    if as_json: print(json.dumps(rep, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
+    else: print(f"{'PASS' if rep['pass'] else 'FAIL'} scene motion: {len(fz)} freeze(s){' at ' + str(rep['freezes']) if fz else ''}, judder {rep['judder_s']} s (≤ 1), footage replayed {rep['replay_s']} s (0), broken-signal frames {len(b['at'])}{' at ' + str(b['at']) if b['at'] else ''} (≤ 1), burnt or washed-out stretches {len(pe['burnt'])}{' at ' + str(pe['burnt']) if pe['burnt'] else ''} (0)")
 
 
 if __name__ == "__main__":

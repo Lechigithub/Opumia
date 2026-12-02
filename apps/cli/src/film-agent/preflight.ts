@@ -140,7 +140,7 @@ export async function preflight(o: { root: string; job: string; channel: string;
   // the channel's (pause_depth.py)
   if (existsSync(path.join(o.job, "draft_mix.mp4"))) {
     const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
-    const q = spawnSync(py, ["-I", path.join(o.root, "tools/referee/pause_depth.py"), path.join(o.job, "draft_mix.mp4"), "--json"], { cwd: o.root, encoding: "utf8" });
+    const q = spawnSync(py, ["-I", path.join(o.root, "tools/referee/pause_depth.py"), path.join(o.job, "draft_mix.mp4"), "--json", "--allow", (JSON.parse(existsSync(path.join(o.job, "mix.json")) ? readFileSync(path.join(o.job, "mix.json"), "utf8") : "{}") as { drops?: Array<{ from: number; to: number }> }).drops?.map((d) => `${d.from}-${d.to}`).join(",") ?? ""], { cwd: o.root, encoding: "utf8" });
     try { const v = JSON.parse((q.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; deep_pauses_per_min: number; depth_db: number; band: { deep_pauses_per_min: { p90: number } }; at: number[] };
       add("pauses", v.pass, `${v.deep_pauses_per_min} near-silent pauses a minute in the draft's mix (channel ≤ ${v.band.deep_pauses_per_min.p90.toFixed(1)})${v.pass ? "" : ` at ${v.at.slice(0, 8).join(", ")} s — the bed must carry the narrator's pauses`}`); }
     catch { add("pauses", false, `the mix's pauses could not be measured: ${(q.stderr ?? "").slice(-160)}`); }
@@ -150,8 +150,9 @@ export async function preflight(o: { root: string; job: string; channel: string;
     const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
     const q = spawnSync(py, ["-I", path.join(o.root, "tools/referee/footage_plan.py"), o.job, "--json"], { cwd: o.root, encoding: "utf8" });
     try {
-      const f = JSON.parse((q.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; uses: number; replays: unknown[][]; short: unknown[][]; no_length: unknown[][] };
-      add("footage_plan", f.pass, `${f.uses} footage uses: ${f.replays.length} replay(s) within 60 s, ${f.short.length} clip(s) too short for their shot, ${f.no_length.length} with no length${f.pass ? "" : ` — ${[...f.replays, ...f.short, ...f.no_length].slice(0, 4).map((r) => r.join(" ")).join("; ")}`}`);
+      const f = JSON.parse((q.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; uses: number; replays: unknown[][]; short: unknown[][]; no_length: unknown[][]; jumps?: unknown[][] };
+      const jumps = f.jumps ?? [];
+      add("footage_plan", f.pass, `${f.uses} footage uses: ${f.replays.length} replay(s) within 60 s, ${f.short.length} clip(s) too short for their shot, ${f.no_length.length} with no length, ${jumps.length} jump(s) inside the footage (back-to-back shots of one clip skipping ahead: frames skipped mid-shot)${f.pass ? "" : ` — ${[...f.replays, ...f.short, ...f.no_length, ...jumps].slice(0, 4).map((r) => r.join(" ")).join("; ")}`}`);
     } catch { add("footage_plan", false, `the footage plan could not be read: ${(q.stderr ?? "").slice(-160)}`); }
   }
   add("dark_frames", dark.length / all.length <= DARK_SHARE_MAX, `${dark.length} of ${all.length} frames show almost nothing (under the channel's darkest-5 % bar, ${(bar * 100).toFixed(1)} % lit)${dark.length ? ` at ${dark.slice(0, 10).join(", ")} s` : ""} — at most ${Math.round(DARK_SHARE_MAX * 100)} %`);

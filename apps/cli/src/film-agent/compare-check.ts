@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
  *  the narrator's intonation is the owner's chosen voice (Christopher on Eleven v4): its pitch spread across words is
  *  5.2–5.4 semitones whatever the stability and style (channel 3.5–4.6); the owner kept the voice, 2026-12-01. */
 export const CRAFT_EXEMPT = new Set(["share of time speaking", "narration words a minute", "typical pause (s)", "long pause (s)", "narrator emphasis: pitch spread across words (semitones)"]);
-type Gap = { craft: string; measure: string; ours: number; channel: { p10?: number | null; p50?: number | null; p90?: number | null }; outside: boolean; extreme?: boolean };
+type Gap = { craft: string; measure: string; ours: number; channel: { p10?: number | null; p50?: number | null; p90?: number | null }; outside: boolean; extreme?: boolean; why?: string; where?: unknown[] };
 const allowedOutside = (root: string) => { try { return (JSON.parse(readFileSync(path.join(root, "data", "referee", "magnates-media-crafts.json"), "utf8")) as { allowedOutside?: number }).allowedOutside ?? 0; } catch { return 0; } };
 
 /** A film passes when nothing is far beyond the channel's whole range and it has no more measures outside the channel's
@@ -23,7 +23,9 @@ export function verdictOf(gaps: Gap[], allowed = 0): { pass: boolean; out: Gap[]
   const soft = live.filter((g) => g.outside && !g.extreme && !isBar(g));
   return { pass: hard.length === 0 && soft.length <= allowed, out: [...hard, ...soft] };
 }
-const say = (g: Gap) => `${g.craft} ${g.measure}: ${g.ours} (channel ${g.channel.p90 != null ? `${g.channel.p10}–${g.channel.p90}` : g.channel.p10 != null ? `bar ${g.channel.p10}` : g.channel.p50})`;
+// each failing measure names what it counts and the moments behind it (crafts.py WHERE/WHY): fixes go there, not guessed
+const at = (w: unknown[] | undefined) => (w?.length ? ` at ${w.slice(0, 6).map((x) => (typeof x === "object" && x && "t" in x ? (x as { t: number }).t : Array.isArray(x) ? `${x[0]}–${x[1]}` : x)).join(", ")} s` : "");
+const say = (g: Gap) => `${g.craft} ${g.measure}: ${g.ours} (channel ${g.channel.p90 != null ? `${g.channel.p10}–${g.channel.p90}` : g.channel.p10 != null ? `bar ${g.channel.p10}` : g.channel.p50})${at(g.where)}`;
 
 /** Preflight: the last draft comparison (film-tools render --draft, then film-tools compare). */
 export function craftsVerdict(job: string): { pass: boolean; detail: string } {

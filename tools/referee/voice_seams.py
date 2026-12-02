@@ -52,7 +52,7 @@ def dead_air(x):
         if d < q and st is None: st = i
         if d >= q and st is not None:
             L = (i - st) * 0.005
-            if 0.7 <= L < 2.0 and st > 0: out.append(round(st * 0.005, 2))
+            if 0.7 <= L < 2.0 and st > 0: out.append((round(st * 0.005, 2), round(L, 2)))
             st = None
     return out
 
@@ -71,7 +71,11 @@ def seams(x):
 
 if __name__ == "__main__":
     s = seams(load(sys.argv[1]))
-    ok = not s["silences"] and not s["hard"] and not s["fragments"] and len(s["dead_air"]) <= 2
+    # dead air: one pause of 1.0–2.0 s inside a chapter fails (fault injection, 2026-12-01: a single 1.2 s pause passed the
+    # old "≤ 2" rule); pauses of 0.7–1.0 s are allowed twice (the channel's longest pauses reach ~0.6 s)
+    long_air = [d for d in s["dead_air"] if d[1] >= 1.0]
+    ok = not s["silences"] and not s["hard"] and not s["fragments"] and not long_air and len(s["dead_air"]) <= 2
+    s["dead_air"] = [d[0] for d in s["dead_air"]]
     if "--json" in sys.argv: print(json.dumps({"pass": ok, "silences": len(s["silences"]), "hard": len(s["hard"]), "fragments": len(s["fragments"]), "dead_air": len(s["dead_air"]), "at": sorted(s["silences"] + s["hard"] + s["fragments"] + s["dead_air"])[:12]}))
     else: print(f"{'PASS' if ok else 'FAIL'} voice seams: {len(s['silences'])} digital-silence gap(s), {len(s['hard'])} hard cut(s), {len(s['fragments'])} stray fragment(s), {len(s['dead_air'])} dead-air pause(s) of 0.7–2 s (≤ 2){'' if ok else ' at ' + ', '.join(str(t) for t in sorted(s['silences'] + s['hard'] + s['fragments'] + s['dead_air'])[:8]) + ' s'}")
     sys.exit(0 if ok else 2)

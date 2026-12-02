@@ -117,12 +117,14 @@ export async function sceneCheck(job: string, id: string, o: { render?: boolean 
           const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
           const q = spawnSync(py, ["-I", path.join(root, "tools/referee/integrity.py"), "scene", mv, "--json"], { cwd: root, encoding: "utf8" });
           try {
-            const m = JSON.parse((q.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; freezes: number[]; judder_s: number; replay_s: number };
+            const m = JSON.parse((q.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; freezes: number[]; judder_s: number; replay_s: number; broken_signal?: number[]; burnt?: number[][] };
             // a freeze is footage that stopped (a clip that ended): only a scene with video can have one — a held designed
             // frame is a hold, as the channel's are
             const hasVideo = media.some((x) => /^v\//.test(x));
-            if (!hasVideo) m.pass = m.judder_s <= 1 && m.replay_s === 0;
-            add("motion", m.pass, `${hasVideo ? m.freezes.length : 0} freeze(s)${hasVideo && m.freezes.length ? ` at ${m.freezes.join(", ")} s into the scene` : ""}, judder ${m.judder_s} s (≤ 1: a clip slowed to fill the shot), footage replayed ${m.replay_s} s (0: one moment shown twice)${m.pass ? "" : " — use a longer clip or another moment; never slow a clip below 0.85× or replay what was just shown"}`);
+            const bs = m.broken_signal ?? [];
+            const burnt = m.burnt ?? [];
+            if (!hasVideo) m.pass = m.judder_s <= 1 && m.replay_s === 0 && bs.length <= 1 && burnt.length === 0;
+            add("motion", m.pass, `${hasVideo ? m.freezes.length : 0} freeze(s)${hasVideo && m.freezes.length ? ` at ${m.freezes.join(", ")} s into the scene` : ""}, judder ${m.judder_s} s (≤ 1: a clip slowed to fill the shot), footage replayed ${m.replay_s} s (0: one moment shown twice), broken-signal frames ${bs.length}${bs.length ? ` at ${bs.join(", ")} s` : ""} (≤ 1: a colour-split glitch reads as a corrupted file), burnt or washed-out stretches ${burnt.length}${burnt.length ? ` at ${burnt.map((x) => x.join("–")).join(", ")} s` : ""} (0: 2 s or more blown out)${m.pass ? "" : " — use a longer clip or another moment; never slow a clip below 0.85× or replay what was just shown; cut hard instead of a glitch"}`);
           } catch { add("motion", false, `the scene's motion could not be measured: ${(q.stderr ?? "").slice(-160)}`); }
         } else add("motion", false, "the scene's motion render failed");
       }

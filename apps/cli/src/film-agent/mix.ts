@@ -216,7 +216,8 @@ for (const limit of [0.794, 0.708, 0.631]) {
 // the mix's own pauses, measured on what it just wrote (tools/referee/pause_depth.py): a mix whose sound falls to
 // near-silence at pause after pause fails here, the cheapest stage the music exists at (owner, 2026-12-01)
 if (existsSync(outF)) {
-  const pd = spawnSync(process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts/venv/bin/python"), ["-I", path.join(ROOT, "tools/referee/pause_depth.py"), outF], { cwd: ROOT, encoding: "utf8" });
+  const allow = (spec.drops ?? []).map((d) => `${d.from}-${d.to}`).join(",");
+  const pd = spawnSync(process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts/venv/bin/python"), ["-I", path.join(ROOT, "tools/referee/pause_depth.py"), outF, ...(allow ? ["--allow", allow] : [])], { cwd: ROOT, encoding: "utf8" });
   console.log((pd.stdout ?? "").trim());
   if (pd.status !== 0) process.exitCode = 2;
 }

@@ -307,6 +307,92 @@ const cases: Case[] = [
     if (!ok) console.log(`  ! stale ${isStale} fresh ${fresh}`);
     return ok;
   } },
+  { id: "broken-signal", defect: "owner (2026-12-01): hand Uber's 22 glitch transitions (colour split, white bars, 3–5 frames) read as 'the film freezes and then jumps' — no check could see them. A picture with one colour channel pulled sideways against the others, more often than the channel's own films do it, is a broken signal: the scene check, the film's integrity and the fault injection catch it; real footage without it passes", run: async () => {
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const tmp = mkdtempSync(path.join(tmpdir(), "bs-")), clean = path.join(tmp, "clean.mp4"), bad = path.join(tmp, "glitch.mp4");
+    // a moving picture whose colour channels share their edges (a tinted grey fractal zoom), then three 4-frame glitches made
+    // the film's way: red pulled sideways against green and blue (U.tsx Cut g=…). A first detector built to a guess of the
+    // glitch (bars + red/blue split around green) passed the real draft with 0 events; this one found all 20 there.
+    spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "mandelbrot=s=640x360:r=24", "-t", "10", "-vf", "format=gray,format=rgb24,colorchannelmixer=rr=0.9:gg=0.7:bb=0.5", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", clean]);
+    const E = "between(t,2,2.17)+between(t,5,5.17)+between(t,8,8.17)";
+    spawnSync("ffmpeg", ["-v", "error", "-y", "-i", clean, "-vf", `rgbashift=rh=20:enable='${E}'`, "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", bad]);
+    const v = (f: string) => JSON.parse(spawnSync(py, ["-I", "tools/referee/broken_signal.py", f, "--json"], { encoding: "utf8" }).stdout.trim().split("\n").at(-1) ?? "{}") as { pass: boolean; at: number[] };
+    const c = v(clean), b = v(bad);
+    const integ = readFileSync("tools/referee/integrity.py", "utf8"), sc = readFileSync("apps/cli/src/film-agent/scene-check.ts", "utf8"), fi = readFileSync("tools/referee/fault_injection.py", "utf8");
+    const ok = c.pass && c.at.length === 0 && !b.pass && b.at.length === 3 && integ.includes("broken_signal.verdict") && sc.includes("bs.length <= 1") && fi.includes("glitch transitions");
+    if (!ok) console.log(`  ! clean ${JSON.stringify(c.at)} glitched ${JSON.stringify(b.at)}`);
+    rmSync(tmp, { recursive: true, force: true });
+    return ok;
+  } },
+  { id: "sound-events", defect: "fault injection (2026-12-02): a 0.5 s hard mute and a single click in a finished mix passed every check — the sound checks were rates a minute, and one event in a film moves no rate. Each is now found by its moment, against the channel's own films; a drum's attack (a steep rise over 3–4 samples) is not a click", run: async () => {
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const tmp = mkdtempSync(path.join(tmpdir(), "se-"));
+    // 20 s of music-like sound: a tone bed with drum attacks (rises over 4 samples), then a mute at 8 s and a click at 14 s
+    const code = `import numpy as np, wave, sys\nsr=48000; t=np.arange(20*sr)/sr; x=0.2*np.sin(2*np.pi*110*t)+0.005*np.random.default_rng(0).standard_normal(len(t))\nfor k in range(1,20):\n  i=k*sr; x[i:i+4]+=np.linspace(0.1,0.5,4); x[i+4:i+2000]+=0.5*np.exp(-np.arange(1996)/300)\ndef save(y,n):\n  o=wave.open(n,'w'); o.setnchannels(1); o.setsampwidth(2); o.setframerate(sr); o.writeframes((np.clip(y,-1,1)*32767).astype(np.int16).tobytes()); o.close()\nsave(x,sys.argv[1]+'/clean.wav'); y=x.copy(); y[8*sr:int(8.5*sr)]=0; y[14*sr+100:14*sr+148]+=0.9; save(y,sys.argv[1]+'/bad.wav')`;
+    spawnSync(py, ["-I", "-c", code, tmp]);
+    const v = (f: string) => JSON.parse(spawnSync(py, ["-I", "tools/referee/sound_events.py", f, "--json"], { encoding: "utf8" }).stdout.trim().split("\n").at(-1) ?? "{}") as { mutes: number[]; clicks: number[] };
+    const c = v(path.join(tmp, "clean.wav")), b = v(path.join(tmp, "bad.wav"));
+    const near = (xs: number[], t: number) => xs.length === 1 && Math.abs((xs[0] ?? 0) - t) < 0.1;
+    const ok = c.mutes.length === 0 && c.clicks.length === 0 && near(b.mutes, 8) && near(b.clicks, 14) && readFileSync("tools/referee/integrity.py", "utf8").includes("sound_events.events");
+    if (!ok) console.log(`  ! clean ${JSON.stringify(c)} broken ${JSON.stringify(b)}`);
+    rmSync(tmp, { recursive: true, force: true });
+    return ok;
+  } },
+  { id: "replay-not-hold", defect: "fault injection (2026-12-02): a clean minute of hand Uber failed the replay check — two still pictures held under a slow push (406–415, 455–459 s) match themselves 2 s later; the docstring said a replay needs the picture to have moved on, the code never looked. And replays() skipped any clip under 10 s, so the scene check (scenes are 4–9 s) never measured a replay at all", run: async () => {
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const tmp = mkdtempSync(path.join(tmpdir(), "rp-")), still = path.join(tmp, "still.png"), held = path.join(tmp, "held.mp4"), rep = path.join(tmp, "replay.mp4");
+    spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "mandelbrot=s=640x360:r=24", "-frames:v", "1", still]);
+    spawnSync("ffmpeg", ["-v", "error", "-y", "-loop", "1", "-i", still, "-vf", "fps=24,format=yuv420p", "-frames:v", "240", held]);   // a still held 10 s (ffmpeg's zoompan steps in whole pixels: it judders itself)
+    // 9 s: a moving shot, another shot, then the first shot's moment again
+    spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "mandelbrot=s=640x360:r=24", "-f", "lavfi", "-i", "life=s=640x360:r=24:mold=10:ratio=0.5", "-filter_complex", "[0]trim=0:3,setpts=PTS-STARTPTS,format=yuv420p[a];[1]trim=0:3,setpts=PTS-STARTPTS,format=yuv420p[b];[0]trim=0:3,setpts=PTS-STARTPTS,format=yuv420p[c];[a][b][c]concat=n=3:v=1[v]", "-map", "[v]", rep]);
+    const v = (f: string) => JSON.parse(spawnSync(py, ["-I", "tools/referee/integrity.py", "scene", f, "--json"], { encoding: "utf8" }).stdout.trim().split("\n").at(-1) ?? "{}") as { pass: boolean; replay_s: number; judder_s: number };
+    const h = v(held), r = v(rep);
+    const ok = h.replay_s === 0 && h.judder_s === 0 && !r.pass && r.replay_s >= 2;   // a hold is no replay (a 10 s still is a freeze, which the scene check reports on its own)
+    if (!ok) console.log(`  ! held ${JSON.stringify(h)} replay ${JSON.stringify(r)}`);
+    rmSync(tmp, { recursive: true, force: true });
+    return ok;
+  } },
+  { id: "join-never-cuts-a-word", defect: "fault injection (2026-12-02): 150 ms spliced out mid-word passed every check of the finished audio — no silence, no level jump. The narration joins takes with a crossfade sized from the alignment's word times, which drift ±0.5 s, so a join could fade over the end of a word. Every crossfade is now capped at the silence the audio itself shows on both sides", run: async () => {
+    const { joinOverlap, silentEdges } = await import("@opumia/narration");
+    const sr = 44100, tone = (n: number, from: number, to: number) => Float32Array.from({ length: n }, (_, k) => (k >= from && k < to ? 0.3 * Math.sin(k * 0.07) : 1e-4 * Math.sin(k * 1.3)));
+    // a take whose word runs to 50 ms from its end (the alignment said 300 ms of room), and one that starts after 200 ms
+    const prev = tone(sr, 0, sr - Math.round(0.05 * sr)), next = tone(sr, Math.round(0.2 * sr), sr);
+    const roomy = tone(sr, Math.round(0.2 * sr), sr - Math.round(0.3 * sr));   // 200 ms lead, 300 ms tail: a wanted 100 ms is kept
+    const e = silentEdges(prev, sr), ov = joinOverlap(prev, next, Math.round(0.3 * sr), sr);
+    const ok = ov <= Math.round(0.05 * sr) && Math.abs(e.tail - 0.05 * sr) <= 0.011 * sr && joinOverlap(roomy, roomy, Math.round(0.1 * sr), sr) === Math.round(0.1 * sr) && readFileSync("packages/narration/src/directed.ts", "utf8").includes("joinOverlap(prev.audio, t.audio");
+    if (!ok) console.log(`  ! tail ${e.tail} overlap ${ov}`);
+    return ok;
+  } },
+  { id: "footage-jump", defect: "fault injection (2026-12-02): 6 frames skipped mid-shot passed every pixel check — a skip reads like the channel's own fast edits (×4.7 the motion around it, correlation 0.91, inside the clean minute's real cuts). The footage plan refuses it where every cut is known: back-to-back shots of one clip, the second skipping ahead. Hand Uber had one at 543.9 s (0.2 s skipped)", run: async () => {
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const job = mkdtempSync(path.join(tmpdir(), "fp-")); mkdirSync(path.join(job, "src"));
+    writeFileSync(path.join(job, "src", "durs.json"), JSON.stringify({ "v/a.mp4": 30, "v/b.mp4": 30 }));
+    const film = (second: string) => `    <S a={10} b={14}>{V("a", { trim: 2 })}</S>\n    <S a={14} b={18}>${second}</S>\n    <S a={18} b={22}>{V("b", { trim: 0 })}</S>\n`;
+    const run = (body: string) => { writeFileSync(path.join(job, "src", "Film.tsx"), body); return JSON.parse(spawnSync(py, ["-I", "tools/referee/footage_plan.py", job, "--json"], { encoding: "utf8" }).stdout.trim().split("\n").at(-1) ?? "{}") as { pass: boolean; jumps: unknown[] }; };
+    const skip = run(film(`{V("a", { trim: 6.3 })}`)), cont = run(film(`{V("a", { trim: 6 })}`)), other = run(film(`{V("b", { trim: 9 })}`));
+    rmSync(job, { recursive: true, force: true });
+    const ok = !skip.pass && skip.jumps.length === 1 && cont.pass && other.pass;
+    if (!ok) console.log(`  ! skip ${JSON.stringify(skip)} continuous ${JSON.stringify(cont)} other clip ${JSON.stringify(other)}`);
+    return ok;
+  } },
+  { id: "draft-reads-like-the-film", defect: "hand Uber (2026-12-02): preflight passed the crafts on a third-size draft (640 px) while the gate failed the finished film — the text reader upscales every frame to 960 px, and in a 640 px frame it missed a quarter of the words (same film: 213 words on screen a minute at full size, 159 through 640 px, 140 on the draft; the channel's highest 156). The draft must be at least as wide as crafts reads", run: async () => {
+    const r = readFileSync("packages/motion-engine/src/hand/render-film.ts", "utf8"), c = readFileSync("tools/referee/crafts.py", "utf8");
+    const scale = Number((r.match(/DRAFT_SCALE = ([\d.]+)/) ?? [])[1] ?? 0), read = Number((c.match(/scale=(\d+):-2"/) ?? [])[1] ?? 0);
+    const ok = scale > 0 && read > 0 && 1920 * scale >= read && r.includes("draft ? DRAFT_SCALE");
+    if (!ok) console.log(`  ! draft ${1920 * scale} px wide, crafts reads ${read} px`);
+    return ok;
+  } },
+  { id: "where-and-why", defect: "owner (2026-12-01): 'why do you guess a lot instead of finding what's wrong?' — the craft measures gave totals ('dips to black 0.121') with no moments behind them, so every fix was a 45-minute guess; each measure now names what it counts and the moments that make it what it is", run: async () => {
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    // synthetic frames: two dips to black at 5 s and 12 s (offset 100 s) — the measure must name exactly those moments
+    const code = `import sys; sys.path.insert(0,'tools/referee')\nimport numpy as np, crafts as C, json\nfps=12; n=fps*20; F=np.zeros((n,18,32,3),np.float32); rng=np.random.default_rng(0)\ncols=[0.5,0.2,0.7,0.35,0.6]; cuts=[0,5,8,12,16,20]\nfor k in range(5):\n  a,b=cuts[k]*fps,cuts[k+1]*fps; F[a:b]=cols[k]+rng.normal(0,0.01,(b-a,18,32,3))\nfor t in [5,12]:\n  i=t*fps; F[i-3:i]=0.01; F[i:i+2]=np.linspace(0.05,cols[cuts.index(t)],2)[:,None,None,None]\nC.WHERE.clear(); C.T0[0]=100.0; C.transitions(F,fps)\nprint(json.dumps({'dips':C.WHERE.get('share_dip',[]),'why':C.WHY.get('share_dip','')}))`;
+    const r = JSON.parse(spawnSync(py, ["-I", "-c", code], { encoding: "utf8" }).stdout.trim().split("\n").at(-1) ?? "{}") as { dips: number[]; why: string };
+    const near = (t: number) => r.dips.some((d) => Math.abs(d - t) <= 0.5);
+    const cmp = readFileSync("tools/referee/compare.py", "utf8"), cc = readFileSync("apps/cli/src/film-agent/compare-check.ts", "utf8");
+    const ok = r.dips.length === 2 && near(105) && near(112) && r.why.length > 20 && cmp.includes('g["where"]') && cmp.includes("where: ") && cc.includes("at(g.where)");
+    if (!ok) console.log(`  ! dips ${JSON.stringify(r.dips)}`);
+    return ok;
+  } },
   { id: "mix-never-chops", defect: "owner (2026-12-01): a measuring mix hard-muted the music in every pause of 0.22 s to move a drop-out count toward the channel's — it sounded broken, and the owner caught it, not a check. The mix drops music only at phrase breaks of 0.45 s or more, with fades, never into a word; drafts are never named like the film; the gate checks hard mutes, freezes and stutters against the channel's own", run: async () => {
     const mix = readFileSync("apps/cli/src/film-agent/mix.ts", "utf8"), gate = readFileSync("apps/cli/src/film-agent/gate.ts", "utf8");
     const ok = mix.includes("p.to - p.from >= 0.45") && mix.includes("clip((t-") && mix.includes("w.startS - 0.05") && mix.includes('"draft_mix.mp4"') && gate.includes('add("integrity"') && !/volume='if\(\$\{drop/.test(mix);
