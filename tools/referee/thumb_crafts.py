@@ -1,0 +1,173 @@
+"""Thumbnail crafts: every measurable craft of a thumbnail, the same function on the channel's thumbnails and on ours,
+against the channel's own range (owner, 2026-12-02: "do we have all the thumbnail craft of the style reference and how to
+match it?" — the platform had one overall taste score and a few facts in prose; nothing checked a thumbnail craft by craft).
+
+  python -I tools/referee/thumb_crafts.py build                 channel bands → data/referee/magnates-media-thumb-crafts.json
+  python -I tools/referee/thumb_crafts.py check <thumb.jpg> [--json]
+
+Measures (each with its definition in WHY; where = the boxes or faces behind the number):
+  words, text_h, text_area, text_x, text_top, legible_feed, boxed_text      (on-device OCR: the gate's text reader)
+  faces, face_h, face_x, face_top                                           (MTCNN, the likeness detector; p ≥ 0.95, ≥ 6 % tall)
+  sat, luma, contrast, colourfulness, top_hue_share, hues, warm_share      (pixels, 320×180)
+The bar: a measure is outside when ours leaves the channel's 10–90 % band; a thumbnail passes when it has no more measures
+outside than the channel's own thumbnails have (leave one out: allowedOutside) and nothing beyond the channel's whole range.
+"""
+import glob, json, os, re, subprocess, sys
+import numpy as np
+from PIL import Image
+
+ROOT = os.getcwd()
+OUT = os.path.join(ROOT, "data", "referee", "magnates-media-thumb-crafts.json")
+OCR = os.path.join(ROOT, "data", ".cache", "ocr", "ocr")
+FACE_PY = os.environ.get("OPUMIA_FACE_PY", os.path.expanduser("~/.opumia/face-venv/bin/python"))
+CHANNEL = "MagnatesMedia"; OTHERS = ["Logically Answered", "Modern MBA", "How Money Works", "Moon"]
+
+WHY = {
+    "words": "words on the thumbnail (OCR, words of 2+ letters)",
+    "text_h": "height of the biggest line of text, share of the frame height",
+    "text_area": "share of the frame covered by text boxes",
+    "text_x": "horizontal centre of the biggest text (0 left, 1 right)",
+    "text_top": "top edge of the biggest text (0 top, 1 bottom)",
+    "legible_feed": "1 when the biggest text is ≥ 7 px tall at feed size (180 px wide)",
+    "boxed_text": "1 when any line of text sits on a solid block of colour (a box): the ring just outside its letters is one flat colour",
+    "faces": "faces of 6 %+ of the frame height (MTCNN, p ≥ 0.95)",
+    "face_h": "height of the biggest face, share of the frame height (0 = none)",
+    "face_x": "horizontal centre of the biggest face (0.5 when none)",
+    "face_top": "top edge of the biggest face (0 top; 0.5 when none)",
+    "sat": "mean saturation (HSV)",
+    "luma": "mean brightness",
+    "contrast": "standard deviation of brightness",
+    "colourfulness": "Hasler–Süsstrunk colourfulness (rg/yb opponent spread)",
+    "top_hue_share": "share of saturated pixels in the single most common 30° hue",
+    "hues": "30° hues holding ≥ 10 % of the saturated pixels",
+    "warm_share": "share of saturated pixels that are red, orange or yellow",
+}
+KEYS = list(WHY)
+
+
+def ocr(paths):
+    rows = {}
+    for i in range(0, len(paths), 40):
+        r = subprocess.run([OCR, *paths[i:i + 40]], capture_output=True, text=True).stdout
+        for l in r.splitlines():
+            try: j = json.loads(l); rows[j["file"]] = j["boxes"]
+            except Exception: pass
+    return rows
+
+
+def faces(paths):
+    rows = {}
+    for i in range(0, len(paths), 40):
+        r = subprocess.run([FACE_PY, "-I", os.path.join(ROOT, "tools", "thumb", "faces.py"), *paths[i:i + 40]], capture_output=True, text=True).stdout
+        for l in r.splitlines():
+            try: j = json.loads(l); rows[j["file"]] = [x for x in j["faces"] if x["p"] >= 0.95 and x["box"][3] - x["box"][1] >= 0.06]
+            except Exception: pass
+    return rows
+
+
+def boxed(im, b):
+    """a solid block behind the text: the thin ring just outside the letters' box is one flat colour (over a photo it
+    varies). A tight text box is half glyphs, so the inside cannot tell (2026-12-02: a white caption box read 0.39)"""
+    W, H = im.size
+    x0, y0, x1, y1 = b["x0"] * W, b["y0"] * H, b["x1"] * W, b["y1"] * H
+    h = y1 - y0
+    if x1 - x0 < 8 or h < 4: return 0
+    px, py = 0.03 * W, 0.22 * h
+    X0, Y0, X1, Y1 = int(max(0, x0 - px)), int(max(0, y0 - py)), int(min(W, x1 + px)), int(min(H, y1 + py))
+    a = np.asarray(im.crop((X0, Y0, X1, Y1)).convert("L")).astype(np.float32) / 255
+    m = np.ones_like(a, bool); m[int(y0 - Y0) + 1:int(y1 - Y0) - 1, int(x0 - X0) + 1:int(x1 - X0) - 1] = False
+    ring = a[m]
+    if ring.size < 50: return 0
+    med = np.median(ring)
+    return int((np.abs(ring - med) < 0.08).mean() > 0.85)
+
+
+def measure(paths):
+    T, Fc = ocr(paths), faces(paths)
+    out = {}
+    for p in paths:
+        im = Image.open(p).convert("RGB")
+        small = np.asarray(im.resize((320, 180))).astype(np.float32) / 255
+        hsv = np.asarray(im.resize((320, 180)).convert("HSV")).astype(np.float32) / 255
+        r, g, b_ = small[..., 0], small[..., 1], small[..., 2]
+        lum = 0.299 * r + 0.587 * g + 0.114 * b_
+        rg, yb = r - g, 0.5 * (r + g) - b_
+        colourful = float(np.sqrt(rg.std() ** 2 + yb.std() ** 2) + 0.3 * np.sqrt(rg.mean() ** 2 + yb.mean() ** 2))
+        satm = hsv[..., 1] > 0.35
+        hue = (hsv[..., 0][satm] * 360) % 360
+        hist = np.bincount((hue // 30).astype(int), minlength=12)[:12] / max(1, satm.sum())
+        boxes = [x for x in T.get(p, []) if len(re.sub(r"[^A-Za-z]", "", x.get("text", ""))) >= 2]
+        words = sum(len([w for w in x["text"].split() if len(re.sub(r"[^A-Za-z0-9]", "", w)) >= 2]) for x in boxes)
+        big = max(boxes, key=lambda x: x["y1"] - x["y0"]) if boxes else None
+        fs = sorted(Fc.get(p, []), key=lambda x: x["box"][3] - x["box"][1], reverse=True)
+        f0 = fs[0]["box"] if fs else None
+        m = {
+            "words": words,
+            "text_h": round(big["y1"] - big["y0"], 4) if big else 0.0,
+            "text_area": round(sum((x["x1"] - x["x0"]) * (x["y1"] - x["y0"]) for x in boxes), 4),
+            "text_x": round((big["x0"] + big["x1"]) / 2, 3) if big else 0.5,
+            "text_top": round(big["y0"], 3) if big else 0.5,
+            "legible_feed": int(bool(big) and (big["y1"] - big["y0"]) * 101 >= 7),
+            "boxed_text": int(any(boxed(im, x) for x in boxes)),
+            "faces": len(fs),
+            "face_h": round(f0[3] - f0[1], 4) if f0 else 0.0,
+            "face_x": round((f0[0] + f0[2]) / 2, 3) if f0 else 0.5,
+            "face_top": round(f0[1], 3) if f0 else 0.5,
+            "sat": round(float(hsv[..., 1].mean()), 4), "luma": round(float(lum.mean()), 4), "contrast": round(float(lum.std()), 4),
+            "colourfulness": round(colourful, 4), "top_hue_share": round(float(hist.max()) if satm.any() else 0.0, 4),
+            "hues": int((hist >= 0.10).sum()), "warm_share": round(float(hist[[0, 1, 11]].sum() + hist[2] * 0.5), 4),
+        }
+        where = {"words": [x["text"] for x in boxes][:8], "text_h": [big["text"]] if big else [], "boxed_text": [x["text"] for x in boxes if boxed(im, x)],
+                 "faces": [x["box"] for x in fs][:4], "face_h": [f0] if f0 else [], "top_hue_share": [f"{int(np.argmax(hist)) * 30}°"]}
+        out[p] = {"m": m, "where": where}
+    return out
+
+
+def films(channel): return sorted(glob.glob(os.path.join(ROOT, "Reference", channel, "*", "thumbnail.jpg")))
+
+
+def band(vals):
+    v = np.array(vals, dtype=float); return {"p10": float(np.percentile(v, 10)), "p50": float(np.median(v)), "p90": float(np.percentile(v, 90)), "min": float(v.min()), "max": float(v.max())}
+
+
+def outside(m, B): return [k for k in KEYS if not (B[k]["p10"] - 1e-9 <= m[k] <= B[k]["p90"] + 1e-9)]
+
+
+def build():
+    ch = films(CHANNEL); oth = [f for c in OTHERS for f in films(c)]
+    M = measure(ch + oth)
+    chm = [M[f]["m"] for f in ch if f in M]
+    B = {k: band([m[k] for m in chm]) for k in KEYS}
+    other = {k: float(np.median([M[f]["m"][k] for f in oth if f in M])) for k in KEYS}
+    # leave one out: how many measures does each channel thumbnail have outside the band of the others?
+    counts = []
+    for i in range(len(chm)):
+        rest = chm[:i] + chm[i + 1:]
+        Bi = {k: band([m[k] for m in rest]) for k in KEYS}
+        counts.append(len(outside(chm[i], Bi)))
+    allowed = int(np.percentile(counts, 90))
+    rep = {"channel": CHANNEL, "thumbnails": len(chm), "others": len(oth), "band": B, "otherMedian": other, "outsideCounts": counts, "allowedOutside": allowed, "why": WHY}
+    tmp = OUT + ".tmp"; json.dump(rep, open(tmp, "w"), indent=1); os.replace(tmp, OUT)
+    print(f"{len(chm)} channel thumbnails, {len(oth)} others; allowed outside {allowed} (leave-one-out counts p50 {np.median(counts):.0f}, max {max(counts)})")
+    for k in KEYS: print(f"  {k:14s} channel {B[k]['p10']:.3f}–{B[k]['p90']:.3f} (median {B[k]['p50']:.3f})   other channels' median {other[k]:.3f}")
+
+
+def check(p, as_json):
+    rep = json.load(open(OUT)); B = rep["band"]
+    r = measure([p])[p]; m = r["m"]
+    out = outside(m, B); extreme = [k for k in KEYS if m[k] < B[k]["min"] - 1e-9 or m[k] > B[k]["max"] + 1e-9]
+    ok = len(out) <= rep["allowedOutside"] and not extreme
+    res = {"pass": ok, "outside": out, "extreme": extreme, "allowed": rep["allowedOutside"], "measures": m, "where": r["where"],
+           "gaps": [{"measure": k, "why": WHY[k], "ours": m[k], "channel": B[k], "otherMedian": rep["otherMedian"][k], "where": r["where"].get(k, [])} for k in out]}
+    if as_json: print(json.dumps(res, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
+    else:
+        for k in KEYS:
+            flag = "OUT " if k in out else "    "
+            print(f"{flag}{k:14s} ours {m[k]:<8} channel {B[k]['p10']:.3f}–{B[k]['p90']:.3f} (median {B[k]['p50']:.3f}){'  ← ' + WHY[k] if k in out else ''}{'  at ' + str(r['where'].get(k)) if k in out and r['where'].get(k) else ''}")
+        print(f"{'PASS' if ok else 'FAIL'} thumbnail crafts: {len(out)} outside the channel's 10–90 % band (its own thumbnails: at most {rep['allowedOutside']}){'; beyond its whole range: ' + ', '.join(extreme) if extreme else ''}")
+    sys.exit(0 if ok else 2)
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "build": build()
+    else: check(sys.argv[2], "--json" in sys.argv)

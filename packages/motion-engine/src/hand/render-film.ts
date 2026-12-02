@@ -86,11 +86,14 @@ async function renderChunked(out: string, scale: number, concurrency: number): P
   if (process.argv.includes("--plan")) return { chunks: keyed.length, rendered: todo.length, reused: keyed.length - todo.length };
   if (todo.length) {
     // the device scale as renderMedia sets it for its own browser (without it a third-size chunk draws other pixels)
-    const browser = await openBrowser("chrome", { forceDeviceScaleFactor: scale });
+    // a fresh browser every 8 chunks: one browser for every chunk grew until Chrome crashed ("Page crashed!") after
+    // 42 of 62 chunks with swap at 3.4 GB (hand Uber 2026-12-02); finished chunks are kept, so a re-run resumes
+    let browser = await openBrowser("chrome", { forceDeviceScaleFactor: scale }), used = 0;
     try {
       const total = todo.reduce((a, c) => a + c.to - c.from, 0);
       let done = 0;
       for (const c of todo) {
+        if (used++ >= 8) { await browser.close({ silent: true }).catch(() => {}); browser = await openBrowser("chrome", { forceDeviceScaleFactor: scale }); used = 1; }
         const part = path.join(dir, `${c.key}.part.mp4`);
         await renderMedia({ composition: comp, serveUrl: url, codec: "h264", outputLocation: part, crf: CRF, muted: true, concurrency, scale, puppeteerInstance: browser, frameRange: [c.from, c.to - 1], onProgress: ({ renderedFrames }) => { const p = Math.round(((done + renderedFrames) / total) * 100); if (p % 10 === 0) process.stdout.write(`\r  render ${p}%`); } });
         const n = packets(part);

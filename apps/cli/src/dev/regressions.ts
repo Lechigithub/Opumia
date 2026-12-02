@@ -384,6 +384,28 @@ const cases: Case[] = [
     if (!ok) console.log(`  ! draft ${1920 * scale} px wide, crafts reads ${read} px`);
     return ok;
   } },
+  { id: "upload-kit-matches-film", defect: "hand Uber (2026-12-02): the film passed the gate while captions.srt was timed to an earlier narration (last caption 10:52, voice ending 10:34) and UPLOAD.md gave the length as 10:56 with every chapter 1–11 s late — the gate only checked that captions existed. The gate now refuses captions, a length or chapter times that do not match the film", run: async () => {
+    const { uploadKitProblems } = await import("../film-agent/upload-kit.js");
+    const job = mkdtempSync(path.join(tmpdir(), "kit-")); mkdirSync(path.join(job, "src"));
+    writeFileSync(path.join(job, "timed-script.json"), JSON.stringify({ segments: [{ words: [{ startS: 0.4, endS: 1 }, { startS: 98, endS: 99.5 }] }] }));
+    writeFileSync(path.join(job, "src", "Film.tsx"), '    <S a={30.2} b={32}><Chapter n={1} title="One" /></S>\n');
+    const srt = (end: string) => `1\n00:00:00,400 --> 00:00:02,000\nhello\n\n2\n00:01:38,000 --> ${end}\nbye\n`;
+    const kit = (len: string, ch: string) => `**Video:** \`film_16x9.mp4\` (${len}, 16:9, 1920×1080)\n\n00:00 Open\n${ch} Chapter 1: One\n`;
+    writeFileSync(path.join(job, "captions.srt"), srt("00:01:39,500")); writeFileSync(path.join(job, "UPLOAD.md"), kit("1:40", "00:30"));
+    const good = uploadKitProblems(job, 100.4);
+    writeFileSync(path.join(job, "captions.srt"), srt("00:01:58,000")); writeFileSync(path.join(job, "UPLOAD.md"), kit("1:56", "00:41"));
+    const bad = uploadKitProblems(job, 100.4);
+    rmSync(job, { recursive: true, force: true });
+    const ok = good.length === 0 && bad.length === 3 && readFileSync("apps/cli/src/film-agent/gate.ts", "utf8").includes('add("upload_kit"');
+    if (!ok) console.log(`  ! good ${JSON.stringify(good)} bad ${JSON.stringify(bad)}`);
+    return ok;
+  } },
+  { id: "render-cache-fresh-browser", defect: "hand Uber (2026-12-02): the scene cache drew every chunk in one browser, which grew until Chrome crashed ('Page crashed!') after 42 of 62 chunks with swap at 3.4 GB; a fresh browser is opened every 8 chunks, and finished chunks are kept so a re-run resumes (42 reused, the joined draft identical in frames to a one-pass render, ≥ 40 dB on every frame)", run: async () => {
+    const r = readFileSync("packages/motion-engine/src/hand/render-film.ts", "utf8");
+    const ok = /if \(used\+\+ >= 8\)/.test(r) && r.includes("browser = await openBrowser(") && r.includes("renameSync(part, file(c.key))");
+    if (!ok) console.log("  ! the cache can draw every chunk in one browser again, or loses finished chunks");
+    return ok;
+  } },
   { id: "where-and-why", defect: "owner (2026-12-01): 'why do you guess a lot instead of finding what's wrong?' — the craft measures gave totals ('dips to black 0.121') with no moments behind them, so every fix was a 45-minute guess; each measure now names what it counts and the moments that make it what it is", run: async () => {
     const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
     // synthetic frames: two dips to black at 5 s and 12 s (offset 100 s) — the measure must name exactly those moments

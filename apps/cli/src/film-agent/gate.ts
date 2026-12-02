@@ -146,6 +146,11 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
     const i = integrityOfFilm(o.root, film);
     add("integrity", i.pass, i.detail);
   }
+  {
+    const { uploadKitProblems } = await import("./upload-kit.js");
+    const kit = uploadKitProblems(o.job, d);
+    add("upload_kit", kit.length === 0, kit.length ? kit.join("; ") : "captions and the upload kit describe this film (caption times, length, chapter times)");
+  }
   add("review", existsSync(path.join(o.job, "REVIEW.md")), existsSync(path.join(o.job, "REVIEW.md")) ? "REVIEW.md written" : "write REVIEW.md: what worked, what failed, the root cause, what you would do first next time");
 
   const pass = checks.every((c) => c.pass);
