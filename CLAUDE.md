@@ -24,7 +24,10 @@ retired the old pipeline is `docs/PLATFORM-AUDIT.md`. History is never instructi
   - **No AI slop is acceptable.** Every image is inspected at full size (faces, eyes, teeth, hands, lettering, logos,
     crowds); a faked logo is replaced with the real one; anything off-brief is regenerated, never shipped.
   - **A real person** is generated only from their real frame as the reference, keeps their likeness (face match
-    ≥ 0.85 to their real frames) and is never altered in skin tone, features or hair.
+    ≥ 0.85 to their real frames) and is generated with their own skin tone, features and hair. The channel's thumbnail
+    finish may then restyle the whole picture, the face included, as the channel does: painterly retouch, colour grade,
+    rim light (owner, 2026-12-02, after hand Uber's photoreal thumbnail was picked out by 3 of 3 blind judges). The
+    finish never changes features or hair, and the likeness must still hold after it.
   - **The idea is the channel's** (what everyone recognises, fused with one symbol of the twist — see the packaging
     skill), never a layout of parts.
   - **Credited, not labelled:** the thumbnail's credit is marked AI-generated (kind `thumbnail` or `cover`; the gate

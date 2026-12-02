@@ -18,7 +18,11 @@ Whichever way:
   logos, crowds. A faked logo or emblem is replaced with the real one. Anything off-brief is regenerated, never
   shipped.
 - **A real person** is generated only from their real frame as the reference image. Their likeness must hold (face
-  match ≥ 0.85 to their real frames). Never change their skin tone, features or hair, and say so in the prompt.
+  match ≥ 0.85 to their real frames). Generate them with their own skin tone, features and hair, and say so in the
+  prompt. The channel's finish (painterly retouch, colour grade, rim light) is applied to the whole picture afterwards,
+  the face included, exactly as the channel's own thumbnails are finished (owner, 2026-12-02: a smooth photoreal face
+  was the first tell all three blind judges named). The finish never changes features or hair; re-check the likeness
+  after it.
 - **The idea comes first, the channel's way.** Take the thing everyone recognises (the logo, product, mascot, or the
   subject's famous image) and fuse it with ONE symbol of the story's twist, placed on it, in a world built from its
   own colours. It must read in a glance with no words. A layout of parts (a face, an arrow and a wall) is slop
@@ -155,11 +159,15 @@ the **same concept and the same pictures**, re-laid for a tall frame, not squeez
      where the words will go), CONCEPT (the one fused idea: what everyone recognises + one symbol of the twist),
      SUBJECT (who, the one emotion, eye contact, pose, what each hand holds), SCENE (the world behind, in concrete
      colour, light and scale, not mood words), STYLE, CONSTRAINTS.
-   - **Name the reference's look in its own concrete terms, not "cinematic"**: glossy hyper-real editorial
-     photo-illustration; smooth, airbrushed skin with clean specular highlights (the channel's faces are glossy,
-     never gritty or HDR-crunchy, so ask for no harsh pores and no over-sharpening, and never run a clarity finish
-     over a face); hard coloured rim light and crisp cut-out edges; saturated complementary colours filling the frame
-     edge to edge; the hero face large (about 40 % of the height) with one readable emotion.
+   - **Name the reference's look in its own concrete terms, not "cinematic"**: a hyper-detailed painted
+     photo-illustration — every wrinkle, pore and hair strand drawn out in hard local contrast (an HDR "crunch" over
+     the whole picture, the face included), a hard coloured rim light and crisp cut-out edges; saturated complementary
+     colours filling the frame edge to edge (purple against orange, red against blue, green against red, fire); the
+     hero face large (about 40 % of the height) with one strong emotion — anger, a scream, a sneer, rarely a smile;
+     the brand's lettering built into the scene (chrome, gold, the product's own logo), never a flat sticker caption.
+     (2026-12-02: this line used to ask for "smooth, airbrushed, glossy, never HDR-crunchy" faces; hand Uber's
+     thumbnail came out that way and all three blind judges picked it out at 55–84 %, naming the smooth photoreal
+     face first. The channel's own thumbnails — DMC, Gucci, the money films — are the opposite.)
    - **Keep hands simple:** one clear grip each, holding a large flat object, few fingers crossing.
    - **Generate two variants at high quality**, then inspect both at full size zoomed on face, eyes, teeth, hands and
      every surface that could hold marks, and lay the chosen one beside at least six real channel thumbnails at 400 px
@@ -168,8 +176,8 @@ the **same concept and the same pictures**, re-laid for a tall frame, not squeez
    apply its fixes, most important first.
 7. **Inspect it full size** (`inspect_full_size`) — every render or cover you mean to submit, generated or not. The
    whole image and its four quarters at source resolution go to an independent judge: faces, eyes, teeth, hands,
-   lettering (and any word not asked for), logos, crowds, a real person's skin tone, features and hair, anything
-   off-brief. A defect blocks it: regenerate, or cover the fault with real pixels.
+   lettering (and any word not asked for), logos, crowds, a real person's features and hair (a colour grade over the
+   whole picture is the channel's finish, not a fault), anything off-brief. A defect blocks it: regenerate, or cover the fault with real pixels.
 8. **Test it blind** (`imposter_test`, three runs). Each judge sees ONE sheet: ours among seven real thumbnails,
    the corner logo blurred on all. Putting ours on several sheets a judge sees makes it a repeat, and judges call
    repeats genuine (hand Uber, 2026-11-30). Fix what gave it away.
@@ -242,7 +250,7 @@ of a blurred one) and `finish.grain` / `finish.sharpen`. Never blur a background
 ## What you never do
 
 - No AI slop, no Nano Banana, no generated picture of a real person without their real frame as the reference, and
-  no change to a real person's skin tone, features or hair.
+  no change to a real person's features or hair (the channel's finish over the whole picture is allowed).
 - No pictures from photo agencies (Getty, AP, Reuters, Alamy…).
 - No thumbnail text that repeats the title, names someone the film does not, or states a figure the film never says.
 - Never submit a thumbnail you have not rendered, looked at and tested blind.
