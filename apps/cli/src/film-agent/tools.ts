@@ -556,6 +556,25 @@ async function main() {
       console.log(r.lines.join("\n")); console.log(r.better ? "BENCHMARK: better than every earlier film" : "BENCHMARK: not better than the best earlier film yet");
       return;
     }
+    case "timing": {
+      // where this film's time went (stages.jsonl) and how many checked stages passed on their first run
+      const { stageTiming } = await import("./benchmark.js");
+      const t = stageTiming(JOB), m = (x: number) => (x >= 90 ? `${(x / 60).toFixed(1)} min` : `${x} s`);
+      if (!t.rows.length) { console.log("no stages recorded yet (stages.jsonl)"); return; }
+      for (const r of t.rows) console.log(`  ${r.stage.padEnd(30)} ${String(r.runs).padStart(3)}×  ${r.seconds ? m(r.seconds).padStart(9) : "        —"}${r.unknown ? `  (${r.unknown} run(s) without a time)` : ""}`);
+      console.log(`total ${m(t.totalS)} of measured work${t.agentS !== null ? `; the agent's phases ${m(t.agentS)} (they contain the stages above)` : ""}${t.spanS !== null ? `; first to last record ${m(t.spanS)}` : ""}`);
+      console.log(`first pass: ${t.firstPass.passed} of ${t.firstPass.groups} checked stages${t.firstPass.rate === null ? "" : ` (${Math.round(t.firstPass.rate * 100)} %)`}${t.firstPass.missed.length ? `; failed first: ${t.firstPass.missed.join(", ")}` : ""}`);
+      return;
+    }
+    case "predict-miss": {
+      // a check passed preflight and failed the gate: say why (and what now catches it before the render)
+      const check = args.find((a) => !a.startsWith("--")), why = opt("--why");
+      if (!check || !why) { console.log('film-tools predict-miss <check> --why "<why preflight passed it, and what now catches it earlier>"'); process.exitCode = 1; return; }
+      const { explainMiss } = await import("./benchmark.js");
+      if (!explainMiss(ROOT, JOB, check, why)) { console.log(`no recorded miss of ${check} for this film (data/preflight-gate.json)`); process.exitCode = 1; return; }
+      console.log(`recorded why ${check} passed preflight and failed the gate`);
+      return;
+    }
     case "spend": {
       const s = jread<{ before?: number; limit?: number; agentSoFar?: number }>(path.join(JOB, "spend.json"), {});
       console.log(`research + script + narration: $${(s.before ?? 0).toFixed(2)}; agent so far ≈ $${(s.agentSoFar ?? 0).toFixed(2)}; film limit $${(s.limit ?? 0).toFixed(2)}`);
@@ -569,7 +588,17 @@ async function main() {
 void statSync; void dur; void pos;
 // every command ends: a headless browser (screenshot, page reads) or a socket left open would keep the process alive
 // and block the agent's shell (found live on 2026-11-26: screenshots that saved their image and never exited)
+// every command's working time goes to stages.jsonl (film-tools timing), except the stages that record their own
+const SELF_TIMED = new Set(["render", "preflight", "gate", "timing", "benchmark", "spend", "help", "lesson", "predict-miss"]);
+const VERDICT = new Set(["scene-check", "type-check", "type-look", "world-check"]);
+const T0 = Date.now();
 try { await main(); } finally {
+  const wallS = Math.round((Date.now() - T0) / 1000);
+  const selfTimed = cmd !== undefined && SELF_TIMED.has(cmd) && !(cmd === "render" && (opt("--scene") || SCENE || flag("--stills")));
+  if (cmd && !selfTimed && wallS >= 1 && (existsSync(path.join(JOB, "job.json")) || existsSync(path.join(JOB, "src", "Film.tsx")))) {
+    const { recordStage } = await import("../../../../packages/motion-engine/src/hand/stamp.js");
+    recordStage(JOB, { stage: "time", cmd, wallS, ...(VERDICT.has(cmd) ? { pass: !process.exitCode, ...(cmd === "scene-check" ? { scene: args.find((a) => /^s\d{2}$/.test(a)) ?? SCENE } : {}) } : {}) });
+  }
   await import("@opumia/resolver").then((r) => r.closeBrowser()).catch(() => {});
   setTimeout(() => process.exit(process.exitCode ?? 0), 300).unref();
 }

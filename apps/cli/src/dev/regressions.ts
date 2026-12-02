@@ -14,6 +14,7 @@ import { escalationTest } from "./escalation-test.js";
 import { voiceDeliveryTest } from "./voice-delivery-test.js";
 import { blindTest } from "./blind-test.js";
 import { masterTest } from "./master-test.js";
+import { renderCacheTest } from "./render-cache-test.js";
 import { spawnSync } from "node:child_process";
 const script = (f: string, ...args: string[]) => spawnSync("npx", ["tsx", `apps/cli/src/dev/${f}`, ...args], { stdio: "ignore" }).status === 0;
 
@@ -462,8 +463,45 @@ const cases: Case[] = [
     return readFileSync("apps/cli/src/film-agent/gate.ts", "utf8").includes("screenSeconds(");
   } },
   { id: "upload-master", defect: "hand Emma (2026-11-29): the 4K upload master was made by a hand script (parts at 2×, concat, the 1080p mix laid under, Rec.709 tags) the platform did not have — film-tools master must cover the film in parts, keep the gated sound, tag the colour, refuse a stale mix, and catch a wrong size, length drift, missing sound or untagged colour", run: async () => (await masterTest()).length === 0 },
+  { id: "render-cache", defect: "owner (2026-12-02): a fix to one scene cost a full draft render (~11 min) and the final render 35–45 min — the scene cache must re-render only the chunks a change reaches, reuse every chunk of an unchanged film, and join to the one-pass render's length, frame times and pixels frame for frame (synthetic 18 s film, third size)", run: async () => { const f = await renderCacheTest(); for (const x of f) console.log(`  ! ${x}`); return f.length === 0; } },
+  { id: "stage-timing", defect: "owner (2026-12-02): topic to finished film in minutes — no film recorded where its time went or how often a stage passed first time, so speed could not be measured; film-tools timing must total each stage's working time (the agent's phases apart, never added twice) and the first-pass rate", run: async () => {
+    const { stageTiming } = await import("../film-agent/benchmark.js");
+    const job = mkdtempSync(path.join(tmpdir(), "timing-"));
+    const L = (o: object) => JSON.stringify({ at: "2026-12-02T10:00:00Z", ...o });
+    writeFileSync(path.join(job, "stages.jsonl"), [L({ stage: "phase", name: "build", wallS: 900 }), L({ stage: "render", kind: "draft", seconds: 600, wallS: 300 }), L({ stage: "preflight", pass: false, seconds: 120 }), L({ stage: "preflight", pass: true, wallS: 100 }), L({ stage: "time", cmd: "scene-check", scene: "s01", pass: true, wallS: 40 }), L({ stage: "time", cmd: "scene-check", scene: "s02", pass: false, wallS: 40 }), L({ stage: "time", cmd: "scene-check", scene: "s02", pass: true, wallS: 30 }), L({ stage: "gate", pass: true, wallS: 200 }), L({ stage: "render", kind: "full", seconds: 600 })].join("\n") + "\n");
+    const t = stageTiming(job);
+    rmSync(job, { recursive: true, force: true });
+    const row = (s: string) => t.rows.find((r) => r.stage === s);
+    // 300 + 120 + 100 + 40 + 40 + 30 + 200 = 830; the phase's 900 apart; the legacy full render (no wallS) counted as unknown
+    const ok = t.totalS === 830 && t.agentS === 900 && row("preflight")?.seconds === 220 && row("render")?.unknown === 1 && row("render draft")?.seconds === 300 && t.firstPass.groups === 4 && t.firstPass.passed === 2 && t.firstPass.missed.includes("scene-check s02");
+    if (!ok) console.log(`  ! timing ${JSON.stringify({ total: t.totalS, agent: t.agentS, fp: t.firstPass })}`);
+    return ok && readFileSync("apps/cli/src/film-agent/tools.ts", "utf8").includes('case "timing"');
+  } },
+  { id: "preflight-predicts-gate", defect: "owner (2026-12-02): preflight must predict the gate — hand Uber's defects were found by the gate after full renders; every check that passed preflight and then failed the gate is recorded (data/preflight-gate.json) and needs a recorded reason (film-tools predict-miss <check> --why …)", run: async () => {
+    const { recordPrediction, explainMiss, readPredictions, unexplainedMisses } = await import("../film-agent/benchmark.js");
+    const root = mkdtempSync(path.join(tmpdir(), "pg-")), job = path.join(root, "out", "film");
+    mkdirSync(path.join(root, "data"), { recursive: true }); mkdirSync(job, { recursive: true });
+    const L = (o: object) => JSON.stringify({ at: "2026-12-02T10:00:00Z", ...o });
+    writeFileSync(path.join(job, "stages.jsonl"), [L({ stage: "preflight", pass: true, checks: { type: true, referee: true, blind: true, dark_frames: true } }), L({ stage: "gate", pass: false, checks: { type: true, referee: false, blind_film: false, loudness: true } })].join("\n") + "\n");
+    const e = recordPrediction(root, job);
+    const misses = (e?.misses ?? []).map((m) => m.check).sort().join();
+    const before = unexplainedMisses(readPredictions(root)).length;
+    explainMiss(root, job, "referee", "stills at half size scored 0.1 over the film; preflight now scores full-size stills");
+    explainMiss(root, job, "blind_film", "the mocks passed; the film's own stills were not judged before the render");
+    const after = unexplainedMisses(readPredictions(root)).length;
+    rmSync(root, { recursive: true, force: true });
+    const okLogic = misses === "blind→blind_film,referee" && (e?.pairs.length ?? 0) === 3 && before === 2 && after === 0;
+    if (!okLogic) console.log(`  ! predictions ${JSON.stringify({ misses, pairs: e?.pairs, before, after })}`);
+    // the real films: no check may have passed preflight and failed the gate without a recorded reason
+    const open = unexplainedMisses(readPredictions(process.cwd()));
+    for (const m of open) console.log(`  ! passed preflight, failed the gate, no reason: ${m} — film-tools predict-miss <check> --why "…"`);
+    return okLogic && open.length === 0 && readFileSync("apps/cli/src/film-agent/gate.ts", "utf8").includes("recordPrediction(");
+  } },
 ];
 let failed = 0;
+// REGRESS_ONLY=id,id runs just those cases (the summary still counts only what ran)
+const only = process.env.REGRESS_ONLY?.split(",").map((x) => x.trim()).filter(Boolean);
+if (only?.length) cases.splice(0, cases.length, ...cases.filter((c) => only.includes(c.id)));
 for (const c of cases) {
   const ok = await c.run().catch((e: Error) => (console.log(`  ! ${c.id}: ${e.message.slice(0, 120)}`), false));
   if (!ok) failed++;

@@ -122,12 +122,26 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
    minutes. **A full film render refuses to start until a preflight passed for the current sources** (`stamp.ts`;
    `--no-preflight "<reason>"` is logged). The agent never renders on a failed preflight: the planner's session fixes
    it at the source (two tries), else the run stops. Then the render (`packages/motion-engine/src/hand/render-film.ts`)
-   → `picture.mp4`; a draft `mix.json` from the plan's marks and builders' hit points (`sound-draft.ts`). **Hand films
+   → `picture.mp4`, through the **scene cache** (`hand/chunks.ts`, `<job>/render-cache/`): a whole film (draft or
+   final) is cut into chunks of ≥ 8 s at scene starts; each chunk is keyed by everything its frames depend on (render
+   settings, the shared code and craft components, the `Film.tsx` scene lines and scene files whose window ± 1 s
+   reaches it, the media their code names by path, stem or template prefix, size|mtime); only changed chunks are drawn
+   — each over its frame range of the WHOLE composition, so crossfades, whips and tears across a cut are drawn exactly
+   as in one pass — and all are joined by stream copy (concat demuxer, a keyframe at every chunk start), frame count
+   checked. Proof (`dev/render-cache-test.ts`): the join matches a one-pass render frame for frame (≥ 65 dB at crf 1;
+   ≥ 50 dB at crf 18, the two encodes' own noise), an edited scene re-draws only its chunks. A picture swapped under a
+   name the code never spells is not seen: `--fresh`. `--plan` says what would be drawn; `--one-pass` is the old
+   render; concurrency is capped at 3. A draft `mix.json` from the plan's marks and builders' hit points (`sound-draft.ts`). **Hand films
    follow the same order** (plan, mocks, blind, scenes, preflight, one render, gate) — hand Uber skipped the blind
    check on mocks and was picked out by three of three judges after three renders. Every lesson names the check that
    enforces it (`film-tools lesson … --check <id>` or `--open "<why>"`; the regression suite refuses an untagged one);
    audit: `docs/LESSON-CHECKS.md`. Every render, preflight, gate run and blind verdict is logged in
-   `<job>/stages.jsonl`; `film-tools benchmark` records the film in `data/benchmarks.json` against the best earlier one
+   `<job>/stages.jsonl` with its working time (`wallS`; also the story stages, the agent's phases and every other
+   film-tools command), and each preflight and gate run with every check's verdict. `film-tools timing` prints time
+   per stage, the total and the **first-pass rate** (checked stages whose first run passed). After each gate run
+   `data/preflight-gate.json` pairs its verdicts with the last preflight's on the same checks; a check that passed
+   preflight and failed the gate needs `film-tools predict-miss <check> --why "…"` (the regression suite fails on an
+   unexplained one). `film-tools benchmark` records the film (with its time and first-pass rate) in `data/benchmarks.json` against the best earlier one
    (baseline: hand Uber, seven full renders, blind failed at 45 %). A rebuild names the film it replaces in `job.json`
    (`"versionOf"`): the signature, type look and referee then leave that film out (its shared footage is not scored
    in-sample). A hand film's mocks: `film-tools blind --source` (its source as stills at the judged times). The still checks cannot see
@@ -170,7 +184,7 @@ look for every film or name an earlier film of ours as the model.
 `ref` (list / watch / similar / technique / beats — the channel's real shots, held-back films hidden; `beats` maps a twin film and sets ours beside it), `watch`, `press`,
 `clip` (≤ 8.5 s, muted, logged; a moment a recent film used is refused), `screenshot`, `commons`, `stock`,
 `stock-get`, `films` (public-domain), `credit`, `cutout`, `depth`, `render`, `referee`, `rank`, `scene-check`,
-`beds` / `sfx` (licensed and off cooldown only), `mix`, `type-check`, `type-look` (the gate's 60 times from stills), `world-check`, `blind` (`--no-judges` writes a judge packet for judges with no API key) / `blind-score`, `preflight` (no full render until it passes), `gate`, `benchmark` (the film against the best earlier one), `master` (the 2× upload master, after the gate, on the owner's word), `taste` (thumbnail taste), `lesson`, `spend`.
+`beds` / `sfx` (licensed and off cooldown only), `mix`, `type-check`, `type-look` (the gate's 60 times from stills), `world-check`, `blind` (`--no-judges` writes a judge packet for judges with no API key) / `blind-score`, `preflight` (no full render until it passes), `gate`, `benchmark` (the film against the best earlier one), `timing` (time per stage, first-pass rate), `predict-miss` (why a check passed preflight and failed the gate), `master` (the 2× upload master, after the gate, on the owner's word), `taste` (thumbnail taste), `lesson`, `spend`.
 
 ### Checks
 | Where | Checks |
@@ -242,7 +256,8 @@ pnpm opumia index-library                 # → data/library-index.json (increme
 pnpm opumia profile-audio                 # → data/audio-profile.json
 pnpm opumia build-reference-index         # → data/reference-index/ (SigLIP, ~4 h)
 pnpm opumia build-exemplars --channel magnates-media
-npx tsx apps/cli/src/dev/regressions.ts   # the regression suite (offline, no API)
+npx tsx apps/cli/src/dev/regressions.ts   # the regression suite (offline, no API; REGRESS_ONLY=id,id for some)
+npx tsx apps/cli/src/dev/render-cache-test.ts [--keys | --force]   # the scene cache (one small third-size render)
 npx tsx apps/cli/src/dev/film-agent-test.ts
 npx tsx apps/cli/src/dev/thumb-generate-test.ts  # generated packaging, mocked generator (offline)
 ~/lechi_tts/venv/bin/python -I tools/world/type_look.py check <name> <film.mp4>

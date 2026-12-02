@@ -225,7 +225,7 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
   const env: Record<string, string | undefined> = { ...Object.fromEntries(ENV_PASS.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])), ANTHROPIC_API_KEY: key, PATH: `${path.join(job, ".bin")}:${process.env.PATH}`, FILM_JOB: job, OPUMIA_ROOT: o.root, FILM_CHANNEL: o.channel };
   const ctx: Ctx = { o, env, spent: { usd: 0 }, budget, before, log };
   const phases: Record<string, { seconds: number; usd: number }> = {};
-  const phase = async <T>(name: string, f: () => Promise<T>): Promise<T> => { const s = Date.now(), u = ctx.spent.usd; log(`[${name}]`); const r = await f(); phases[name] = { seconds: Math.round((Date.now() - s) / 1000), usd: Math.round((ctx.spent.usd - u) * 100) / 100 }; return r; };
+  const phase = async <T>(name: string, f: () => Promise<T>): Promise<T> => { const s = Date.now(), u = ctx.spent.usd; log(`[${name}]`); const r = await f(); phases[name] = { seconds: Math.round((Date.now() - s) / 1000), usd: Math.round((ctx.spent.usd - u) * 100) / 100 }; (await import("../../../../packages/motion-engine/src/hand/stamp.js")).recordStage(job, { stage: "phase", name, wallS: phases[name]!.seconds, usd: phases[name]!.usd }); return r; };
   let pass = false;
 
   if (o.solo) {
