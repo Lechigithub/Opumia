@@ -485,7 +485,7 @@ async function main() {
     case "master": {
       // the upload master at 2× (hand Emma, 2026-11-29): only of the gated film, in parts, resumable
       const { runMaster } = await import("./master.js");
-      const r = await runMaster({ root: ROOT, job: JOB, scale: Number(opt("--scale") ?? 2), partS: Number(opt("--part") ?? 150), concurrency: Number(opt("--concurrency") ?? 4) });
+      const r = await runMaster({ root: ROOT, job: JOB, scale: Number(opt("--scale") ?? 2), partS: Number(opt("--part") ?? 150), concurrency: Number(opt("--concurrency") ?? 4), cloud: args.includes("--cloud") });
       console.log(r.ok ? `MASTER READY: ${r.out}` : `MASTER NOT READY: ${r.problems.join("; ")}`);
       process.exitCode = r.ok ? 0 : 2;
       return;

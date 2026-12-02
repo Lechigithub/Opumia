@@ -2,7 +2,7 @@
 // 9:16 → 2160×3840) in parts (a long film rendered whole crashes the page near the end), the parts joined without
 // re-encoding, the gated mix laid under it unchanged, Rec.709 tagged in the bitstream, web-optimised, then checked.
 // Measured on Emma (10:03): about 10 s of render per film second at --concurrency 4 on the owner's Mac, 1.09 GB.
-//   film-tools master [--scale 2] [--part 150] [--concurrency 4]   → film_16x9_4k.mp4 / film_9x16_4k.mp4
+//   film-tools master [--scale 2] [--part 150] [--concurrency 4] [--cloud: drawn on Modal in parallel, paid]   → film_16x9_4k.mp4 / film_9x16_4k.mp4
 import { spawnSync } from "node:child_process";
 import { existsSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -48,7 +48,7 @@ export function joinMaster(o: { job: string; parts: string[]; film: string; out:
   return { ok: true };
 }
 
-export async function runMaster(o: { root: string; job: string; scale?: number; partS?: number; concurrency?: number; log?: (s: string) => void }): Promise<{ ok: boolean; out: string; problems: string[] }> {
+export async function runMaster(o: { root: string; job: string; scale?: number; partS?: number; concurrency?: number; cloud?: boolean; log?: (s: string) => void }): Promise<{ ok: boolean; out: string; problems: string[] }> {
   const log = o.log ?? console.log, scale = o.scale ?? 2, fr = frameOf(o.job), film = filmPath(o.job);
   const out = path.join(o.job, fr.film.replace(/\.mp4$/, `_${scale === 2 ? "4k" : `x${scale}`}.mp4`));
   if (!existsSync(film)) return { ok: false, out, problems: [`no ${fr.film} — mix and pass the gate first`] };
@@ -57,7 +57,15 @@ export async function runMaster(o: { root: string; job: string; scale?: number; 
   const base = probe(film);
   if (!base) return { ok: false, out, problems: [`${fr.film} could not be read`] };
   const parts: string[] = [];
-  for (const [a, b] of masterParts(base.seconds, o.partS ?? 150)) {
+  // --cloud: the whole master through the scene cache, its chunks drawn on Modal in parallel (minutes, not ~4 h; paid)
+  if (o.cloud) {
+    const f = path.join(o.job, `master_${scale}x_cloud.mp4`), t = Date.now();
+    const r = spawnSync("npx", ["tsx", path.join(o.root, "packages/motion-engine/src/hand/render-film.ts"), o.job, "--cloud", "--scale", String(scale), "--out", path.basename(f), "--no-preflight", "upload master of the gated film"], { cwd: o.root, encoding: "utf8", stdio: ["ignore", "inherit", "pipe"], maxBuffer: 1 << 26 });
+    if (r.status !== 0 || !existsSync(f)) return { ok: false, out, problems: [`cloud render failed: ${(r.stderr ?? "").slice(-600)}`] };
+    log(`rendered in the cloud in ${Math.round((Date.now() - t) / 60000)} min`);
+    parts.push(f);
+  }
+  for (const [a, b] of o.cloud ? [] : masterParts(base.seconds, o.partS ?? 150)) {
     const f = path.join(o.job, `master_${scale}x_${a}-${b}.mp4`);
     parts.push(f);
     // a part already rendered is kept, so a stopped master resumes where it was

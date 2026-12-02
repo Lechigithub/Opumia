@@ -30,7 +30,7 @@ const BACKUP = /\.(v\d+|bak|old)\.(tsx?|jsx?)$|\.(before|split|smooth)[\w-]*\.ts
 
 export interface Window { line: number; from: number; to: number }
 export interface Chunk { i: number; from: number; to: number }  // frames [from, to)
-export interface RenderSettings { width: number; height: number; fps: number; durationInFrames: number; scale: number; crf: number; codec: string; remotion: string }
+export interface RenderSettings { width: number; height: number; fps: number; durationInFrames: number; scale: number; crf: number; codec: string; remotion: string; host?: string }
 
 /** The single-line scene elements of Film.tsx and the frames each covers (± marginS for what reaches past its window). */
 export function filmWindows(filmCode: string, marginS = 1): Window[] {

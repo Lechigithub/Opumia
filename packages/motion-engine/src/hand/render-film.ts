@@ -7,7 +7,8 @@
 //   a whole film (picture.mp4, or draft.mp4 with --draft) renders through the scene cache (chunks.ts, <job>/render-cache/):
 //   only chunks whose sources changed are drawn, the rest reused, all joined by stream copy. --plan: say which chunks
 //   would be drawn and stop; --fresh: draw every chunk; --one-pass: the old single render; --chunk-s N: shortest chunk
-//   (default 8 s); --concurrency ≤ 3
+//   (default 8 s); --concurrency ≤ 3; --cloud: draw the missing chunks on Modal in parallel (paid, the owner's word first;
+//   --cloud-local runs the same flow here, for the offline test)
 import path from "node:path";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
@@ -76,7 +77,11 @@ async function renderChunked(out: string, scale: number, concurrency: number): P
   const filmFile = path.join(job, "src", "Film.tsx");
   const chunks = chunkPlan(existsSync(filmFile) ? readFileSync(filmFile, "utf8") : "", comp.durationInFrames, { minS: Number(arg("--chunk-s") ?? 8) });
   const remotionVersion = (JSON.parse(readFileSync(path.join(here, "..", "..", "node_modules", "remotion", "package.json"), "utf8")) as { version: string }).version;
-  const keyed = chunkKeys(job, chunks, { width: comp.width, height: comp.height, fps: comp.fps, durationInFrames: comp.durationInFrames, scale, crf: CRF, codec: "h264", remotion: remotionVersion }, { craftDir: path.join(here, "..", "remotion") });
+  // --cloud: the missing chunks are drawn on Modal (tools/cloud/modal_render.py), in parallel; a paid run, on the owner's
+  // word. Linux Chrome may draw a hair differently from the Mac's, so cloud chunks get keys of their own and a film is
+  // never joined from both
+  const cloud = process.argv.includes("--cloud");
+  const keyed = chunkKeys(job, chunks, { width: comp.width, height: comp.height, fps: comp.fps, durationInFrames: comp.durationInFrames, scale, crf: CRF, codec: "h264", remotion: remotionVersion, ...(cloud ? { host: "modal" } : {}) }, { craftDir: path.join(here, "..", "remotion") });
   const dir = path.join(job, "render-cache");
   await mkdir(dir, { recursive: true });
   const file = (k: string) => path.join(dir, `${k}.mp4`);
@@ -84,7 +89,21 @@ async function renderChunked(out: string, scale: number, concurrency: number): P
   const todo = keyed.filter((c) => fresh || !existsSync(file(c.key)) || packets(file(c.key)) !== c.to - c.from);
   console.log(`scene cache: ${keyed.length} chunks, ${keyed.length - todo.length} reused, ${todo.length} to render${todo.length ? ` (${todo.map((c) => `${(c.from / comp.fps).toFixed(1)}–${(c.to / comp.fps).toFixed(1)} s`).join(", ")})` : ""}`);
   if (process.argv.includes("--plan")) return { chunks: keyed.length, rendered: todo.length, reused: keyed.length - todo.length };
-  if (todo.length) {
+  if (todo.length && cloud) {
+    const manifest = path.join(dir, `cloud-${process.pid}.json`);
+    writeFileSync(manifest, JSON.stringify({ job: path.basename(job), bundle: url, public: path.join(job, "public"), chunks: todo.map((c) => ({ from: c.from, to: c.to, key: c.key })), scale, crf: CRF, concurrency: Number(arg("--cloud-tabs") ?? 4), remotion: remotionVersion, out_dir: dir }));
+    const py = process.env.OPUMIA_MODAL_PY ?? path.join(process.env.HOME ?? "", ".opumia", "modal-venv", "bin", "python");
+    const r = spawnSync(py, ["-I", path.join(here, "..", "..", "..", "..", "tools", "cloud", "modal_render.py"), manifest, ...(process.argv.includes("--cloud-local") ? ["--local"] : [])], { stdio: ["ignore", "inherit", "inherit"] });
+    await rm(manifest, { force: true });
+    // every chunk that came back is checked and kept (a re-run resumes); a missing or short one fails the render
+    const bad: string[] = [];
+    for (const c of todo) {
+      const part = path.join(dir, `${c.key}.part.mp4`);
+      const n = existsSync(part) ? packets(part) : 0;
+      if (n === c.to - c.from) renameSync(part, file(c.key)); else { await rm(part, { force: true }); bad.push(`${c.from}-${c.to} (${n} frames)`); }
+    }
+    if (bad.length || r.status !== 0) throw new Error(`cloud render: ${bad.length} chunk(s) missing or short: ${bad.slice(0, 5).join(", ")}${r.status ? ` (exit ${r.status})` : ""}`);
+  } else if (todo.length) {
     // the device scale as renderMedia sets it for its own browser (without it a third-size chunk draws other pixels)
     // a fresh browser every 8 chunks: one browser for every chunk grew until Chrome crashed ("Page crashed!") after
     // 42 of 62 chunks with swap at 3.4 GB (hand Uber 2026-12-02); finished chunks are kept, so a re-run resumes

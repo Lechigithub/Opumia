@@ -134,7 +134,7 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
    checked. Proof (`dev/render-cache-test.ts`): the join matches a one-pass render frame for frame (≥ 65 dB at crf 1;
    ≥ 50 dB at crf 18, the two encodes' own noise), an edited scene re-draws only its chunks. A picture swapped under a
    name the code never spells is not seen: `--fresh`. `--plan` says what would be drawn; `--one-pass` is the old
-   render; concurrency is capped at 3. A draft `mix.json` from the plan's marks and builders' hit points (`sound-draft.ts`). **Hand films
+   render; concurrency is capped at 3. `--cloud` draws the missing chunks on Modal in parallel (`tools/cloud/modal_render.py`, its own venv `~/.opumia/modal-venv`; keys `MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET`; paid, the owner's word first; `film-tools master --cloud` for the 4K master); cloud chunks have keys of their own. Offline proof: `dev/cloud-render-test.ts [--render]` (`--cloud-local` runs the same flow here); not yet proven on Modal itself. A draft `mix.json` from the plan's marks and builders' hit points (`sound-draft.ts`). **Hand films
    follow the same order** (plan, mocks, blind, scenes, preflight, one render, gate) — hand Uber skipped the blind
    check on mocks and was picked out by three of three judges after three renders. Every lesson names the check that
    enforces it (`film-tools lesson … --check <id>` or `--open "<why>"`; the regression suite refuses an untagged one);
