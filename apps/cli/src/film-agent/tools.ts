@@ -372,6 +372,21 @@ async function main() {
       process.exitCode = r.pass ? 0 : 2;
       return;
     }
+    case "precheck": {
+      // everything checkable before a render, in seconds: the scene rules, caption timing, and the crafts predicted from
+      // the source against the channel's bands (only those calibrated to track the draft's measures)
+      const { precheck } = await import("./craft-predict.js");
+      const { CRAFT_EXEMPT } = await import("./compare-check.js");
+      const { formatRules } = await import("./scene-rules.js");
+      const r = await precheck(JOB);
+      if (args.includes("--json")) { console.log(JSON.stringify(r, null, 1)); process.exitCode = r.pass ? 0 : 2; return; }
+      console.log(formatRules(r.rules, args.includes("--all") ? 1e6 : 30));
+      console.log(`crafts predicted from source (${r.crafts.filter((c) => c.status === "source").length} calibrated; the rest are render only — film-tools render --draft, then compare):`);
+      for (const c of r.crafts.filter((x) => x.status === "source" || args.includes("--all"))) console.log(`  ${c.status === "source" ? (CRAFT_EXEMPT.has(c.measure) ? "exm " : c.outside ? "OUT " : "in  ") : "    "}${c.measure.padEnd(46)} ${String(c.value).padEnd(8)} channel ${c.band ? `${c.band.p10.toFixed(3)}–${c.band.p90.toFixed(3)}` : "—"}${c.status === "source" ? ` (±${c.err === undefined ? "?" : Math.abs(c.err)})` : " render only"}${c.outside && c.where.length ? ` — where: ${c.where.slice(0, 6).join(", ")}` : ""}${c.outside ? ` — ${c.why}` : ""}`);
+      console.log(r.line);
+      process.exitCode = r.pass ? 0 : 2;
+      return;
+    }
     case "beds": {
       // ranked by the bed head (how like the channel's own beds a bed sounds, voice-blind; build list 6, G3)
       const taste = jread<{ beds?: Array<{ file: string; score: number }> }>(path.join(ROOT, "data", "audio-profile-bed-taste.json"), {});

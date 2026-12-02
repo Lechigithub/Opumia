@@ -5,7 +5,9 @@
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { sceneRules, RULES, gateTimesCopy, gateTypeTimesCopy, type RuleId } from "../film-agent/scene-rules.js";
+import { sceneRules, RULES, gateTimesCopy, gateTypeTimesCopy, loadFilm, type RuleId } from "../film-agent/scene-rules.js";
+import { predict, craftVerdict, precheck, CALIBRATION, craftRows, dataRoot, type CraftRow } from "../film-agent/craft-predict.js";
+import { existsSync, readFileSync } from "node:fs";
 
 type Fx = { film?: string[]; u?: string; durs?: Record<string, number>; length?: number; mix?: unknown; words?: Array<[string, number, number]>; plan?: unknown; scenes?: Record<string, string>; world?: string; seqs?: string[]; job?: unknown };
 
@@ -13,6 +15,9 @@ type Fx = { film?: string[]; u?: string; durs?: Record<string, number>; length?:
 const U = `import React from "react";
 export const Punch: React.FC<{ words: Array<{ t: string; at: number }> }> = ({ words }) => {
   return <div style={{ position: "absolute", color: "#fff" }}>{words.map((w, i) => <span key={i}>{w.t}</span>)}</div>;
+};
+export const Pill: React.FC<{ text: string; at?: number; y?: number; hold?: number }> = ({ text, at = 0, y = 0.18, hold = 999 }) => {
+  return <div style={{ position: "absolute", top: y * 1080, fontSize: 54 }}>{text}</div>;
 };
 export const Ground: React.FC<{ v?: React.ReactNode; lift?: number; children?: React.ReactNode }> = ({ v, lift = 0.66, children }) => {
   return <AbsoluteFill><AbsoluteFill style={{ filter: \`brightness(\${lift}) saturate(1.1)\` }}>{v}</AbsoluteFill>{children}</AbsoluteFill>;
@@ -53,18 +58,20 @@ function job(fx: Fx): string {
     writeFileSync(path.join(j, "src", "Film.tsx"), `import React from "react";\n${Object.keys(fx.scenes ?? {}).map((id) => `import ${id.toUpperCase()} from "./scenes/${id}";`).join("\n")}\nexport const FilmRoot: React.FC = () => (\n  <AbsoluteFill>\n${(fx.seqs ?? []).join("\n")}\n  </AbsoluteFill>\n);\n`);
   } else {
     writeFileSync(path.join(j, "src", "U.tsx"), fx.u ?? U);
-    writeFileSync(path.join(j, "src", "Film.tsx"), `import React from "react";\nimport { Punch, Ground, Look, Cut } from "./U";\n${S}\n${V}\nexport const FilmRoot: React.FC = () => (\n  <Look>\n${(fx.film ?? []).map((l) => `    ${l}`).join("\n")}\n  </Look>\n);\n`);
+    writeFileSync(path.join(j, "src", "Film.tsx"), `import React from "react";\nimport { Punch, Pill, Ground, Look, Cut } from "./U";\n${S}\n${V}\nexport const FilmRoot: React.FC = () => (\n  <Look>\n${(fx.film ?? []).map((l) => `    ${l}`).join("\n")}\n  </Look>\n);\n`);
   }
   writeFileSync(path.join(j, "src", "durs.json"), JSON.stringify(fx.durs ?? (fx.plan ? { "v/s01_a.mp4": 20, "v/s02_b.mp4": 20 } : { "v/a.mp4": 10, "v/b.mp4": 10, "v/c.mp4": 10 })));
   writeFileSync(path.join(j, "mix.json"), JSON.stringify(fx.mix ?? { beds: [{ file: "Library/music/none.mp3", from: 0, to: fx.length ?? 12, inS: 0 }], cues: [], drops: [] }));
-  writeFileSync(path.join(j, "timed-script.json"), JSON.stringify({ durationS: fx.length ?? 12, segments: [{ words: (fx.words ?? []).map(([word, startS, endS]) => ({ word, startS, endS })) }] }));
+  writeFileSync(path.join(j, "timed-script.json"), JSON.stringify({ durationS: fx.length ?? 12, segments: [{ startS: fx.words?.[0]?.[1] ?? 0, endS: fx.words?.at(-1)?.[2] ?? 0, words: (fx.words ?? []).map(([word, startS, endS]) => ({ word, startS, endS })) }] }));
   return j;
 }
 /** The rule's verdict on a fixture: does it fail (a violation of that rule at fail level)? */
-function fails(rule: RuleId, fx: Fx): boolean {
+function fails(rule: RuleId, fx: Fx, level: "fail" | "warn" = "fail"): boolean {
   const j = job(fx);
-  try { return sceneRules(j).violations.some((v) => v.rule === rule && v.level === "fail"); } finally { rmSync(j, { recursive: true, force: true }); }
+  try { return sceneRules(j).violations.some((v) => v.rule === rule && v.level === level); } finally { rmSync(j, { recursive: true, force: true }); }
 }
+function withJob<T>(fx: Fx, fn: (j: string) => T): T { const j = job(fx); try { return fn(j); } finally { rmSync(j, { recursive: true, force: true }); } }
+async function withJobAsync<T>(fx: Fx, fn: (j: string) => Promise<T>): Promise<T> { const j = job(fx); try { return await fn(j); } finally { rmSync(j, { recursive: true, force: true }); } }
 
 /** Three clean shots of 4 s (each its own clip): the base every fault is injected into. */
 const clean = [`<S a={0} b={4}>{V("a", { trim: 0 })}</S>`, `<S a={4} b={8}>{V("b", { trim: 0 })}</S>`, `<S a={8} b={12}>{V("c", { trim: 0 })}</S>`];
@@ -152,6 +159,50 @@ export const sceneRuleCases: Case[] = [
     const words: Array<[string, number, number]> = [["seven", 5.0, 5.6], ["dollars", 5.7, 6.3]];
     const mix = (d: number) => ({ beds: [{ file: "x.mp3", from: 0, to: 12 }], drops: [{ from: d, to: d + 0.8 }] });
     return say("cue_in_word", fails("cue_in_word", { film: clean, words, mix: mix(5.3) }), fails("cue_in_word", { film: clean, words, mix: mix(5.65) }));
+  } },
+  // ---- captions (A)
+  { id: "precheck-caption-timing", defect: `owner (2026-12-02): ${RULES.caption_late}; ${RULES.caption_overlap}; ${RULES.caption_sync}`, run: async () => {
+    const words: Array<[string, number, number]> = [["the", 4.6, 4.8], ["price", 4.8, 5.0], ["was", 5.0, 5.2], ["seven", 5.2, 5.6], ["dollars", 5.7, 6.3]];
+    const cap = (frame: number) => withShot(1, `<S a={4} b={8}>{V("b")}<Pill text="Seven dollars" at={${frame}} y={0.5} /></S>`);
+    const late = say("caption_late", fails("caption_late", { film: cap(72), words }), fails("caption_late", { film: cap(30), words }));
+    const two = (y2: number) => withShot(1, `<S a={4} b={8}>{V("b")}<Pill text="First line" at={0} y={0.5} /><Pill text="Second line" at={10} y={${y2}} /></S>`);
+    const overlap = say("caption_overlap", fails("caption_overlap", { film: two(0.5), words }), fails("caption_overlap", { film: two(0.8), words }));
+    // a caption far from its words is listed (the channel syncs only 25–72 % of its words), never failed
+    const far = withShot(2, `<S a={8} b={12}>{V("c")}<Pill text="Seven dollars" at={48} y={0.5} /></S>`);
+    const sync = fails("caption_sync", { film: far, words }, "warn") && !fails("caption_sync", { film: far, words }) && !fails("caption_sync", { film: cap(30), words }, "warn");
+    if (!sync) console.log("  ! precheck caption_sync: not listed as a warning, or failed");
+    return late && overlap && sync;
+  } },
+  // ---- crafts predicted from source (B)
+  { id: "precheck-craft-prediction", defect: "owner (2026-12-02): every craft measure computable from the source is predicted before the first draft — shot lengths, transitions, words entering, the bed's presence — and set against the channel's band", run: async () => {
+    const fx: Fx = { film: withShot(1, `<S a={4} b={8}>{V("b")}<Punch words={[{ t: "Now", at: 0 }]} /></S>`), mix: { beds: [{ file: "x.mp3", from: 0, to: 12 }], drops: [{ from: 2, to: 4 }] } };
+    const p = withJob(fx, (j) => Object.fromEntries(predict(loadFilm(j)!).map((x) => [x.key, x.value])));
+    const want: Record<string, number> = { median_shot_s: 4, transitions_per_min: 15, text_entries_per_min: 5, bed_presence: 0.833, cuts_per_min: 15 };
+    const bad = Object.entries(want).filter(([k, v]) => Math.abs((p[k] ?? NaN) - v) > 0.01);
+    if (bad.length) console.log(`  ! precheck prediction: ${bad.map(([k, v]) => `${k} ${p[k]} (want ${v})`).join(", ")}`);
+    // the verdict counts only calibrated measures, outside the band
+    const row = (key: string, value: number, status: "source" | "render"): CraftRow => ({ key, measure: key, group: "crafts", value, where: [], why: "", band: { p10: 1, p50: 2, p90: 3 }, outside: value < 1 || value > 3, extreme: value < 0 || value > 4, status });
+    const v1 = craftVerdict([row("a", 9, "source")]), v2 = craftVerdict([row("a", 9, "render"), row("b", 2, "source")]);
+    if (v1.pass || !v2.pass) console.log("  ! precheck verdict: an extreme calibrated measure passed, or a render-only one counted");
+    return bad.length === 0 && !v1.pass && v2.pass;
+  } },
+  { id: "precheck-calibration", defect: "owner (2026-12-02): a crafts prediction is trusted only where it tracked the measured draft — the calibration table must hold on the films it was made on (out/<job>/COMPARE.json, read only)", run: async () => {
+    const bad: string[] = [];
+    for (const [k, c] of Object.entries(CALIBRATION)) if (c.status === "source" && Math.abs(c.err) > c.tol) bad.push(`${k} table`);
+    for (const film of new Set(Object.values(CALIBRATION).flatMap((c) => c.films))) {
+      const dir = path.join(dataRoot(), "out", film), cmp = path.join(dir, "COMPARE.json");
+      if (!existsSync(cmp)) continue;
+      const gaps = (JSON.parse(readFileSync(cmp, "utf8")) as { gaps: Array<{ key?: string; measure: string; ours: number }> }).gaps;
+      for (const r of craftRows(dir).rows) { const c = CALIBRATION[r.key], g = gaps.find((x) => (x.key && x.key === r.key) || x.measure === r.measure); if (c?.status === "source" && g && Math.abs(r.value - g.ours) > c.tol) bad.push(`${film} ${r.key} ${r.value} vs ${g.ours}`); }
+    }
+    if (bad.length) console.log(`  ! precheck calibration no longer holds: ${bad.join("; ")}`);
+    return bad.length === 0;
+  } },
+  { id: "precheck-command", defect: "owner (2026-12-02): one precheck before the first draft — the rules, the captions and the predicted crafts in one verdict", run: async () => {
+    const broken = await withJobAsync({ film: withShot(0, `<S a={0} b={4}>{V("a", { filter: "brightness(1.3)" })}</S>`) }, (j) => precheck(j));
+    const ok = !broken.pass && /^FAIL precheck: 1 rule violation/.test(broken.line) && broken.ms < 5000;
+    if (!ok) console.log(`  ! precheck command: ${broken.line} (${broken.ms} ms)`);
+    return ok;
   } },
 ];
 

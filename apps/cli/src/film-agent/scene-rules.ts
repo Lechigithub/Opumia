@@ -14,8 +14,9 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSy
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { captionRules } from "./craft-predict.js";
 
-export type RuleId = "channel_split" | "brightness_multiply" | "footage_fit" | "black_open" | "transition_length" | "sample_time" | "mix_beds" | "cue_in_word";
+export type RuleId = "channel_split" | "brightness_multiply" | "footage_fit" | "black_open" | "transition_length" | "sample_time" | "mix_beds" | "cue_in_word" | "caption_sync" | "caption_late" | "caption_overlap";
 export type Violation = { rule: RuleId; level: "fail" | "warn"; scene: string; t?: number; at: string; why: string };
 export type RulesResult = { pass: boolean; kind: "hand" | "agent" | "none"; scenes: number; violations: Violation[]; ms: number };
 
@@ -29,6 +30,9 @@ export const RULES: Record<RuleId, string> = {
   sample_time: "a transition landing on one of the gate's sample times, where the film marks them (a shot marked `hard` for that) — a whip or tear on a sampled frame is judged as the film's picture",
   mix_beds: "music that stops where nothing marks it: a gap between beds, beds that only touch (the mix's fades dip them to silence), a bed longer than its file, no bed at the start or end — hand Uber's music gaps at chapter breaks; a silence in the music is a drop in mix.json",
   cue_in_word: "a music edge (a drop starting or ending) inside a spoken word rather than at its onset or in a pause — heard as an edit through the word; effects inside a word are listed, not failed (they ride the cuts, as the channel's do)",
+  caption_sync: "an on-screen word that is also spoken appearing more than 4 s from when it is said — the channel's words sit within 4 s of their line (crafts.py words_synced: channel 0.25–0.72 of on-screen words)",
+  caption_late: "a caption appearing after the sentence that says it has ended",
+  caption_overlap: "two captions on screen at once in one place (same height, near the same x) from different components",
 };
 
 const FPS = 24;
@@ -43,11 +47,11 @@ export const gateTimesCopy = (L: number, n = 60) => Array.from({ length: n }, (_
 export const gateTypeTimesCopy = (L: number, n = 60) => { const D = Math.min(L, 600); return Array.from({ length: n }, (_, i) => Number((D * (0.02 + (0.96 * i) / (n - 1))).toFixed(2))); };
 
 // ---- the film's sources
-type Src = { file: string; rel: string; lines: string[]; text: string; external: boolean; raw: string[] };
-type Comp = { name: string; src: Src; start: number; end: number; props: Map<string, string | null> };
-type Scene = { id: string; a: number; b: number; src: Src; line: number; props: string; body: string; lead: number };
-type Film = { job: string; root: string; kind: "hand" | "agent"; srcs: Src[]; comps: Map<string, Comp>; scenes: Scene[]; length: number; plan?: AgentPlan };
-type AgentPlan = { scenes: Array<{ id: string; from: number; to: number; lead?: number; enter?: string; seen?: string }> };
+export type Src = { file: string; rel: string; lines: string[]; text: string; external: boolean; raw: string[] };
+export type Comp = { name: string; src: Src; start: number; end: number; props: Map<string, string | null> };
+export type Scene = { id: string; a: number; b: number; src: Src; line: number; props: string; body: string; lead: number };
+export type Film = { job: string; root: string; kind: "hand" | "agent"; srcs: Src[]; comps: Map<string, Comp>; scenes: Scene[]; length: number; plan?: AgentPlan };
+export type AgentPlan = { scenes: Array<{ id: string; from: number; to: number; lead?: number; enter?: string; seen?: string }> };
 
 /** Code without its comments (line for line, so line numbers hold): a comment that quotes a defect is not the defect. */
 export function stripComments(text: string): string {
@@ -80,7 +84,7 @@ function components(src: Src): Comp[] {
 }
 
 /** The repository (this file sits at apps/cli/src/film-agent/). */
-const REPO = process.env.OPUMIA_ROOT ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+export const REPO = process.env.OPUMIA_ROOT ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 export function loadFilm(job: string, root = REPO): Film | null {
   const srcDir = path.join(job, "src");
   const plan = jread<AgentPlan | null>(path.join(job, "plan.json"), null);
@@ -122,7 +126,7 @@ export function loadFilm(job: string, root = REPO): Film | null {
 type Site = { src: Src; line: number; scene?: Scene; sure: boolean };
 const sceneOfLine = (film: Film, src: Src, line: number): Scene | undefined =>
   film.kind === "hand" ? film.scenes.find((s) => s.src === src && s.line === line) : film.scenes.find((s) => s.src === src);
-const enclosing = (film: Film, src: Src, line: number): Comp | undefined => [...film.comps.values()].find((c) => c.src === src && c.start <= line && line <= c.end);
+export const enclosing = (film: Film, src: Src, line: number): Comp | undefined => [...film.comps.values()].find((c) => c.src === src && c.start <= line && line <= c.end);
 
 /** The call sites of a component that reach the code, following guard props through wrapping components (a split
  *  drawn only when `g` is set is reached by the shots that pass a non-zero `g`). Unknown expressions count as reached. */
@@ -320,7 +324,7 @@ function footageFit(film: Film): Violation[] {
 
 // ---- rule: black at a shot's open
 /** A component that draws only words (nothing behind them): before its words enter, the frame is the film's black. */
-function wordsOnly(film: Film, name: string): boolean {
+export function wordsOnly(film: Film, name: string): boolean {
   const c = film.comps.get(name);
   if (!c) return false;
   const body = c.src.lines.slice(c.start, c.end + 1).join("\n");
@@ -379,8 +383,8 @@ function blackOpen(film: Film): Violation[] {
 }
 
 // ---- rule: transition length (and the gate's sample times)
-type Seq = { name: string; from: number; dur: number; line: number };
-function sequencesOf(film: Film): Seq[] & { src?: Src } {
+export type Seq = { name: string; from: number; dur: number; line: number };
+export function sequencesOf(film: Film): Seq[] & { src?: Src } {
   const src = film.srcs.find((s) => s.rel === path.join("src", "Film.tsx"));
   const out: Seq[] & { src?: Src } = [];
   if (!src) return out;
@@ -391,7 +395,7 @@ function sequencesOf(film: Film): Seq[] & { src?: Src } {
 
 /** A hand film's transition lengths in frames, read from its own shot component (S / Cut): the tear's head start and the
  *  whip's length are the film's constants, never ours. */
-function handTransitions(film: Film) {
+export function handTransitions(film: Film) {
   const all = film.srcs.map((s) => s.text).join("\n");
   const tear = num(/\(tr \? (\d+) : 0\)/.exec(all)?.[1]) ?? 10, whip = num(/wi \? interpolate\(f, \[0, (\d+)\]/.exec(all)?.[1]) ?? 8;
   const auto = /tear \?\? \(plain/.test(all);  // plain shots get a tear or a whip on their own
@@ -406,7 +410,7 @@ function handTransitions(film: Film) {
     const autoOn = auto && plain && !/\btear=/.test(p);
     return { pre, inside, outF, autoPre: autoOn ? tear : 0, autoInside: autoOn ? whip : 0 };
   };
-  return { of, hardMarks };
+  return { of, hardMarks, tearF: tear, whipF: whip };
 }
 
 function transitionRules(film: Film): Violation[] {
@@ -493,6 +497,7 @@ function mixRules(film: Film): Violation[] {
 const ALL: Array<[RuleId[], (f: Film) => Violation[]]> = [
   [["channel_split"], channelSplit], [["brightness_multiply"], brightnessMultiply], [["footage_fit"], footageFit],
   [["black_open"], blackOpen], [["transition_length", "sample_time"], transitionRules], [["mix_beds", "cue_in_word"], mixRules],
+  [["caption_sync", "caption_late", "caption_overlap"], captionRules],
 ];
 
 /** Every rule on the film, or on one scene (`scene`: an agent scene id, or a hand shot's start time / `@<start>`). */
