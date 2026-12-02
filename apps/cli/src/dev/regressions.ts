@@ -309,6 +309,13 @@ const cases: Case[] = [
     if (!ok) console.log(`  ! stale ${isStale} fresh ${fresh}`);
     return ok;
   } },
+  { id: "thumb-crafts-plus", defect: "owner (2026-12-02): hand Uber's composite thumbnail passed the blind test (22 %) and still sat well below the channel — its soft, unretouched face over a sharper world, flat sticker lettering and calm expression had no measure. Face detail, face sharpness, depth (hero over world), rim light, colour clash and flat lettering must read the right way on known pictures, and the quality judge must fail a thumbnail rated 2+ under on a craft by a majority or under on the whole", run: async () => {
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const r = spawnSync(py, ["-I", "tools/thumb/crafts_plus_test.py"], { encoding: "utf8" });
+    const f = (JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "{}") as { failures?: string[] }).failures;
+    for (const x of f ?? [r.stderr.slice(-300)]) console.log(`  ! ${x}`);
+    return Array.isArray(f) && f.length === 0;
+  } },
   { id: "broken-signal", defect: "owner (2026-12-01): hand Uber's 22 glitch transitions (colour split, white bars, 3–5 frames) read as 'the film freezes and then jumps' — no check could see them. A picture with one colour channel pulled sideways against the others, more often than the channel's own films do it, is a broken signal: the scene check, the film's integrity and the fault injection catch it; real footage without it passes", run: async () => {
     const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
     const tmp = mkdtempSync(path.join(tmpdir(), "bs-")), clean = path.join(tmp, "clean.mp4"), bad = path.join(tmp, "glitch.mp4");

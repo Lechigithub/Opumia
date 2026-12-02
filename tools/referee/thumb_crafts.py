@@ -19,6 +19,7 @@ from PIL import Image
 ROOT = os.getcwd()
 OUT = os.path.join(ROOT, "data", "referee", "magnates-media-thumb-crafts.json")
 OCR = os.path.join(ROOT, "data", ".cache", "ocr", "ocr")
+CROPS = os.path.join(ROOT, "data", ".cache", "thumb-crafts", "faces")
 FACE_PY = os.environ.get("OPUMIA_FACE_PY", os.path.expanduser("~/.opumia/face-venv/bin/python"))
 CHANNEL = "MagnatesMedia"; OTHERS = ["Logically Answered", "Modern MBA", "How Money Works", "Moon"]
 
@@ -41,6 +42,14 @@ WHY = {
     "top_hue_share": "share of saturated pixels in the single most common 30° hue",
     "hues": "30° hues holding ≥ 10 % of the saturated pixels",
     "warm_share": "share of saturated pixels that are red, orange or yellow",
+    "detail": "mean absolute Laplacian of brightness at 640×360 — the painted, retouched 'crunch' over the whole picture",
+    "face_detail": "mean absolute Laplacian inside the biggest face, scaled to 256 px tall — retouch on the hero (0 = no face)",
+    "face_sharp": "Laplacian variance of the biggest face at its own pixel size, per pixel of face height — a soft, low-resolution source reads low",
+    "depth": "face detail over the detail of the ring around it (2–3× the face box): a sharp hero over a softer world (1 = no face)",
+    "rim": "brightness + saturation of a thin band just outside the face box minus the band beyond it — a glow or rim light around the hero",
+    "clash": "share of the second of two dominant hues at least 120° apart (complementary colours fighting), 0 when there is no such pair",
+    "text_flat": "share of the biggest text's box held by its two most common brightness levels — flat graphic lettering high, chrome, gold or 3D low",
+    "expression": "SigLIP 2 probability that the biggest face is intense (screaming, furious, shocked, sneering) rather than calm (0.5 = no face)",
 }
 KEYS = list(WHY)
 
@@ -82,9 +91,64 @@ def boxed(im, b):
     return int((np.abs(ring - med) < 0.08).mean() > 0.85)
 
 
+def lap(a):
+    a = a.astype(np.float32)
+    return np.abs(4 * a[1:-1, 1:-1] - a[:-2, 1:-1] - a[2:, 1:-1] - a[1:-1, :-2] - a[1:-1, 2:])
+
+
+def expressions(crops):
+    py = os.environ.get("OPUMIA_PY", os.path.expanduser("~/lechi_tts/venv/bin/python"))
+    r = subprocess.run([py, "-I", os.path.join(ROOT, "tools", "thumb", "expression.py"), *crops], capture_output=True, text=True).stdout
+    out = {}
+    for l in r.splitlines():
+        try: j = json.loads(l); out[j["file"]] = j.get("intense")
+        except Exception: pass
+    return out
+
+
+def plus(im, f0, boxes, big, hist, satm_any):
+    """the crafts the blind judges named that the statistics above cannot see"""
+    W, H = im.size
+    g = np.asarray(im.convert("L")).astype(np.float32) / 255
+    g640 = np.asarray(im.resize((640, 360)).convert("L")).astype(np.float32) / 255
+    m = {"detail": round(float(lap(g640).mean()), 4)}
+    if f0:
+        x0, y0, x1, y1 = int(f0[0] * W), int(f0[1] * H), int(f0[2] * W), int(f0[3] * H)
+        face = g[max(0, y0):y1, max(0, x0):x1]
+        fh = max(1, y1 - y0)
+        f256 = np.asarray(Image.fromarray((face * 255).astype(np.uint8)).resize((max(8, int(face.shape[1] * 256 / fh)), 256))).astype(np.float32) / 255
+        m["face_detail"] = round(float(lap(f256).mean()), 4)
+        m["face_sharp"] = round(float(lap(face).var() * 1000 / fh), 4)
+        cx, cy, w, h = (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0
+        def ring(a, b):
+            Y, X = np.mgrid[0:H, 0:W]; dx, dy = np.abs(X - cx) / (w / 2), np.abs(Y - cy) / (h / 2); d = np.maximum(dx, dy)
+            return (d >= a) & (d < b)
+        L = lap(g); Lp = np.pad(L, 1)
+        r2 = ring(2.0, 3.0)
+        m["depth"] = round(float(lap(face).mean() / max(1e-4, Lp[r2].mean())), 3) if r2.any() else 1.0
+        hsv = np.asarray(im.convert("HSV")).astype(np.float32) / 255
+        v = g + hsv[..., 1]
+        near, far = ring(1.05, 1.35), ring(1.6, 2.2)
+        m["rim"] = round(float(v[near].mean() - v[far].mean()), 4) if near.any() and far.any() else 0.0
+    else:
+        m.update({"face_detail": 0.0, "face_sharp": 0.0, "depth": 1.0, "rim": 0.0})
+    order = np.argsort(hist)[::-1]
+    a, b = int(order[0]), int(order[1])
+    dist = min(abs(a - b), 12 - abs(a - b)) * 30
+    m["clash"] = round(float(hist[b]) if satm_any and dist >= 120 and hist[b] >= 0.08 else 0.0, 4)
+    if big:
+        bx = g[int(big["y0"] * H):int(big["y1"] * H), int(big["x0"] * W):int(big["x1"] * W)]
+        if bx.size > 50:
+            q = np.bincount(np.clip((bx * 15).astype(int), 0, 15).ravel(), minlength=16)
+            m["text_flat"] = round(float(np.sort(q)[-2:].sum() / q.sum()), 4)
+        else: m["text_flat"] = 0.0
+    else: m["text_flat"] = 0.0
+    return m
+
+
 def measure(paths):
     T, Fc = ocr(paths), faces(paths)
-    out = {}
+    out, crops = {}, {}
     for p in paths:
         im = Image.open(p).convert("RGB")
         small = np.asarray(im.resize((320, 180))).astype(np.float32) / 255
@@ -117,9 +181,16 @@ def measure(paths):
             "colourfulness": round(colourful, 4), "top_hue_share": round(float(hist.max()) if satm.any() else 0.0, 4),
             "hues": int((hist >= 0.10).sum()), "warm_share": round(float(hist[[0, 1, 11]].sum() + hist[2] * 0.5), 4),
         }
+        m.update(plus(im, f0, boxes, big, hist, bool(satm.any())))
+        if f0:
+            W_, H_ = im.size; pad = 0.25
+            crop = im.crop((int(max(0, f0[0] - pad * (f0[2] - f0[0])) * W_), int(max(0, f0[1] - pad * (f0[3] - f0[1])) * H_), int(min(1, f0[2] + pad * (f0[2] - f0[0])) * W_), int(min(1, f0[3] + pad * (f0[3] - f0[1])) * H_)))
+            cf = os.path.join(CROPS, re.sub(r"[^A-Za-z0-9]+", "_", p)[-90:] + ".jpg"); os.makedirs(CROPS, exist_ok=True); crop.save(cf, quality=92); crops[p] = cf
         where = {"words": [x["text"] for x in boxes][:8], "text_h": [big["text"]] if big else [], "boxed_text": [x["text"] for x in boxes if boxed(im, x)],
                  "faces": [x["box"] for x in fs][:4], "face_h": [f0] if f0 else [], "top_hue_share": [f"{int(np.argmax(hist)) * 30}°"]}
         out[p] = {"m": m, "where": where}
+    E = expressions(list(crops.values())) if crops else {}
+    for p in out: out[p]["m"]["expression"] = round(float(E.get(crops.get(p), 0.5) if crops.get(p) else 0.5), 4)
     return out
 
 

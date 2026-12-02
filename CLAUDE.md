@@ -226,6 +226,12 @@ master −12.5 LUFS, limiter, and up to three oversampled (4×) limiter passes a
   layout with 11 faces pasted in (`dev/taste-swaps.ts`, `dev/taste-fair.ts`). Never compare against a channel
   thumbnail's own score (memorised): use `heldOutReal` (the channel's 37 by folds: 3.7–7.9, p10 5.0, median 5.9;
   Nestlé 5.9). AI tests prompted on a channel thumbnail are near-copies of it: score them with that film held out.
+- **Thumbnail crafts and quality** (`tools/referee/thumb_crafts.py`, `tools/thumb/thumb_pair.py`): besides layout and
+  colour, face retouch, face sharpness, depth (hero sharper than its world), rim light, colour clash, flat vs built-in
+  lettering and expression intensity (SigLIP 2, `tools/thumb/expression.py`). The blind test asks "could it pass as
+  theirs?"; the quality judge asks "is it as well made?" — ours among the channel's nearest thumbnails, rated craft by
+  craft; pass = overall within 0.5 and no craft 2+ under by a majority (hand Uber's composite passed blind at 22 % and
+  was still well below the channel's craft).
 - **Script referee** (`tools/referee/script_referee.py`, `agents/script-referee.ts`): two measures on topic-free
   features — human (bars 0.70 under 600 words / 0.90 whole; blocks short scripts only) and channel (0.50 / 0.75).
 - **Type look** (`tools/world/type_look.py`): how a film sets its words (size, position, letter width, capitals,
