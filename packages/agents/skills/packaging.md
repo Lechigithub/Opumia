@@ -53,6 +53,20 @@ Whichever way:
   taken from the subject's own colours (the brand colour, the product, the place).
 - **About two faces in five show a strong expression** — shock, anger, laughter. A calm conference portrait is weak.
 
+## Two blind tests on one thumbnail (hand Uber, 2026-12-02) — read before generating anything
+
+- A smooth photoreal face, a calm smile, a pasted white sticker caption and a soft sunset: picked out 3/3 (median 60 %).
+- The same idea regenerated in the channel's finish (painted HDR crunch, a sneer, cyan against orange, chrome letters
+  in the scene): picked out 3/3 again (median 56 %) — now for HOW it was made: "one fused rendered scene instead of a
+  cut-out composite", glossy generated lettering, a too-clean hand, warped banknotes. Its taste score was 6.0 (above
+  the channel's median), so the taste score cannot see this either; only the blind test can.
+- So: **composite from real pictures first** — the person cut out of their real photo (likeness is then exact), a real
+  photo behind, real objects (banknotes are public domain), our own lettering — then the channel's finish over the
+  whole picture. Generate only a part no real picture can give, and composite it in. Some of the channel's thumbnails
+  carry a boxed two-line title in its lettering: that format is open to us in our own type; its "M" logo never is.
+- Every thumbnail goes through `python -I tools/thumb/thumb_blind.py` (ours among five real ones, three judges) before
+  it is shipped; a pass is not a majority's first pick and a median under 50 %.
+
 ## The idea comes first
 
 The channel's thumbnails are each ONE visual idea in which the subject and the twist are fused into a single image:
