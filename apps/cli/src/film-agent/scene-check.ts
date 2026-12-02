@@ -90,7 +90,11 @@ export async function sceneCheck(job: string, id: string, o: { render?: boolean 
     const share = len ? Math.max(used.reduce((t, x) => t + x.seconds, 0), onScr) / len : 0;
     if (mine.length) add("fair_use_share", share <= 0.27, `real press/film footage drawn so far: ${(share * 100).toFixed(0)} % of the film (≤ 27 %)${share > 0.27 ? ` — over the channel's practice: use fewer seconds of it here (${mine.map((x) => x.file).join(", ")}), or performed stock` : ""}`);
   }
-  if (o.render !== false && code && !code.includes(STUB)) {
+  // the scene rules, from the source in under a second: a broken scene is refused before its render (scene-rules.ts)
+  const { sceneRules, rulesDetail } = await import("./scene-rules.js");
+  const rules = code && !code.includes(STUB) ? sceneRules(job, { scene: id }) : null;
+  if (rules) add("scene_rules", rules.pass, rulesDetail(rules));
+  if (o.render !== false && code && !code.includes(STUB) && rules?.pass !== false) {
     const len = jread<{ seconds: number }>(path.join(job, "src", "length.json"), { seconds: 0 }).seconds;
     const w = sceneWindow(plan, i, len), s = plan.scenes[i]!;
     const ts = [s.from + 0.15, (s.from + s.to) / 2, Math.min(s.to, w.startS + w.frames / FPS) - 0.15].map((t) => t.toFixed(2));

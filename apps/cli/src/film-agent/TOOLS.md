@@ -25,6 +25,15 @@ Eight of the channel's films are held back for the referee and never shown here.
   `scene_<id>.mp4`; times are always film seconds.
 - `film-tools scene-check <id>` — the scene is built, compiles, uses only files that exist and are credited, and is
   not blank at its start, middle and end. Must print `SCENE <id> PASSED`.
+- `film-tools scene-rules [<scene>] [--json] [--all]` — the scene rules, read from the source in about a second (no
+  render): every violation with its scene, film time, file:line and why. They constrain correctness only, never a look:
+  no colour channels split outside a fast move under motion blur; exposure lifted only by a curve (gamma /
+  feComponentTransfer), never `brightness()` above 1 over footage; every clip fits its shot at ≥ 0.85× with no moment
+  replayed, skipped across a cut or looped; no shot opening on black for more than 0.3 s unless marked a dip (`dip` on a
+  hand shot, "from black" in the plan's `enter`); no transition longer than the shots it joins, nor over the gate's
+  sample times where the film marks them (`hard`); beds that run to the next (overlapping ≥ 0.3 s) or a marked drop, no
+  bed longer than its file, no drop starting or ending inside a word. `scene-check` runs them before its render and
+  preflight before its stills: a violation fails both.
 - `film-tools mix` — sound from `mix.json` at the channel's levels, muxed with `picture.mp4` → `film_16x9.mp4`.
   `mix.json`: `{ "beds": [{ "file", "from", "to", "inS" }], "cues": [{ "t", "file", "db" }], "drops": [{ "from", "to" }] }`
 - `film-tools beds` — music beds ranked by how like the channel's own beds they sound (pick past their quiet intros).

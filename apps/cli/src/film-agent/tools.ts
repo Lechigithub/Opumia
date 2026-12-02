@@ -364,6 +364,14 @@ async function main() {
       process.exitCode = r.pass ? 0 : 2;
       return;
     }
+    case "scene-rules": {
+      // the scene rules, read from the source (no render): every violation with its scene, time, line and why
+      const { sceneRules, formatRules } = await import("./scene-rules.js");
+      const r = sceneRules(JOB, { scene: args.find((a) => !a.startsWith("--")) ?? SCENE });
+      console.log(args.includes("--json") ? JSON.stringify(r, null, 1) : formatRules(r, args.includes("--all") ? 1e6 : 60));
+      process.exitCode = r.pass ? 0 : 2;
+      return;
+    }
     case "beds": {
       // ranked by the bed head (how like the channel's own beds a bed sounds, voice-blind; build list 6, G3)
       const taste = jread<{ beds?: Array<{ file: string; score: number }> }>(path.join(ROOT, "data", "audio-profile-bed-taste.json"), {});

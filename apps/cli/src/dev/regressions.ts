@@ -14,6 +14,7 @@ import { escalationTest } from "./escalation-test.js";
 import { voiceDeliveryTest } from "./voice-delivery-test.js";
 import { blindTest } from "./blind-test.js";
 import { masterTest } from "./master-test.js";
+import { sceneRuleCases } from "./scene-rules-test.js";
 import { spawnSync } from "node:child_process";
 const script = (f: string, ...args: string[]) => spawnSync("npx", ["tsx", `apps/cli/src/dev/${f}`, ...args], { stdio: "ignore" }).status === 0;
 
@@ -462,6 +463,7 @@ const cases: Case[] = [
     return readFileSync("apps/cli/src/film-agent/gate.ts", "utf8").includes("screenSeconds(");
   } },
   { id: "upload-master", defect: "hand Emma (2026-11-29): the 4K upload master was made by a hand script (parts at 2×, concat, the 1080p mix laid under, Rec.709 tags) the platform did not have — film-tools master must cover the film in parts, keep the gated sound, tag the colour, refuse a stale mix, and catch a wrong size, length drift, missing sound or untagged colour", run: async () => (await masterTest()).length === 0 },
+  ...sceneRuleCases,  // the scene rules: a synthetic scene breaking each rule fails, the clean one passes (scene-rules-test.ts)
 ];
 let failed = 0;
 for (const c of cases) {

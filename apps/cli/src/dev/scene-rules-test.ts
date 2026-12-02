@@ -1,0 +1,162 @@
+// Fault injection for the scene rules (film-agent/scene-rules.ts): for every rule, a tiny synthetic film whose source
+// breaks it must fail, and the same film made right must pass. No render, no media, no model: sources and JSON only, in
+// a temporary folder. The regression suite runs one case per rule (regressions.ts).
+//   npx tsx apps/cli/src/dev/scene-rules-test.ts
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { sceneRules, RULES, gateTimesCopy, gateTypeTimesCopy, type RuleId } from "../film-agent/scene-rules.js";
+
+type Fx = { film?: string[]; u?: string; durs?: Record<string, number>; length?: number; mix?: unknown; words?: Array<[string, number, number]>; plan?: unknown; scenes?: Record<string, string>; world?: string; seqs?: string[]; job?: unknown };
+
+/** Components a hand film might define (its own, never shared): words, a ground, a cut with a channel split under `g`. */
+const U = `import React from "react";
+export const Punch: React.FC<{ words: Array<{ t: string; at: number }> }> = ({ words }) => {
+  return <div style={{ position: "absolute", color: "#fff" }}>{words.map((w, i) => <span key={i}>{w.t}</span>)}</div>;
+};
+export const Ground: React.FC<{ v?: React.ReactNode; lift?: number; children?: React.ReactNode }> = ({ v, lift = 0.66, children }) => {
+  return <AbsoluteFill><AbsoluteFill style={{ filter: \`brightness(\${lift}) saturate(1.1)\` }}>{v}</AbsoluteFill>{children}</AbsoluteFill>;
+};
+export const Look: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  return <AbsoluteFill><svg width="0" height="0">
+    <filter id="onlyR" colorInterpolationFilters="sRGB"><feColorMatrix type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" /></filter>
+    <filter id="onlyGB" colorInterpolationFilters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" /></filter>
+  </svg>{children}</AbsoluteFill>;
+};
+export const Cut: React.FC<{ g?: number; children: React.ReactNode }> = ({ g = 0, children }) => {
+  const f = useCurrentFrame();
+  if (g && f < g) {
+    const dx = 30;
+    return (
+      <AbsoluteFill>
+        <AbsoluteFill style={{ filter: "url(#onlyR)", transform: \`translateX(\${dx}px)\`, mixBlendMode: "screen" }}>{children}</AbsoluteFill>
+        <AbsoluteFill style={{ filter: "url(#onlyGB)", transform: \`translateX(\${-dx}px)\`, mixBlendMode: "screen" }}>{children}</AbsoluteFill>
+      </AbsoluteFill>
+    );
+  }
+  return <AbsoluteFill>{children}</AbsoluteFill>;
+};
+`;
+const S = `const S: React.FC<{ a: number; b: number; g?: number; xin?: number; wi?: number; wo?: number; hard?: boolean; children: React.ReactNode }> = ({ a, b, g = 0, children }) => <Sequence from={a * 24}><Cut g={g}>{children}</Cut></Sequence>;`;
+const V = `const V = (src: string, o = {}) => <Vid src={\`v/\${src}.mp4\`} {...o} />;`;
+
+function job(fx: Fx): string {
+  const j = mkdtempSync(path.join(tmpdir(), "scene-rules-"));
+  mkdirSync(path.join(j, "src"), { recursive: true });
+  writeFileSync(path.join(j, "src", "length.json"), JSON.stringify({ seconds: fx.length ?? 12 }));
+  if (fx.job) writeFileSync(path.join(j, "job.json"), JSON.stringify(fx.job));
+  if (fx.plan) {
+    mkdirSync(path.join(j, "src", "scenes"), { recursive: true });
+    writeFileSync(path.join(j, "plan.json"), JSON.stringify(fx.plan));
+    for (const [id, code] of Object.entries(fx.scenes ?? {})) writeFileSync(path.join(j, "src", "scenes", `${id}.tsx`), code);
+    writeFileSync(path.join(j, "src", "world.tsx"), fx.world ?? "export const PAL = {};\n");
+    writeFileSync(path.join(j, "src", "Film.tsx"), `import React from "react";\n${Object.keys(fx.scenes ?? {}).map((id) => `import ${id.toUpperCase()} from "./scenes/${id}";`).join("\n")}\nexport const FilmRoot: React.FC = () => (\n  <AbsoluteFill>\n${(fx.seqs ?? []).join("\n")}\n  </AbsoluteFill>\n);\n`);
+  } else {
+    writeFileSync(path.join(j, "src", "U.tsx"), fx.u ?? U);
+    writeFileSync(path.join(j, "src", "Film.tsx"), `import React from "react";\nimport { Punch, Ground, Look, Cut } from "./U";\n${S}\n${V}\nexport const FilmRoot: React.FC = () => (\n  <Look>\n${(fx.film ?? []).map((l) => `    ${l}`).join("\n")}\n  </Look>\n);\n`);
+  }
+  writeFileSync(path.join(j, "src", "durs.json"), JSON.stringify(fx.durs ?? (fx.plan ? { "v/s01_a.mp4": 20, "v/s02_b.mp4": 20 } : { "v/a.mp4": 10, "v/b.mp4": 10, "v/c.mp4": 10 })));
+  writeFileSync(path.join(j, "mix.json"), JSON.stringify(fx.mix ?? { beds: [{ file: "Library/music/none.mp3", from: 0, to: fx.length ?? 12, inS: 0 }], cues: [], drops: [] }));
+  writeFileSync(path.join(j, "timed-script.json"), JSON.stringify({ durationS: fx.length ?? 12, segments: [{ words: (fx.words ?? []).map(([word, startS, endS]) => ({ word, startS, endS })) }] }));
+  return j;
+}
+/** The rule's verdict on a fixture: does it fail (a violation of that rule at fail level)? */
+function fails(rule: RuleId, fx: Fx): boolean {
+  const j = job(fx);
+  try { return sceneRules(j).violations.some((v) => v.rule === rule && v.level === "fail"); } finally { rmSync(j, { recursive: true, force: true }); }
+}
+
+/** Three clean shots of 4 s (each its own clip): the base every fault is injected into. */
+const clean = [`<S a={0} b={4}>{V("a", { trim: 0 })}</S>`, `<S a={4} b={8}>{V("b", { trim: 0 })}</S>`, `<S a={8} b={12}>{V("c", { trim: 0 })}</S>`];
+const withShot = (k: number, line: string) => clean.map((l, i) => (i === k ? line : l));
+
+/** One agent film: two scenes over a 10 s film, a clip each. */
+const agent = (s1: string, s2?: string, extra: Partial<Fx> = {}): Fx => ({
+  length: 10,
+  plan: { scenes: [{ id: "s01", from: 0, to: 5, lead: 0, enter: "cut" }, { id: "s02", from: 5, to: 10, lead: 0.3 }] },
+  scenes: { s01: s1, s02: s2 ?? `export default () => <AbsoluteFill><OffthreadVideo src={staticFile("v/s02_b.mp4")} muted /></AbsoluteFill>;` },
+  seqs: [`    <Sequence from={0} durationInFrames={120} name="s01"><S01 /></Sequence>`, `    <Sequence from={113} durationInFrames={127} name="s02"><S02 /></Sequence>`],
+  ...extra,
+});
+const agentDurs = (j: Fx, durs: Record<string, number>): Fx => ({ ...j, durs });
+
+export type Case = { id: string; defect: string; run: () => Promise<boolean> };
+const say = (id: string, broken: boolean, ok: boolean) => { if (!broken || ok) console.log(`  ! scene-rules ${id}: ${!broken ? "the broken scene passed" : "the clean scene failed"}`); return broken && !ok; };
+
+export const sceneRuleCases: Case[] = [
+  { id: "scene-rules-channel-split", defect: `hand Uber (2026-12-02): ${RULES.channel_split}`, run: async () => {
+    const hand = say("channel_split/hand", fails("channel_split", { film: withShot(1, `<S a={4} b={8} g={4}>{V("b")}</S>`) }), fails("channel_split", { film: clean }));
+    const tint = (blur: boolean) => `export default () => <AbsoluteFill>
+  <AbsoluteFill style={{ mixBlendMode: "screen", transform: \`translateX(18px)\`, filter: "sepia(1) saturate(6) hue-rotate(-50deg)${blur ? " blur(8px)" : ""}" }}><Img src={staticFile("img/s01_a.jpg")} /></AbsoluteFill>
+</AbsoluteFill>;`;
+    const ag = say("channel_split/agent", fails("channel_split", agent(tint(false))), fails("channel_split", agent(tint(true))));
+    return hand && ag;
+  } },
+  { id: "scene-rules-brightness", defect: `hand Uber (2026-12-01): ${RULES.brightness_multiply}`, run: async () => {
+    const lit = say("brightness/literal", fails("brightness_multiply", { film: withShot(0, `<S a={0} b={4}>{V("a", { filter: "brightness(1.3) contrast(1.05)" })}</S>`) }), fails("brightness_multiply", { film: withShot(0, `<S a={0} b={4}>{V("a", { filter: "brightness(0.9) contrast(1.05)" })}</S>`) }));
+    const prop = say("brightness/prop", fails("brightness_multiply", { film: withShot(2, `<S a={8} b={12}><Ground v={V("c")} lift={1.3} /></S>`) }), fails("brightness_multiply", { film: withShot(2, `<S a={8} b={12}><Ground v={V("c")} lift={0.9} /></S>`) }));
+    // a comment quoting the defect is not the defect
+    const note = !fails("brightness_multiply", { film: withShot(0, `<S a={0} b={4}>{V("a")}</S> {/* brightness(1.28) burnt the dashcam */}`) });
+    if (!note) console.log("  ! scene-rules brightness: a comment was read as code");
+    return lit && prop && note;
+  } },
+  { id: "scene-rules-footage-fit", defect: `hand Uber (2026-12-01/02): ${RULES.footage_fit}`, run: async () => {
+    const short = say("footage/hand-short", fails("footage_fit", { film: clean, durs: { "v/a.mp4": 2, "v/b.mp4": 10, "v/c.mp4": 10 } }), fails("footage_fit", { film: clean }));
+    const replay = say("footage/hand-replay", fails("footage_fit", { film: withShot(2, `<S a={8} b={12}>{V("a", { trim: 1 })}</S>`) }), fails("footage_fit", { film: withShot(2, `<S a={8} b={12}>{V("a", { trim: 5.5 })}</S>`) }));
+    const vid = (trim: number, len: number) => `export default () => <AbsoluteFill><OffthreadVideo src={staticFile("v/s01_a.mp4")} startFrom={${trim * 24}} muted /></AbsoluteFill>;\n// len ${len}`;
+    const ag = say("footage/agent-short", fails("footage_fit", agentDurs(agent(vid(2, 5)), { "v/s01_a.mp4": 5, "v/s02_b.mp4": 9 })), fails("footage_fit", agentDurs(agent(vid(0, 5)), { "v/s01_a.mp4": 6, "v/s02_b.mp4": 9 })));
+    const seq = (gap: number) => `export default () => <AbsoluteFill>
+  <Sequence from={0} durationInFrames={48}><OffthreadVideo src={staticFile("v/s01_a.mp4")} startFrom={0} muted /></Sequence>
+  <Sequence from={48} durationInFrames={72}><OffthreadVideo src={staticFile("v/s01_a.mp4")} startFrom={${(2 + gap) * 24}} muted /></Sequence>
+</AbsoluteFill>;`;
+    const jump = say("footage/agent-jump", fails("footage_fit", agentDurs(agent(seq(0.2)), { "v/s01_a.mp4": 20, "v/s02_b.mp4": 9 })), fails("footage_fit", agentDurs(agent(seq(4)), { "v/s01_a.mp4": 20, "v/s02_b.mp4": 9 })));
+    const loop = say("footage/agent-loop", fails("footage_fit", agentDurs(agent(`export default () => <AbsoluteFill><OffthreadVideo src={staticFile("v/s01_a.mp4")} loop muted /></AbsoluteFill>;`), { "v/s01_a.mp4": 20, "v/s02_b.mp4": 9 })), fails("footage_fit", agentDurs(agent(`export default () => <AbsoluteFill><OffthreadVideo src={staticFile("v/s01_a.mp4")} muted /></AbsoluteFill>;`), { "v/s01_a.mp4": 20, "v/s02_b.mp4": 9 })));
+    return short && replay && ag && jump && loop;
+  } },
+  { id: "scene-rules-black-open", defect: `hand Uber (2026-12-02): ${RULES.black_open}`, run: async () => {
+    const gap = say("black/gap", fails("black_open", { film: withShot(1, `<S a={4.5} b={8}>{V("b")}</S>`) }), fails("black_open", { film: withShot(1, `<S a={4.2} b={8}>{V("b")}</S>`) }));
+    const words = say("black/late-words", fails("black_open", { film: withShot(1, `<S a={4} b={8}><Punch words={[{ t: "Late", at: 14 }]} /></S>`) }), fails("black_open", { film: withShot(1, `<S a={4} b={8}><Punch words={[{ t: "Now", at: 3 }]} /></S>`) }));
+    const dip = !fails("black_open", { film: withShot(1, `<S a={4} b={8} dip><Punch words={[{ t: "Title", at: 14 }]} /></S>`) });
+    if (!dip) console.log("  ! scene-rules black_open: a marked dip failed");
+    const fade = (n: number) => `export default () => { const t = useCurrentFrame() / 24; const o = interpolate(t, [0, ${n}], [0, 1]); return <AbsoluteFill style={{ opacity: o }}><Img src={staticFile("img/s02_a.jpg")} /></AbsoluteFill>; };`;
+    const ag = say("black/agent-fade", fails("black_open", agent(`export default () => <AbsoluteFill />;`, fade(1.2))), fails("black_open", agent(`export default () => <AbsoluteFill />;`, fade(0.4))));
+    return gap && words && dip && ag;
+  } },
+  { id: "scene-rules-transition-length", defect: `owner (2026-12-02): ${RULES.transition_length}`, run: async () => {
+    const hand = say("transition/hand", fails("transition_length", { film: [`<S a={0} b={4}>{V("a")}</S>`, `<S a={4} b={5}>{V("b")}</S>`, `<S a={5} b={12} xin={30}>{V("c")}</S>`] }), fails("transition_length", { film: [`<S a={0} b={4}>{V("a")}</S>`, `<S a={4} b={5}>{V("b")}</S>`, `<S a={5} b={12} xin={6}>{V("c")}</S>`] }));
+    // a hand-over longer than the shot it hands to: s02 (15 frames) starts 20 frames before s01 ends
+    const ag = (dur: number) => ({ ...agent(`export default () => <AbsoluteFill />;`), seqs: [`    <Sequence from={0} durationInFrames={120} name="s01"><S01 /></Sequence>`, `    <Sequence from={100} durationInFrames={${dur}} name="s02"><S02 /></Sequence>`] });
+    const agt = say("transition/agent", fails("transition_length", ag(15)), fails("transition_length", ag(140)));
+    return hand && agt;
+  } },
+  { id: "scene-rules-sample-time", defect: `hand Uber (2026-12-01): ${RULES.sample_time}`, run: async () => {
+    // a 60 s film: the gate samples 1.2 s, 2.18 s, … — a whip in from 2.1 s covers 2.18 s; from 2.3 s it covers none
+    const film = (a: number) => [`<S a={0} b={${a}} hard>{V("a")}</S>`, `<S a={${a}} b={60} wi={1}>{V("b")}</S>`];
+    const ok = say("sample_time", fails("sample_time", { film: film(2.1), length: 60, durs: { "v/a.mp4": 10, "v/b.mp4": 70 }, mix: { beds: [{ file: "x.mp3", from: 0, to: 60 }] } }), fails("sample_time", { film: film(2.3), length: 60, durs: { "v/a.mp4": 10, "v/b.mp4": 70 }, mix: { beds: [{ file: "x.mp3", from: 0, to: 60 }] } }));
+    // the copies of the gate's sample times stay equal to the gate's own
+    const { gateTimes } = await import("../film-agent/blind.js");
+    const { gateTypeTimes } = await import("../film-agent/preflight.js");
+    const same = [37, 642.5, 900].every((L) => JSON.stringify(gateTimes(L)) === JSON.stringify(gateTimesCopy(L)) && JSON.stringify(gateTypeTimes(L)) === JSON.stringify(gateTypeTimesCopy(L)));
+    if (!same) console.log("  ! scene-rules sample_time: the copied sample times differ from the gate's");
+    return ok && same;
+  } },
+  { id: "scene-rules-mix-beds", defect: `hand Uber (2026-12-02): ${RULES.mix_beds}`, run: async () => {
+    const beds = [{ file: "Library/music/x.mp3", from: 0, to: 5 }, { file: "Library/music/y.mp3", from: 6, to: 12 }];
+    const gap = say("mix/gap", fails("mix_beds", { film: clean, mix: { beds, drops: [] } }), fails("mix_beds", { film: clean, mix: { beds, drops: [{ from: 5, to: 6, why: "the turn" }] } }));
+    const tail = say("mix/tail", fails("mix_beds", { film: clean, mix: { beds: [{ file: "x.mp3", from: 0, to: 9 }] } }), fails("mix_beds", { film: clean, mix: { beds: [{ file: "x.mp3", from: 0, to: 12 }] } }));
+    const join = (b: number) => ({ beds: [{ file: "x.mp3", from: 0, to: 6 }, { file: "y.mp3", from: b, to: 12 }] });
+    const dip = say("mix/join", fails("mix_beds", { film: clean, mix: join(6) }), fails("mix_beds", { film: clean, mix: join(5.4) }));
+    return gap && tail && dip;
+  } },
+  { id: "scene-rules-cue-in-word", defect: `hand Uber (2026-12-02): ${RULES.cue_in_word}`, run: async () => {
+    const words: Array<[string, number, number]> = [["seven", 5.0, 5.6], ["dollars", 5.7, 6.3]];
+    const mix = (d: number) => ({ beds: [{ file: "x.mp3", from: 0, to: 12 }], drops: [{ from: d, to: d + 0.8 }] });
+    return say("cue_in_word", fails("cue_in_word", { film: clean, words, mix: mix(5.3) }), fails("cue_in_word", { film: clean, words, mix: mix(5.65) }));
+  } },
+];
+
+if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1]))) {
+  let bad = 0;
+  for (const c of sceneRuleCases) { const ok = await c.run(); if (!ok) bad++; console.log(`${ok ? "PASS" : "FAIL"}  ${c.id}`); }
+  process.exit(bad ? 1 : 0);
+}

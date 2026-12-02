@@ -54,6 +54,9 @@ export async function preflight(o: { root: string; job: string; channel: string;
     return finish(o, checks, stamp, t0);
   }
 
+  // 0. the scene rules on the source (seconds): a violation stops preflight before any still is rendered (scene-rules.ts)
+  { const { sceneRules, rulesDetail } = await import("./scene-rules.js"); const r = sceneRules(o.job); add("scene_rules", r.pass, rulesDetail(r)); if (!r.pass) return finish(o, checks, stamp, t0); }
+
   // 1. the gate's own source checks (fair use on screen, credits, no AI, not the channel's, signature object, licences)
   log("  source checks (the gate's own)…");
   checks.push(...(await sourceChecks(o, d)).checks);
