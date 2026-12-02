@@ -28,6 +28,23 @@ Eight of the channel's films are held back for the referee and never shown here.
   `scene_<id>.mp4`; times are always film seconds.
 - `film-tools scene-check <id>` — the scene is built, compiles, uses only files that exist and are credited, and is
   not blank at its start, middle and end. Must print `SCENE <id> PASSED`.
+- `film-tools scene-rules [<scene>] [--json] [--all]` — the scene rules, read from the source in about a second (no
+  render): every violation with its scene, film time, file:line and why. They constrain correctness only, never a look:
+  no colour channels split outside a fast move under motion blur; exposure lifted only by a curve (gamma /
+  feComponentTransfer), never `brightness()` above 1 over footage; every clip fits its shot at ≥ 0.85× with no moment
+  replayed, skipped across a cut or looped; no shot opening on black for more than 0.3 s unless marked a dip (`dip` on a
+  hand shot, "from black" in the plan's `enter`); no transition longer than the shots it joins, nor over the gate's
+  sample times where the film marks them (`hard`); beds that run to the next (overlapping ≥ 0.3 s) or a marked drop, no
+  bed longer than its file, no drop starting or ending inside a word. `scene-check` runs them before its render and
+  preflight before its stills: a violation fails both.
+  Also caption timing: a caption never appears after its sentence has ended, two captions never share one place for
+  more than 0.5 s; a caption more than 4 s from its spoken word is listed (the channel syncs only 25–72 % of its words).
+- `film-tools precheck [--json] [--all]` — everything checkable before a render, in about a second: the scene rules,
+  caption timing, and the crafts predicted from the source (shots, transition props, text `at` times, layers,
+  mix.json, timed-script.json) against the channel's bands, with where and why. Only predictions calibrated against a
+  measured draft count in the verdict (median shot length, transitions a minute, words entering a minute, share of
+  words that move, bed presence, words a sentence; words a minute and pauses are exempt); `--all` also prints the
+  render-only ones. Run it before the first draft; recalibrate with `npx tsx apps/cli/src/dev/craft-predict-calibrate.ts`.
 - `film-tools mix` — sound from `mix.json` at the channel's levels, muxed with `picture.mp4` → `film_16x9.mp4`.
   `mix.json`: `{ "beds": [{ "file", "from", "to", "inS" }], "cues": [{ "t", "file", "db" }], "drops": [{ "from", "to" }] }`
 - `film-tools beds` — music beds ranked by how like the channel's own beds they sound (pick past their quiet intros).

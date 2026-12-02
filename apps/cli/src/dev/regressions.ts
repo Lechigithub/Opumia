@@ -15,6 +15,7 @@ import { voiceDeliveryTest } from "./voice-delivery-test.js";
 import { blindTest } from "./blind-test.js";
 import { masterTest } from "./master-test.js";
 import { renderCacheTest } from "./render-cache-test.js";
+import { sceneRuleCases } from "./scene-rules-test.js";
 import { spawnSync } from "node:child_process";
 const script = (f: string, ...args: string[]) => spawnSync("npx", ["tsx", `apps/cli/src/dev/${f}`, ...args], { stdio: "ignore" }).status === 0;
 
@@ -583,6 +584,7 @@ const cases: Case[] = [
     for (const m of open) console.log(`  ! passed preflight, failed the gate, no reason: ${m} — film-tools predict-miss <check> --why "…"`);
     return okLogic && open.length === 0 && readFileSync("apps/cli/src/film-agent/gate.ts", "utf8").includes("recordPrediction(");
   } },
+  ...sceneRuleCases,  // the scene rules: a synthetic scene breaking each rule fails, the clean one passes (scene-rules-test.ts)
 ];
 let failed = 0;
 // REGRESS_ONLY=id,id runs just those cases (the summary still counts only what ran)
