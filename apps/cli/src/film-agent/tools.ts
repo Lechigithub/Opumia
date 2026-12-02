@@ -502,6 +502,12 @@ async function main() {
       const video = opt("--film") ? path.resolve(JOB, opt("--film")!) : ["draft.mp4", "picture.mp4", "film_16x9.mp4", "film_9x16.mp4"].map((f) => path.join(JOB, f)).find(existsSync);
       const audio = opt("--audio") ? path.resolve(JOB, opt("--audio")!) : ["draft_mix.mp4", "film_16x9.mp4", "film_9x16.mp4"].map((f) => path.join(JOB, f)).find(existsSync);
       if (!video) { console.log("no picture yet — film-tools render --draft (a third-size render for measuring, no preflight needed)"); process.exitCode = 1; return; }
+      { const { pictureSourceAge, soundSourceAge, stale } = await import("./source-age.js");
+        if (stale(video, pictureSourceAge(JOB))) { console.log(`${path.basename(video)} is older than the film's source — render it again (film-tools render --draft): a stale draft measures a film that no longer exists`); process.exitCode = 1; return; }
+        if (audio && stale(audio, Math.max(soundSourceAge(JOB), statSync(video).mtimeMs))) { console.log(`${path.basename(audio)} is older than its picture or sound plan — film-tools mix first`); process.exitCode = 1; return; } }
+      // a mix older than its picture measures the last picture's sound (hand Uber 2026-12-01: a stale draft_mix.mp4 was
+      // compared with a new draft.mp4) — refused
+      if (audio && statSync(audio).mtimeMs < statSync(video).mtimeMs) { console.log(`${path.basename(audio)} is older than ${path.basename(video)} — film-tools mix first`); process.exitCode = 1; return; }
       const { spawnSync: sp } = await import("node:child_process");
       const r = sp(process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts/venv/bin/python"), ["-I", path.join(ROOT, "tools/referee/compare.py"), video, ...(existsSync(path.join(JOB, "timed-script.json")) ? ["--words", path.join(JOB, "timed-script.json")] : []), ...(flag("--source-shots") ? ["--shots", sf] : []), ...(audio ? ["--audio", audio] : []), "--json"], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26 });
       try {

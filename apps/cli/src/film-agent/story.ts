@@ -238,6 +238,15 @@ async function stagesOf(o: StoryOptions, begin: (code: string, name: string) => 
       if (!problems.length) break;
       if (!(await ladders.step(problems, { note: [] })).length) break;
     }
+    // the voice's integrity, here — seconds, before any planning, footage or render is paid for: no seam, no stray
+    // fragment, and every sentence where the timed script says (owner, 2026-12-01: "errors must be caught very fast and
+    // always at a cheaper stage" — hand Uber's seams and drifted word times reached the owner's ears in a draft)
+    {
+      const { voiceIntegrity } = await import("./voice-seams.js");
+      const v = voiceIntegrity(o.root, jobDir);
+      log(`  voice integrity: ${v.pass ? "PASS" : "FAIL"} — ${v.detail}`);
+      if (!v.pass) throw new Error(`the narration failed its integrity checks before planning: ${v.detail}`);
+    }
     await ladders.close(problems);
   }
   if (timed.durationS > maxS || timed.durationS < minS) log(`  ! narration runs ${timed.durationS.toFixed(1)} s against ${minS}–${maxS} s — kept at its natural pace (ladders.jsonl)`);

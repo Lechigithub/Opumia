@@ -102,6 +102,11 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
     const { storedVoiceMeasure } = await import("@opumia/narration");
     const nat = ts.voice?.voiceId && ts.voice.modelId ? await storedVoiceMeasure(path.join(o.root, "data"), ts.voice.voiceId, ts.voice.modelId).catch(() => null) : null;
     if (nat && wpm) add("voice_pace", wpm >= nat.wpm * 0.88 && wpm <= nat.wpm * 1.12, `${wpm.toFixed(0)} wpm against this voice's natural ${nat.wpm.toFixed(0)} (±12 %) — the voice is never pushed or dragged`);
+    { const { voiceSeams } = await import("./voice-seams.js"); const v = voiceSeams(o.root, o.job); add("voice_seams", v.pass, v.detail); }
+    { const q = spawnSync(py, ["-I", path.join(o.root, "tools/referee/pause_depth.py"), film, "--json"], { cwd: o.root, encoding: "utf8" });
+      try { const v = JSON.parse((q.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; deep_pauses_per_min: number; at: number[] }; add("pauses", v.pass, `${v.deep_pauses_per_min} near-silent pauses a minute in the film${v.pass ? "" : ` at ${v.at.slice(0, 8).join(", ")} s`}`); }
+      catch { add("pauses", false, "the film's pauses could not be measured"); } }
+  { const { voiceTiming } = await import("./voice-seams.js"); const v = voiceTiming(o.root, o.job); add("voice_timing", v.pass, v.detail); }
     if (typeof rep.wer === "number") add("voice_words", rep.wer <= 0.01 && (rep.unresolved?.length ?? 0) <= 1, `word error ${(rep.wer * 100).toFixed(1)} % (≤ 1 %), ${(rep.unresolved ?? []).length} line(s) unresolved after retakes (≤ 1)${rep.unresolved?.length ? `: ${rep.unresolved.slice(0, 2).join("; ")}` : ""}`);
   }
   // every FIX the checks before the finisher found is answered (FIXES.md: the check and scene as a heading, what changed)

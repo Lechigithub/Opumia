@@ -266,6 +266,10 @@ def emphasis(v, words, t0):
     import librosa
     if not words: return {}
     lv, pv = [], []
+    # every word runs to the next word's start, on both sides: the channel's Whisper words are mostly cut that way already,
+    # ours (exact aligner times) left the pauses out — 5.5 dB of loudness spread on our narrator where contiguous windows
+    # read 3.9 (hand Uber, 2026-12-01); one cut for both, so the measure compares delivery, not word boundaries
+    words = [(w, s, max(e, words[i + 1][1]) if i + 1 < len(words) else e) for i, (w, s, e) in enumerate(words)]
     f0, _, _ = librosa.pyin(v[: SR * 150], fmin=60, fmax=300, sr=SR, frame_length=2048, hop_length=256)
     for w, s, e in words:
         a, b = int((s - t0) * SR), int((e - t0) * SR)

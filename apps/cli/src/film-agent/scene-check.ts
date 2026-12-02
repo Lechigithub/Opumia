@@ -26,6 +26,16 @@ export function lumaSpread(file: string): number {
   return hi - lo;
 }
 /** How much of a still can be seen: the share of its pixels brighter than luma 48 (of 255), at 320×180. */
+/** Share of a frame burnt to white (≥ 250 of 255): the channel keeps 95 % of its frames at ≤ 2.6 % and only 2.8 % of
+ *  its frames over 5 % (180 frames of 6 films, 2026-12-01); hand Uber's dashcam burnt 6–18 % after a brightness lift. */
+export function burntShare(file: string): number {
+  const r = spawnSync("ffmpeg", ["-v", "error", "-i", file, "-vf", "scale=480:-2,format=gray", "-f", "rawvideo", "-"], { maxBuffer: 1 << 22 });
+  const b = r.stdout as Buffer | null;
+  if (!b?.length) return 0;
+  let n = 0;
+  for (const v of b) if (v >= 250) n++;
+  return n / b.length;
+}
 export function litShare(file: string): number {
   const r = spawnSync("ffmpeg", ["-v", "error", "-i", file, "-vf", "scale=320:180,format=gray", "-f", "rawvideo", "-"], { maxBuffer: 1 << 22 });
   const b = r.stdout as Buffer | null;
@@ -97,6 +107,25 @@ export async function sceneCheck(job: string, id: string, o: { render?: boolean 
       // near-black empty room under a line (agent Juicero, 2026-11-27, 0.1–1.6 % of the frame lit)
       const bar = darkBar(root), lit = outs.map(litShare), dark = lit.filter((x) => x < bar).length;
       add("too_dark", dark * 2 <= outs.length, dark * 2 > outs.length ? `${dark} of ${outs.length} stills show almost nothing (${lit.map((x) => `${(x * 100).toFixed(1)} %`).join(", ")} of the frame lit; the channel's darkest 5 % of frames show ${(bar * 100).toFixed(1)} %) — lift the plate (less dim), pick footage with a lit subject, or light the subject; dark is the channel's look, an unreadable frame is not` : `${lit.map((x) => `${(x * 100).toFixed(0)} %`).join(", ")} of the frame lit`);
+      // the scene's motion, at a quarter size: a freeze, a replayed moment or slowed footage is caught here, in the
+      // builder's own session, before the film is put together (owner, 2026-12-01: "errors caught very fast and always
+      // at a cheaper stage" — hand Uber's freezes, dashcam replays and 0.3× clips were found only in a film draft)
+      {
+        const mv = path.join(job, "stills", id, "check", "motion.mp4");
+        const rm = await runAsync("npx", ["tsx", path.join(root, "packages/motion-engine/src/hand/render-film.ts"), job, "--entry", path.join("src", "entries", `${id}.tsx`), "--offset", String(w.startS), "--out", path.relative(job, mv), "--scale", "0.25", "--concurrency", "2"], root);
+        if (rm.status === 0 && existsSync(mv)) {
+          const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+          const q = spawnSync(py, ["-I", path.join(root, "tools/referee/integrity.py"), "scene", mv, "--json"], { cwd: root, encoding: "utf8" });
+          try {
+            const m = JSON.parse((q.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; freezes: number[]; judder_s: number; replay_s: number };
+            // a freeze is footage that stopped (a clip that ended): only a scene with video can have one — a held designed
+            // frame is a hold, as the channel's are
+            const hasVideo = media.some((x) => /^v\//.test(x));
+            if (!hasVideo) m.pass = m.judder_s <= 1 && m.replay_s === 0;
+            add("motion", m.pass, `${hasVideo ? m.freezes.length : 0} freeze(s)${hasVideo && m.freezes.length ? ` at ${m.freezes.join(", ")} s into the scene` : ""}, judder ${m.judder_s} s (≤ 1: a clip slowed to fill the shot), footage replayed ${m.replay_s} s (0: one moment shown twice)${m.pass ? "" : " — use a longer clip or another moment; never slow a clip below 0.85× or replay what was just shown"}`);
+          } catch { add("motion", false, `the scene's motion could not be measured: ${(q.stderr ?? "").slice(-160)}`); }
+        } else add("motion", false, "the scene's motion render failed");
+      }
     }
   }
   // what the builder did (its own tool log): it looked at the scene it rendered, and searched for the real material of

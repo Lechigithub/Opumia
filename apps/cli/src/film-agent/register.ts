@@ -52,7 +52,10 @@ export async function registerFilm(o: { root: string; job: string; log?: (s: str
 export function recentPictures(root: string, job: string, n = 12): Set<string> {
   const made = new Set(jread<Array<{ job: string }>>(path.join(root, "data", "produced.json"), []).map((x) => x.job));
   const u = jread<Array<{ job: string; pictures?: string[] }>>(path.join(root, "data", "asset-usage.json"), []);
-  return new Set(u.filter((x) => x.job !== path.basename(job) && made.has(x.job)).slice(-n).flatMap((x) => x.pictures ?? []));
+  // a rebuild never competes with the film it replaces (job.json "versionOf"): that film's pictures are not on cooldown
+  // for it (hand Uber rebuild, 2026-12-01: longer cuts of its own press clips were refused as "a recent film's")
+  const replaces = jread<{ versionOf?: string }>(path.join(job, "job.json"), {}).versionOf;
+  return new Set(u.filter((x) => x.job !== path.basename(job) && x.job !== replaces && made.has(x.job)).slice(-n).flatMap((x) => x.pictures ?? []));
 }
 /** True when a press moment is within 8 s of one a recent film used (youtube:<id>@<s>). */
 export function pressMomentUsed(used: Set<string>, id: string, startS: number): string | null {

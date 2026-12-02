@@ -10,12 +10,12 @@
 // foreign script run the gate's own tools/world/type_check.py on frames at exactly the times it samples the film; the
 // referee and darkness use the gate's and scene-check's own measures and bars. What preflight cannot see — loudness,
 // the mix, the length of the encoded film, motion — the gate still checks, and those are fixed by `film-tools mix`.
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, renameSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { ocrBinary } from "@opumia/senses";
 import { sourceChecks, type GateCheck } from "./gate.js";
-import { darkBar, litShare } from "./scene-check.js";
+import { burntShare, darkBar, litShare } from "./scene-check.js";
 import { gateTimes, typeLookFrames } from "./blind.js";
 import { versionOf } from "./plan.js";
 import { recordStage, sourceStamp } from "../../../../packages/motion-engine/src/hand/stamp.js";
@@ -129,7 +129,36 @@ export async function preflight(o: { root: string; job: string; channel: string;
   const all = [...typeT, ...picT].sort((a, b) => a - b);
   const bar = darkBar(o.root, o.channel);
   const dark = all.filter((t) => litShare(still(t)) < bar);
+  { const { voiceSeams } = await import("./voice-seams.js"); const v = voiceSeams(o.root, o.job); add("voice_seams", v.pass, v.detail); }
+  { const { voiceTiming } = await import("./voice-seams.js"); const v = voiceTiming(o.root, o.job); add("voice_timing", v.pass, v.detail); }
+  // the draft and its mix must be of the current source, or every draft-based check measures a film that no longer exists
+  { const { pictureSourceAge, soundSourceAge, stale } = await import("./source-age.js");
+    const dr = path.join(o.job, "draft.mp4"), dm = path.join(o.job, "draft_mix.mp4"), cmp = path.join(o.job, "COMPARE.json");
+    const old = [stale(dr, pictureSourceAge(o.job)) ? "draft.mp4 is older than the source" : "", existsSync(dm) && (stale(dm, soundSourceAge(o.job)) || (existsSync(dr) && stale(dm, statSync(dr).mtimeMs))) ? "draft_mix.mp4 is older than its picture or sound plan" : "", existsSync(cmp) && existsSync(dm) && stale(cmp, statSync(dm).mtimeMs) ? "COMPARE.json is older than the draft's mix" : ""].filter(Boolean);
+    add("current_draft", old.length === 0, old.length ? `${old.join("; ")} — film-tools render --draft, mix, compare, in that order` : "the draft, its mix and the comparison are of the current source"); }
+  // the mix's pauses, on the draft's mix (the cheapest mix with the music in it): near-silent pauses a minute against
+  // the channel's (pause_depth.py)
+  if (existsSync(path.join(o.job, "draft_mix.mp4"))) {
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const q = spawnSync(py, ["-I", path.join(o.root, "tools/referee/pause_depth.py"), path.join(o.job, "draft_mix.mp4"), "--json"], { cwd: o.root, encoding: "utf8" });
+    try { const v = JSON.parse((q.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; deep_pauses_per_min: number; depth_db: number; band: { deep_pauses_per_min: { p90: number } }; at: number[] };
+      add("pauses", v.pass, `${v.deep_pauses_per_min} near-silent pauses a minute in the draft's mix (channel ≤ ${v.band.deep_pauses_per_min.p90.toFixed(1)})${v.pass ? "" : ` at ${v.at.slice(0, 8).join(", ")} s — the bed must carry the narrator's pauses`}`); }
+    catch { add("pauses", false, `the mix's pauses could not be measured: ${(q.stderr ?? "").slice(-160)}`); }
+  } else add("pauses", false, "no draft mix to measure the pauses on — film-tools render --draft, then film-tools mix");
+  // a hand film's footage plan, exact from its source (no render): replays, clips too short, clips with no length
+  if (existsSync(path.join(o.job, "src", "Film.tsx")) && existsSync(path.join(o.job, "src", "durs.json"))) {
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const q = spawnSync(py, ["-I", path.join(o.root, "tools/referee/footage_plan.py"), o.job, "--json"], { cwd: o.root, encoding: "utf8" });
+    try {
+      const f = JSON.parse((q.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; uses: number; replays: unknown[][]; short: unknown[][]; no_length: unknown[][] };
+      add("footage_plan", f.pass, `${f.uses} footage uses: ${f.replays.length} replay(s) within 60 s, ${f.short.length} clip(s) too short for their shot, ${f.no_length.length} with no length${f.pass ? "" : ` — ${[...f.replays, ...f.short, ...f.no_length].slice(0, 4).map((r) => r.join(" ")).join("; ")}`}`);
+    } catch { add("footage_plan", false, `the footage plan could not be read: ${(q.stderr ?? "").slice(-160)}`); }
+  }
   add("dark_frames", dark.length / all.length <= DARK_SHARE_MAX, `${dark.length} of ${all.length} frames show almost nothing (under the channel's darkest-5 % bar, ${(bar * 100).toFixed(1)} % lit)${dark.length ? ` at ${dark.slice(0, 10).join(", ")} s` : ""} — at most ${Math.round(DARK_SHARE_MAX * 100)} %`);
+  // burnt highlights: frames with over 5 % of the picture pure white (the channel: 2.8 % of its frames; a brightness lift
+  // over already-lit footage burnt hand Uber's dashcam to 6–18 %) — on the stills, before any full render
+  const burnt = all.filter((t) => burntShare(still(t)) > 0.05);
+  add("burnt_frames", burnt.length / all.length <= 0.05, `${burnt.length} of ${all.length} frames have over 5 % of the picture burnt to white${burnt.length ? ` at ${burnt.slice(0, 10).join(", ")} s` : ""} — at most 5 % of frames (the channel: 2.8 %); lift exposure with a curve, never a multiply over lit footage`);
 
   // 5. the picture referee on the stills (the gate scores the film in stretches; this is the same model and bar)
   try {

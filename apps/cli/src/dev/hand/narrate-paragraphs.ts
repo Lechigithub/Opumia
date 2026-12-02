@@ -8,7 +8,10 @@ import path from "node:path";
 import { DEFAULT_TTS_MODEL, resolveChannelVoice, ttsWithTimestamps } from "@opumia/narration";
 import { loadKeys } from "../../keys.js";
 
-const [jobArg, scriptArg, prefix = "take_v4"] = process.argv.slice(2);
+const pos = process.argv.slice(2).filter((a, i, all) => !a.startsWith("--") && !(all[i - 1] ?? "").startsWith("--"));
+const [jobArg, scriptArg, prefix = "take_v4"] = pos;
+// --stability / --style: a delivery test against the channel's measured narrator (never speed: the voice keeps its pace)
+const num = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? Number(process.argv[i + 1]) : undefined; };
 if (!jobArg || !scriptArg) throw new Error("usage: narrate-paragraphs.ts <job> <script.txt> [prefix]");
 const root = path.resolve(process.cwd());
 loadKeys(root);
@@ -20,7 +23,7 @@ let chars = 0;
 for (let i = 0; i < paras.length; i++) {
   const r = await ttsWithTimestamps({
     voiceId: voice.voiceId, modelId: process.env.OPUMIA_TTS_MODEL ?? DEFAULT_TTS_MODEL, text: paras[i]!,
-    speed: 1.0, stability: voice.settings.stability, similarityBoost: voice.settings.similarityBoost, style: voice.settings.style,
+    speed: 1.0, stability: num("--stability") ?? voice.settings.stability, similarityBoost: voice.settings.similarityBoost, style: num("--style") ?? voice.settings.style,
     ...(i > 0 ? { previousText: paras[i - 1]!.slice(-600) } : {}), ...(i + 1 < paras.length ? { nextText: paras[i + 1]!.slice(0, 600) } : {}),
   });
   atomic(path.join(job, `${prefix}_${i}.mp3`), r.audio);

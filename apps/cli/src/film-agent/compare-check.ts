@@ -5,8 +5,10 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-/** Measures the owner's rules decide, not the channel's spread: the narration keeps its own natural pace and pauses. */
-export const CRAFT_EXEMPT = new Set(["share of time speaking", "narration words a minute", "typical pause (s)", "long pause (s)"]);  // the narration keeps its own natural pace (owner rule)
+/** Measures the owner's rules decide, not the channel's spread: the narration keeps its own natural pace and pauses, and
+ *  the narrator's intonation is the owner's chosen voice (Christopher on Eleven v4): its pitch spread across words is
+ *  5.2–5.4 semitones whatever the stability and style (channel 3.5–4.6); the owner kept the voice, 2026-12-01. */
+export const CRAFT_EXEMPT = new Set(["share of time speaking", "narration words a minute", "typical pause (s)", "long pause (s)", "narrator emphasis: pitch spread across words (semitones)"]);
 type Gap = { craft: string; measure: string; ours: number; channel: { p10?: number | null; p50?: number | null; p90?: number | null }; outside: boolean; extreme?: boolean };
 const allowedOutside = (root: string) => { try { return (JSON.parse(readFileSync(path.join(root, "data", "referee", "magnates-media-crafts.json"), "utf8")) as { allowedOutside?: number }).allowedOutside ?? 0; } catch { return 0; } };
 

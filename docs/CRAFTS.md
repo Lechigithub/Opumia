@@ -25,7 +25,7 @@ spread. Where a craft is only partly measured, the limit is written down.
 | Sound (as a whole) | sound referee: the channel's sound vs the same windows broken | `sound_referee.py` → compare | clicks and level jumps ≈ 80 % caught |
 | Sound effects | hits by class (whoosh, impact, boom, riser, other) a minute | `crafts.py` (AST) | classes are coarse |
 | Music | music changes, silences, tempo, brightness; beds chosen by `bed_rank.py` | `crafts.py`, `audio/` | mood fit per section is a tool, not a gate |
-| Narrator | words a minute and pauses (exempt: the voice keeps its own pace), sentence length, pitch range, emphasis (loudness and pitch spread across words) | `crafts.py` | timbre is not compared |
+| Narrator | words a minute and pauses (exempt: the voice keeps its own pace), sentence length, pitch range, emphasis (loudness spread across words; pitch spread is measured but exempt — it is the owner's chosen voice, Christopher, 5.2 against the channel's 3.5–4.6, kept 2026-12-01) | `crafts.py` | timbre is not compared |
 | Damage | hard mutes, freezes, stutters | `integrity.py`, gate | — |
 | The film whole | blind test: 12 stills, an 8 s strip, three 20 s stretches at 2 fps, transcript, among five channel films | preflight (mocks or stills), gate | the judges cannot hear: sound is judged by the measures above |
 | Thumbnail, title | thumbnail taste vs held-out channel thumbnails; packaging skill | packaging | — |

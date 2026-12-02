@@ -2,7 +2,7 @@
 // the real artefact that showed it, and the fixed version that must pass. A detector that stops catching a known
 // defect fails the suite. Defects logged in data/defects.jsonl without a case here are listed as untested.
 //   npx tsx apps/cli/src/dev/regressions.ts
-import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { causesAsFact } from "@opumia/agents";
 import { diffSpeech } from "@opumia/senses";
@@ -215,6 +215,96 @@ const cases: Case[] = [
     const gate = readFileSync("apps/cli/src/film-agent/gate.ts", "utf8"), pf = readFileSync("apps/cli/src/film-agent/preflight.ts", "utf8");
     const ok = exemptOnly.pass && !real.pass && CRAFT_EXEMPT.has("share of time speaking") && gate.includes('add("crafts"') && pf.includes('add("crafts"');
     if (!ok) console.log(`  ! exempt ${exemptOnly.pass} real ${real.pass}`);
+    return ok;
+  } },
+  { id: "voice-seams", defect: "owner (2026-12-01): 'I still hear voice-over cuts and jumps on almost every line', then 'a jump around it didn\u2019t end very well for him\u2026 because' (a pause spliced inside the next word left a stray fragment; ElevenLabs' timing put 5 of 102 sentence starts on a real onset) — a hand assembler cut each sentence at the alignment's midpoint (often the next word's first sound) into digital silence: 104 seams; the listen-back, the sound referee (0.98) and the integrity check passed it because the bed and room tone masked the drops in the mix", run: async () => {
+    // a voice-like tone with real pauses (fades into air) passes; the same cut hard into digital silence fails
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const dir = mkdtempSync(path.join(tmpdir(), "seams-"));
+    const make = (name: string, cut: boolean) => spawnSync(py, ["-I", "-c", `import numpy as np, wave\nsr=48000\nrng=np.random.default_rng(1)\nparts=[]\nfor i in range(6):\n  t=np.arange(int(0.9*sr))/sr\n  v=0.3*np.sin(2*np.pi*140*t)*(1+0.5*np.sin(2*np.pi*4*t))\n  env=np.minimum(1,np.minimum(t/0.05,(t[-1]-t)/0.08))\n  parts.append(v*(env if not ${cut ? "True" : "False"} else np.minimum(1,t/0.05)))\n  parts.append(np.zeros(int(0.4*sr)) if ${cut ? "True" : "False"} else rng.standard_normal(int(0.4*sr))*3e-4)\nx=np.concatenate(parts)\nw=wave.open(${JSON.stringify(path.join(dir, "NAME"))}.replace('NAME','${name}'),'wb');w.setnchannels(1);w.setsampwidth(2);w.setframerate(sr);w.writeframes((x*32767).astype(np.int16).tobytes());w.close()`]);
+    make("paused.wav", false); make("cut.wav", true);
+    const run = (f: string) => spawnSync(py, ["-I", "tools/referee/voice_seams.py", path.join(dir, f), "--json"], { encoding: "utf8" }).stdout.trim();
+    const paused = JSON.parse(run("paused.wav")) as { pass: boolean }, cut = JSON.parse(run("cut.wav")) as { pass: boolean; silences: number };
+    const gate = readFileSync("apps/cli/src/film-agent/gate.ts", "utf8"), pf = readFileSync("apps/cli/src/film-agent/preflight.ts", "utf8");
+    // word times: six "sentences" (0.9 s of voice, 0.4 s of air); a timed script on their true starts passes, one 0.5 s off fails
+    const seg = (k: number, off: number) => ({ id: `s${k}`, startS: Math.round((k * 1.3 + off) * 1000) / 1000, endS: Math.round((k * 1.3 + 0.9 + off) * 1000) / 1000, text: "x", words: [{ word: "x", startS: k * 1.3 + off, endS: k * 1.3 + 0.9 + off }] });
+    const tsFile = (name: string, off: number) => { const f = path.join(dir, name); writeFileSync(f, JSON.stringify({ voice: { audioPath: path.join(dir, "paused.wav") }, segments: Array.from({ length: 6 }, (_, k) => seg(k, off)) })); return f; };
+    const timing = (f: string) => JSON.parse(spawnSync(py, ["-I", "tools/referee/voice_timing.py", f, "--json"], { encoding: "utf8" }).stdout.trim()) as { pass: boolean };
+    const trueT = timing(tsFile("true.json", 0)), lateT = timing(tsFile("late.json", 0.5));
+    const story = readFileSync("apps/cli/src/film-agent/story.ts", "utf8");
+    const mixSrc = readFileSync("apps/cli/src/film-agent/mix.ts", "utf8");  // the mix and the check read one file (the check once passed narration.wav while the mix used the seamed narration_v6.wav)
+    const ok = paused.pass && !cut.pass && cut.silences >= 4 && gate.includes('add("voice_seams"') && pf.includes('add("voice_seams"') && mixSrc.includes("narrationFile(job)") && !mixSrc.includes("timedVoice")
+      && trueT.pass && !lateT.pass && story.includes("voiceIntegrity(o.root, jobDir)") && mixSrc.includes("voiceIntegrity(") && gate.includes('add("voice_timing"') && pf.includes('add("voice_timing"');
+    if (!ok) console.log(`  ! timing true ${trueT.pass} late ${lateT.pass}`);
+    if (!ok) console.log(`  ! paused ${JSON.stringify(paused)} cut ${JSON.stringify(cut)}`);
+    return ok;
+  } },
+  { id: "scene-motion", defect: "owner (2026-12-01): 'there's a jump, cut, freeze… errors must be caught very fast and always at a cheaper stage' — hand Uber's freezes, 0.3× clips and dashcam replays were found only in a full-film draft; each scene's check now renders its motion at a quarter size and fails a freeze, judder or a replayed moment", run: async () => {
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const dir = mkdtempSync(path.join(tmpdir(), "motion-"));
+    // 6 s of moving noise; the same with its middle 1.5 s frozen
+    const moving = path.join(dir, "moving.mp4"), frozen = path.join(dir, "frozen.mp4");
+    spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "cellauto=s=320x180:rate=24:rule=110", "-t", "6", "-pix_fmt", "yuv420p", moving]);
+    spawnSync("ffmpeg", ["-v", "error", "-y", "-i", moving, "-filter_complex", "[0]trim=0:2,setpts=PTS-STARTPTS[a];[0]trim=start_frame=48:end_frame=49,loop=36:1:0,setpts=N/24/TB[b];[0]trim=3.5:6,setpts=PTS-STARTPTS[c];[a][b][c]concat=n=3:v=1[v]", "-map", "[v]", "-pix_fmt", "yuv420p", frozen]);
+    const run = (f: string) => JSON.parse(spawnSync(py, ["-I", "tools/referee/integrity.py", "scene", f, "--json"], { encoding: "utf8" }).stdout.trim().split("\n").at(-1) ?? "{}") as { pass: boolean; freezes: number[] };
+    const m = run(moving), fz = run(frozen);
+    const sc = readFileSync("apps/cli/src/film-agent/scene-check.ts", "utf8"), reg = readFileSync("apps/cli/src/film-agent/register.ts", "utf8");
+    const ok = m.pass && !fz.pass && fz.freezes.length >= 1 && sc.includes('add("motion"') && reg.includes("x.job !== replaces");
+    if (!ok) console.log(`  ! moving ${JSON.stringify(m)} frozen ${JSON.stringify(fz)}`);
+    return ok;
+  } },
+  { id: "footage-plan", defect: "owner (2026-12-01): the dashcam jumped back 1.2 s at 'it didn't end very well for him' (two neighbouring shots on one moment of a clip), 25 clips played slowed or punched in on themselves, five froze — the footage plan of a hand film is read from its source in the preflight, before any render", run: async () => {
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const job = (film: string) => { const d = mkdtempSync(path.join(tmpdir(), "plan-")); mkdirSync(path.join(d, "src")); writeFileSync(path.join(d, "src", "Film.tsx"), film); writeFileSync(path.join(d, "src", "durs.json"), JSON.stringify({ "v/clip.mp4": 8, "v/other.mp4": 12 })); return d; };
+    const plan = (d: string) => JSON.parse(spawnSync(py, ["-I", "tools/referee/footage_plan.py", d, "--json"], { encoding: "utf8" }).stdout.trim()) as { pass: boolean; replays: unknown[] };
+    const replay = plan(job(`    <S a={32.0} b={36.4}>{V("clip", { s: [1, 1] })}</S>\n    <S a={36.4} b={41.8}>{V("clip", { trim: 3.2, s: [1, 1] })}</S>\n`));
+    const clean = plan(job(`    <S a={32.0} b={36.4}>{V("clip", { s: [1, 1] })}</S>\n    <S a={36.4} b={41.8}>{V("other", { s: [1, 1] })}</S>\n`));
+    const short = plan(job(`    <S a={10.0} b={20.0}>{V("clip", { s: [1, 1] })}</S>\n`));
+    const pf = readFileSync("apps/cli/src/film-agent/preflight.ts", "utf8");
+    const ok = !replay.pass && replay.replays.length === 1 && clean.pass && !short.pass && pf.includes('add("footage_plan"');
+    if (!ok) console.log(`  ! replay ${replay.pass} clean ${clean.pass} short ${short.pass}`);
+    return ok;
+  } },
+  { id: "dead-air", defect: "owner (2026-12-01): 'everything freezes and then jumps… all over the film, start to end' (07–10, 00:15–17, 00:26–28) — the narration kept ~0.9 s of near-silence at every sentence end (pauses added on top of the narrator's own); the voice-only listen-back, seams and timing all passed it", run: async () => {
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const dir = mkdtempSync(path.join(tmpdir(), "air-"));
+    // eight "sentences" of voice-like tone with 0.4 s pauses (the channel's narrator) and the same with 0.95 s pauses
+    const make = (name: string, pause: number) => spawnSync(py, ["-I", "-c", `import numpy as np, wave\nsr=48000\nrng=np.random.default_rng(2)\np=[]\nfor i in range(8):\n  t=np.arange(int(1.6*sr))/sr\n  e=np.minimum(1,np.minimum(t/0.05,(t[-1]-t)/0.08))\n  p.append(0.3*np.sin(2*np.pi*150*t)*(1+0.5*np.sin(2*np.pi*4*t))*e)\n  p.append(rng.standard_normal(int(${pause}*sr))*3e-4)\nx=np.concatenate(p)\nw=wave.open(${JSON.stringify(dir)}+'/${name}','wb');w.setnchannels(1);w.setsampwidth(2);w.setframerate(sr);w.writeframes((x*32767).astype(np.int16).tobytes());w.close()`]);
+    make("natural.wav", 0.4); make("dead.wav", 0.95);
+    const seams = (f: string) => JSON.parse(spawnSync(py, ["-I", "tools/referee/voice_seams.py", path.join(dir, f), "--json"], { encoding: "utf8" }).stdout.trim()) as { pass: boolean; dead_air: number };
+    const nat = seams("natural.wav"), dead = seams("dead.wav");
+    const integ = readFileSync("tools/referee/integrity.py", "utf8");
+    const ok = nat.pass && nat.dead_air === 0 && !dead.pass && dead.dead_air >= 6 && integ.includes('"dead_air_per_min": dead_air(f)');
+    if (!ok) console.log(`  ! natural ${JSON.stringify(nat)} dead ${JSON.stringify(dead)}`);
+    return ok;
+  } },
+  { id: "mix-pauses", defect: "owner (2026-12-01): 'the same picture and sound sharp pause and jump' — the mix dropped the bed in every pause of 0.45 s (a stem-separation reading of the channel said its music 'drops out 34 times a minute'); measured on the finished films the channel's sound falls 18 dB under its speech ~1 time a minute, hand Uber's 5.7", run: async () => {
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const dir = mkdtempSync(path.join(tmpdir(), "pauses-"));
+    // a minute of "speech" (1.6 s on, 0.5 s off) over a bed 18 dB under it; the same with the bed muted in every pause
+    const make = (name: string, drop: boolean) => spawnSync(py, ["-I", "-c", `import numpy as np, wave\nsr=16000\nt=np.arange(60*sr)/sr\nrng=np.random.default_rng(3)\non=((t%2.1)<1.6).astype(float)\nv=0.3*np.sin(2*np.pi*150*t)*on\nbed=0.04*np.sin(2*np.pi*220*t+np.sin(t))*(on if ${drop ? "True" : "False"} else 1)\nx=v+bed+rng.standard_normal(len(t))*1e-4\nw=wave.open(${JSON.stringify(dir)}+'/${name}','wb');w.setnchannels(1);w.setsampwidth(2);w.setframerate(sr);w.writeframes((x*32767).astype(np.int16).tobytes());w.close()`]);
+    make("carried.wav", false); make("dropped.wav", true);
+    const run = (f: string) => JSON.parse(spawnSync(py, ["-I", "tools/referee/pause_depth.py", path.join(dir, f), "--json"], { encoding: "utf8" }).stdout.trim()) as { pass: boolean; deep_pauses_per_min: number };
+    const carried = run("carried.wav"), dropped = run("dropped.wav");
+    const mix = readFileSync("apps/cli/src/film-agent/mix.ts", "utf8"), pf = readFileSync("apps/cli/src/film-agent/preflight.ts", "utf8"), gate = readFileSync("apps/cli/src/film-agent/gate.ts", "utf8");
+    const ok = carried.pass && !dropped.pass && mix.includes("autoDrops !== true") && mix.includes("pause_depth.py") && mix.includes("bed-swelled.f32") && !/\]amultiply\[/.test(mix)  /* amultiply silenced the music in 3 runs of 5 */ && pf.includes('add("pauses"') && gate.includes('add("pauses"');
+    if (!ok) console.log(`  ! carried ${JSON.stringify(carried)} dropped ${JSON.stringify(dropped)}`);
+    return ok;
+  } },
+  { id: "current-draft", defect: "hand Uber (2026-12-01): a draft render failed silently inside a chained command and the mix, the comparison and the preflight all measured the previous draft — a stale draft measures a film that no longer exists", run: async () => {
+    const { pictureSourceAge, stale } = await import("../film-agent/source-age.js");
+    const { utimesSync } = await import("node:fs");
+    const d = mkdtempSync(path.join(tmpdir(), "age-")); mkdirSync(path.join(d, "src"));
+    writeFileSync(path.join(d, "draft.mp4"), "x"); writeFileSync(path.join(d, "src", "Film.tsx"), "x");
+    const now = Date.now() / 1000;
+    utimesSync(path.join(d, "draft.mp4"), now - 600, now - 600);        // rendered ten minutes ago
+    utimesSync(path.join(d, "src", "Film.tsx"), now - 60, now - 60);    // the source changed a minute ago
+    const isStale = stale(path.join(d, "draft.mp4"), pictureSourceAge(d));
+    utimesSync(path.join(d, "draft.mp4"), now, now);                    // rendered again
+    const fresh = !stale(path.join(d, "draft.mp4"), pictureSourceAge(d));
+    const pf = readFileSync("apps/cli/src/film-agent/preflight.ts", "utf8"), tools = readFileSync("apps/cli/src/film-agent/tools.ts", "utf8");
+    const ok = isStale && fresh && pf.includes('add("current_draft"') && tools.includes("a stale draft measures a film that no longer exists");
+    if (!ok) console.log(`  ! stale ${isStale} fresh ${fresh}`);
     return ok;
   } },
   { id: "mix-never-chops", defect: "owner (2026-12-01): a measuring mix hard-muted the music in every pause of 0.22 s to move a drop-out count toward the channel's — it sounded broken, and the owner caught it, not a check. The mix drops music only at phrase breaks of 0.45 s or more, with fades, never into a word; drafts are never named like the film; the gate checks hard mutes, freezes and stutters against the channel's own", run: async () => {
