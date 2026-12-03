@@ -14,12 +14,13 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, renameSync,
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { ocrBinary } from "@opumia/senses";
-import { sourceChecks, type GateCheck } from "./gate.js";
+import { foreignExcused, sourceChecks, type GateCheck } from "./gate.js";
 import { burntShare, darkBar, litShare } from "./scene-check.js";
 import { gateTimes, typeLookFrames } from "./blind.js";
 import { sampleTimes } from "./sample-times.js";
+import { missingAnswers } from "./provenance.js";
 import { versionOf } from "./plan.js";
-import { recordStage, sourceStamp } from "../../../../packages/motion-engine/src/hand/stamp.js";
+import { pictureStamp, recordStage, sourceStamp } from "../../../../packages/motion-engine/src/hand/stamp.js";
 
 const jread = <T>(f: string, d: T): T => { try { return JSON.parse(readFileSync(f, "utf8")) as T; } catch { return d; } };
 
@@ -88,7 +89,7 @@ export async function preflight(o: { root: string; job: string; channel: string;
   const allStills = [...typeT, ...picT].map(still);
   const fa = spawnSync(py, ["-I", path.join(o.root, "tools/world/type_check.py"), "--frames", ...allStills, "--json", "--channel", o.channel], { cwd: o.root, encoding: "utf8", maxBuffer: 1 << 26 }).stdout;
   const fx = (() => { try { return (JSON.parse(fa.trim().split("\n").filter((l) => l.startsWith("{")).at(-1) ?? "{}") as { foreign?: Array<[string, string]> }).foreign ?? []; } catch { return tj.foreign ?? []; } })();
-  add("foreign_text", fx.length === 0 || Boolean(why), fx.length ? `words in another script at ${fx.slice(0, 4).map(([f, t]) => `${at(f)} "${t}"`).join("; ")}${why ? ` — allowed: ${why.slice(0, 60)}` : " — remove it, or say why in WORLD.md (\"Foreign script: …\")"}` : "no words in a foreign script");
+  add("foreign_text", fa.trim() !== "" && fx.every(([, t]) => foreignExcused(t, why)), fx.length ? `words in another script at ${fx.slice(0, 4).map(([f, t]) => `${at(f)} "${t}"`).join("; ")}${why ? ` — allowed: ${why.slice(0, 60)}` : " — remove it, or say why in WORLD.md (\"Foreign script: …\")"}` : "no words in a foreign script");
   const tv = tj.verdict ?? {};
   // the gate fails on these three; text on too many frames is printed for the eye (the gate prints it too)
   const typeFails = ["smallBoxed", "sizeSpread", "caps"].filter((k) => tv[k] && !tv[k]!.pass);
@@ -114,7 +115,7 @@ export async function preflight(o: { root: string; job: string; channel: string;
     }
     const ao = frames.length ? spawnSync(py, ["-I", path.join(o.root, "tools/world/type_check.py"), "--frames", ...frames, "--json", "--channel", o.channel], { cwd: o.root, encoding: "utf8", maxBuffer: 1 << 26 }).stdout : "";
     const af = (() => { try { return (JSON.parse(ao.trim().split("\n").filter((l) => l.startsWith("{")).at(-1) ?? "{}") as { foreign?: Array<[string, string]> }).foreign ?? []; } catch { return []; } })();
-    add("asset_text", af.length === 0 || Boolean(why), af.length ? `${af.length} clip or picture frame(s) carry words in another script: ${af.slice(0, 5).map(([f, t]) => `${from.get(f) ?? f} "${t}"`).join("; ")}${why ? ` — allowed: ${why.slice(0, 60)}` : " — choose another, crop it out, or say why in WORLD.md (\"Foreign script: …\")"}` : `${frames.length} frames of the film's clips and pictures: no words in a foreign script`);
+    add("asset_text", (frames.length === 0 || ao.trim() !== "") && af.every(([, t]) => foreignExcused(t, why)), af.length ? `${af.length} clip or picture frame(s) carry words in another script: ${af.slice(0, 5).map(([f, t]) => `${from.get(f) ?? f} "${t}"`).join("; ")}${why ? ` — allowed: ${why.slice(0, 60)}` : " — choose another, crop it out, or say why in WORLD.md (\"Foreign script: …\")"}` : `${frames.length} frames of the film's clips and pictures: no words in a foreign script`);
   }
 
   // 3b. the type look against our earlier films: the gate's measure on its own 60 times
@@ -205,19 +206,22 @@ export async function preflight(o: { root: string; job: string; channel: string;
   //    renders) — mocks or stills judged among five of the channel's films, passed
   {
     const { blindRounds } = await import("./blind.js");
-    const rs = blindRounds(o.job), ok = rs.find((r) => r.verdict.pass);
+    const rs = blindRounds(o.job), ok = rs[0]?.verdict.pass ? rs[0] : undefined;  // the newest verdict: an old pass never outlives a later failure
     add("blind", Boolean(ok), ok ? `passed blind (${ok.mode ?? "mocks"}, ${path.basename(ok.dir)}): ${ok.verdict.why}` : rs[0] ? `the last blind check failed (${path.basename(rs[0].dir)}): ${rs[0].verdict.why} — answer the tells in BLIND.md, then film-tools blind again` : "no blind check yet — mock the beats (or render stills), then film-tools blind [--no-judges]; nothing is rendered in full before the judges cannot pick it out");
   }
 
-  return finish(o, checks, stamp, t0);
+  return finish(o, checks, stamp, t0, true);
 }
 
-function finish(o: { job: string }, checks: GateCheck[], stamp: string, t0: number): { pass: boolean; checks: GateCheck[]; stamp: string; seconds: number } {
+/** What a full preflight must have answered (it stops early on a broken source: that is already a fail). */
+export const PREFLIGHT_REQUIRED = ["scene_rules", "fair_use", "sources", "licences_listed", "no_ai", "sound_licensed", "foreign_text", "type", "asset_text", "type_look", "voice_seams", "voice_timing", "current_draft", "pauses", "dark_frames", "burnt_frames", "referee", "source_mix", "transition_pops", "repeated_pictures", "crafts", "blind"] as const;
+function finish(o: { job: string }, checks: GateCheck[], stamp: string, t0: number, whole = false): { pass: boolean; checks: GateCheck[]; stamp: string; seconds: number } {
+  if (whole) checks.push(...missingAnswers(checks, PREFLIGHT_REQUIRED));
   const pass = checks.length > 0 && checks.every((c) => c.pass);
   const seconds = Math.round((Date.now() - t0) / 1000);
   const fails = checks.filter((c) => !c.pass).map((c) => c.id);
   const json = path.join(o.job, "PREFLIGHT.json");
-  writeFileSync(`${json}.tmp`, JSON.stringify({ pass, stamp, fails, seconds, at: new Date().toISOString(), checks }, null, 1));
+  writeFileSync(`${json}.tmp`, JSON.stringify({ pass, stamp, picture: pictureStamp(o.job), fails, seconds, at: new Date().toISOString(), checks }, null, 1));
   renameSync(`${json}.tmp`, json);
   recordStage(o.job, { stage: "preflight", pass, fails, seconds, wallS: seconds, checks: Object.fromEntries(checks.map((c) => [c.id, c.pass])) });
   const md = [`# Preflight — ${pass ? "PASS: the full render may start" : "FAIL: fix these before any full render"}`, "", `${checks.length} checks in ${seconds} s, sources ${stamp}. The gate runs the same checks on the finished film, plus loudness, the mix and the encoded length.`, "", ...checks.map((c) => `- **${c.pass ? "PASS" : "FAIL"} ${c.id}** — ${c.detail}`), ""].join("\n");

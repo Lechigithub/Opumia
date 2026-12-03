@@ -40,6 +40,9 @@ if (!arg("--stills") && !arg("--entry") && !draft && !process.argv.includes("--p
   if (block && !skip) { console.error(`render refused: ${block}\n(to render anyway, say why: --no-preflight "<reason>")`); process.exit(3); }
   if (block && skip) { const { appendFileSync } = await import("node:fs"); appendFileSync(path.join(job, "PREFLIGHT_SKIPPED.log"), `${new Date().toISOString()} ${skip} — ${block}\n`); console.log(`preflight skipped: ${skip}`); }
 }
+// what this render draws, taken before it starts: an edit made while it runs must not be counted as drawn
+const { pictureStamp, fileId } = await import("./stamp.js");
+const drawnFrom = pictureStamp(job);
 const url = await bundle({
   entryPoint: path.join(job, arg("--entry") ?? path.join("src", "index.ts")), publicDir: path.join(job, "public"), symlinkPublicDir: true, onProgress: () => {},
   webpackOverride: (cfg) => ({ ...cfg, resolve: { ...(cfg.resolve ?? {}), modules: [...((cfg.resolve?.modules as string[]) ?? ["node_modules"]), path.join(here, "..", "..", "node_modules"), path.join(here, "..", "..", "..", "..", "node_modules")], alias: { ...((cfg.resolve?.alias as Record<string, string>) ?? {}), "@craft": path.join(here, "..", "remotion", "craft.tsx") } } }),
@@ -74,6 +77,8 @@ if (stills) {
     await renderMedia({ composition: comp, serveUrl: url, codec: "h264", colorSpace: COLOR, outputLocation: out, crf: CRF, muted: true, concurrency, scale, frameRange: fr ? [Math.max(0, Math.round((fr[0] - offset) * comp.fps)), Math.min(last, Math.round((fr[1] - offset) * comp.fps) - 1)] : undefined, onProgress: ({ progress }) => { if (Math.round(progress * 100) % 20 === 0) process.stdout.write(`\r  render ${Math.round(progress * 100)}%`); } });
     console.log("\n" + out);
   }
+  // the film's own picture, whole and full size, says which source it is (film-agent/provenance.ts)
+  if (path.basename(out) === "picture.mp4" && !arg("--entry") && !fr && !part && !draft && scale === 1 && !process.argv.includes("--plan")) writeFileSync(path.join(job, "picture.stamp.json"), JSON.stringify({ source: drawnFrom, picture: fileId(out), at: new Date().toISOString() }, null, 1));
   if (!arg("--entry") && !process.argv.includes("--plan")) (await import("./stamp.js")).recordStage(job, { stage: draft ? "draft" : "render", kind: draft ? "draft" : fr || part ? "part" : "full", frames: fr ? `${fr[0]}-${fr[1]}` : part ?? "all", seconds: Math.round(fr ? fr[1] - fr[0] : comp.durationInFrames / comp.fps), wallS: Math.round((Date.now() - t0) / 1000), ...(cache ? { chunks: cache.chunks, rerendered: cache.rendered, reused: cache.reused } : {}), preflightSkipped: Boolean(arg("--no-preflight")) });
 }
 

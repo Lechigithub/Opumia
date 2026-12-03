@@ -128,6 +128,7 @@ def main():
     try:
         sr = json.loads(r.stdout.strip().splitlines()[-1])
         rows.append(("sound", "sound referee (sounds like the channel's finished films, not a broken file)", sr["score"], {"p10": sr["bar"], "p50": None, "p90": None, "n": 0}))
+        rows.append(("sound", "sound referee, the film's worst minute", sr["worstMinute"], {"p10": sr["minuteBar"], "p50": None, "p90": None, "n": 0}))
     except Exception:
         rows.append(("sound", "sound referee", None, {"p10": None, "p50": None, "p90": None, "n": 0}))
     # every other craft (tools/referee/crafts.py): transitions, sound effects, music changes, light, faces, words on
@@ -136,10 +137,11 @@ def main():
     if os.path.exists(os.path.join(ROOT, "data", "referee", "magnates-media-crafts.json")):
         r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools/referee/crafts.py"), "check", a.audio or a.film, *(["--words", a.words] if a.words else []), "--json"], capture_output=True, text=True)
         try: extra = json.loads(r.stdout.strip().splitlines()[-1])["gaps"]
-        except Exception: extra = []
+        except Exception: extra = [{"craft": "crafts", "measure": "crafts.py: could not be measured", "ours": 0, "channel": {"p10": 1, "p50": None, "p90": None}, "z": -9, "outside": True, "extreme": True}]
     gaps = []
     for craft, words, ours, b in rows:
-        if ours is None: continue
+        if ours is None:   # its tool crashed: never left out of the verdict (audit 2026-12-03)
+            gaps.append({"craft": craft, "measure": f"{words}: could not be measured", "ours": 0, "channel": {"p10": 1, "p50": None, "p90": None}, "z": -9, "outside": True, "extreme": True}); continue
         if b.get("p50") is not None and b.get("p10") is not None and b.get("p90") is not None:
             spread = max(1e-6, (b["p90"] - b["p10"]) / 2)
             z = (ours - b["p50"]) / spread

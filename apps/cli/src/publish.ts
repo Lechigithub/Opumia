@@ -167,7 +167,8 @@ async function agentPackage(o: PublishOptions, ex: ExemplarIndex, exDir: string)
   await closeBrowser();
   let usd = (await import("@opumia/agents").then((m) => m.usageLedger().reduce((t, r) => t + r.usd, 0))) - before;
   const th = report.thumbnail;
-  const thumbnailPath = path.join(o.jobDir, "thumbnail.jpg");
+  // a rejected render is kept to look at, never as the film's thumbnail
+  const thumbnailPath = path.join(o.jobDir, report.pass ? "thumbnail.jpg" : "thumbnail.rejected.jpg");
   // a 9:16 film's cover: mix.ts makes it the film's first frame, the gate checks it is there
   const cv = report.cover ?? null;
   if (cv) await writeFile(path.join(o.jobDir, "cover_9x16.jpg"), await readFile(cv.file));

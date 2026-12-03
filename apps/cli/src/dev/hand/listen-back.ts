@@ -37,7 +37,8 @@ if (heardAgain.size) console.log(`  ${heardAgain.size} word(s) the whole-file pa
 real = real.filter((x) => !heardAgain.has(x));
 const wer = Math.round((real.length / words.length) * 1000) / 1000;
 const near = (t: number) => { const i = words.findIndex((w) => w.startS > t + 0.01); return words.slice(Math.max(0, (i < 0 ? words.length : i) - 6), (i < 0 ? words.length : i) + 3).map((w) => w.word).join(" "); };
-const report = { lines: ts.segments.length, asr: heard.backend, wer, issues: diff.issues.map((x) => ({ ...x, context: near(x.atS) })), unresolved: [] as string[], at: new Date().toISOString(), source: "dev/hand/listen-back.ts" };
+const { contentId } = await import("../../film-agent/provenance.js");
+const report = { audio: contentId(voiceFile), lines: ts.segments.length, asr: heard.backend, wer, issues: diff.issues.map((x) => ({ ...x, context: near(x.atS) })), unresolved: [] as string[], at: new Date().toISOString(), source: "dev/hand/listen-back.ts" };
 const f = path.join(job, "narration.report.json");
 writeFileSync(f + ".tmp", JSON.stringify(report, null, 2)); renameSync(f + ".tmp", f);
 console.log(`listen-back (${heard.backend}, ${heard.seconds} s): word error ${(wer * 100).toFixed(1)} % over ${words.length} words; ${real.length} missing/swapped, ${diff.issues.filter((x) => x.kind !== "extra").length - real.length} figures heard as digits (format, not error), ${diff.issues.filter((x) => x.kind === "extra").length} extra`);

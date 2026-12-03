@@ -20,7 +20,7 @@ const allowedOutside = (root: string) => { try { return (JSON.parse(readFileSync
  *  allowedOutside) — a 10–90 % band leaves a fifth of the channel outside on every measure. Referee bars (a score
  *  against a bar) and the cut/camera/sound measures with no allowance count as hard. */
 export function verdictOf(gaps: Gap[], allowed = 0): { pass: boolean; out: Gap[] } {
-  const live = gaps.filter((g) => !CRAFT_EXEMPT.has(g.measure) && !(DEVICE.test(g.measure) && g.channel.p10 != null && g.ours < g.channel.p10));
+  const live = gaps.filter((g) => !CRAFT_EXEMPT.has(g.measure) && !(DEVICE.test(g.measure) && !/could not be measured/.test(g.measure) && g.channel.p10 != null && g.ours < g.channel.p10));
   const isBar = (g: Gap) => g.channel.p90 == null && g.channel.p10 != null;  // a referee score against its bar
   const hard = live.filter((g) => g.outside && (g.extreme || isBar(g)));
   const soft = live.filter((g) => g.outside && !g.extreme && !isBar(g));

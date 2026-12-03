@@ -588,7 +588,7 @@ export async function narrateDirected(o: DirectedOptions): Promise<{ script: Tim
   const alignmentPath = path.join(o.outDir, "narration.alignment.json");
   await writeFile(alignmentPath, JSON.stringify({ directed: true, lines: units.map((u, i) => ({ text: u.text, ...u.dir, take: takes[i]!.key })) }) + "\n");
   alignDump.length = 0;
-  await writeFile(path.join(o.outDir, "narration.report.json"), JSON.stringify(report, null, 2) + "\n");
+  await writeFile(path.join(o.outDir, "narration.report.json"), JSON.stringify({ ...report, audio: createHash("sha1").update(await readFile(audioPath)).digest("hex").slice(0, 16) }, null, 2) + "\n");
 
   const r3 = (x: number) => Math.round(x * 1000) / 1000;
   const claimsById = new Map(o.facts.claims.map((c) => [c.id, c]));

@@ -15,6 +15,7 @@ import { voiceDeliveryTest } from "./voice-delivery-test.js";
 import { blindTest } from "./blind-test.js";
 import { masterTest } from "./master-test.js";
 import { renderCacheTest } from "./render-cache-test.js";
+import { gateGaps } from "./gate-gaps-test.js";
 import { uberLessons } from "./uber-lessons-test.js";
 import { sceneRuleCases } from "./scene-rules-test.js";
 import { spawnSync } from "node:child_process";
@@ -636,6 +637,11 @@ const cases: Case[] = [
   } },
   { id: "uber-lessons", defect: "owner (2026-12-03), hand Uber as posted: the music too loud, one metal hit loud and repeated all through, tears whose light snapped off in one frame, checks built around, counts chased", run: async () => {
     const bad = uberLessons();
+    for (const b of bad) console.log(`  ! ${b}`);
+    return bad.length === 0;
+  } },
+  { id: "gate-gaps", defect: "owner (2026-12-03): fixed problems came back because their check covered one case — an audit found 15 ways around checks (a missing answer passed, a result was not tied to its film, a check ran for one kind of film only)", run: async () => {
+    const bad = gateGaps();
     for (const b of bad) console.log(`  ! ${b}`);
     return bad.length === 0;
   } },

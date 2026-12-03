@@ -27,6 +27,30 @@ export function sourceStamp(job: string): string {
   return h.digest("hex").slice(0, 16);
 }
 
+/** Which bytes a file is (size and time; enough to know it was replaced). */
+export const fileId = (f: string): string => { try { const s = statSync(f); return `${s.size}:${Math.round(s.mtimeMs)}`; } catch { return ""; } };
+
+/** The fingerprint of what the PICTURE draws: the film's code (not the thumbnail's, not the mocks) and the media that code
+ *  names. Credits, notes and packaging pictures are not in it: writing a credit never asks for a new render. */
+export function pictureStamp(job: string): string {
+  const h = createHash("sha256"), code: string[] = [], pub: string[] = [];
+  const walk = (d: string, rel: string, src: boolean) => {
+    if (!existsSync(d)) return;
+    for (const e of readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (e.name.startsWith(".")) continue;
+      const p = path.join(d, e.name), r = `${rel}/${e.name}`;
+      if (e.isDirectory()) { if (!(src && (e.name === "entries" || e.name === "mocks"))) walk(p, r, src); continue; }
+      if (!src) pub.push(p);
+      else if (/\.(tsx?|json|css)$/.test(e.name) && !/\.(v\d+|bak|old)\.tsx?$/.test(e.name)) { const t = readFileSync(p, "utf8"); h.update(r).update(t); code.push(t); }
+    }
+  };
+  walk(path.join(job, "src"), "src", true);
+  walk(path.join(job, "public"), "public", false);
+  const text = code.join("\n");
+  for (const p of pub) if (text.includes(path.basename(p).replace(/\.\w+$/, ""))) h.update(`${path.relative(job, p)}:${fileId(p)}`);
+  return h.digest("hex").slice(0, 16);
+}
+
 /** Why a full render may not start (null when a passing preflight matches the current sources). */
 export function preflightBlock(job: string): string | null {
   const f = path.join(job, "PREFLIGHT.json");

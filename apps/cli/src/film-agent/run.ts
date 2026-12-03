@@ -236,6 +236,7 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
       const g = round ? await filmGate({ root: o.root, job, channel: o.channel, record: false }) : null;
       const prompt = round === 0 ? `Make the film "${o.topic ?? path.basename(job)}" for the ${o.channel} channel, following your playbook, until film-tools gate prints GATE PASSED.` : `The gate still fails:\n${g!.checks.filter((c) => !c.pass).map((c) => `- ${c.id}: ${c.detail}`).join("\n")}\nFix the causes, render, mix and gate again.`;
       sid = (await phase(`solo-${round + 1}`, () => session(ctx, { label: `solo-${round + 1}`, prompt, append, model: o.model, maxUsd: budget, maxTurns: 400, ...(sid ? { resume: sid } : {}) }))).sessionId;
+      { const pc = await import("./pictures.js"); if (existsSync(path.join(job, "picture.mp4")) && !pc.picturesCheck(job).pass) ctx.spent.usd += (await phase(`pictures-${round + 1}`, () => pc.runPictures(job))).usd; }
       pass = (await filmGate({ root: o.root, job, channel: o.channel })).pass;
     }
   } else {
@@ -375,6 +376,8 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
           log(`  ${b.report.split("\n")[0]}`);
         }
       }
+      // every picture against its line, on this exact picture (a gate check)
+      { const pc = await import("./pictures.js"); if (existsSync(path.join(job, "picture.mp4")) && !pc.picturesCheck(job).pass) { const r = await phase(`pictures-${round + 1}`, () => pc.runPictures(job)); addPlatform(r.usd); log(`  ${pc.picturesCheck(job).detail}`); } }
       pass = (await filmGate({ root: o.root, job, channel: o.channel })).pass;
       if (pass || ctx.spent.usd > budget - 0.5) break;
       const g = await filmGate({ root: o.root, job, channel: o.channel, record: false });

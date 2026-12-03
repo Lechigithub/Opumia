@@ -59,12 +59,25 @@ export function joinMaster(o: { job: string; parts: string[]; film: string; out:
   return { ok: true };
 }
 
+/** Moments (s) where two renders of one film do not show the same picture (12 moments, compared small). */
+export function unlikeFilm(a: string, b: string, seconds: number, min = 24): number[] {
+  return Array.from({ length: 12 }, (_, i) => Math.round(seconds * (0.04 + (0.92 * i) / 11) * 24) / 24).filter((t) => {
+    const ss = (t + 1 / 96).toFixed(4);
+    const r = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-ss", ss, "-i", a, "-ss", ss, "-i", b, "-lavfi", "[0:v]setpts=PTS-STARTPTS,scale=480:270,format=gray[x];[1:v]setpts=PTS-STARTPTS,scale=480:270,format=gray[y];[x][y]psnr", "-frames:v", "1", "-f", "null", "-"], { encoding: "utf8" }).stderr ?? "";
+    const v = /average:([\d.]+|inf)/.exec(r)?.[1];
+    return v !== "inf" && !(Number(v) >= min);
+  });
+}
+
 export async function runMaster(o: { root: string; job: string; scale?: number; partS?: number; concurrency?: number; cloud?: boolean; log?: (s: string) => void }): Promise<{ ok: boolean; out: string; problems: string[] }> {
   const log = o.log ?? console.log, scale = o.scale ?? 2, fr = frameOf(o.job), film = filmPath(o.job);
   const out = path.join(o.job, fr.film.replace(/\.mp4$/, `_${scale === 2 ? "4k" : `x${scale}`}.mp4`));
   if (!existsSync(film)) return { ok: false, out, problems: [`no ${fr.film} — mix and pass the gate first`] };
   const pic = path.join(o.job, "picture.mp4");
   if (existsSync(pic) && statSync(pic).mtimeMs > statSync(film).mtimeMs + 1000) return { ok: false, out, problems: [`picture.mp4 is newer than ${fr.film} — mix and gate the current picture first`] };
+  // only the film that passed the gate, from the source it passed with (audit 2026-12-03: the master re-rendered whatever
+  // the source was, and was compared by size and length only)
+  { const { gatedProblem } = await import("./provenance.js"), g = gatedProblem(o.job); if (g) return { ok: false, out, problems: [`${g} — film-tools gate first`] }; }
   const base = probe(film);
   if (!base) return { ok: false, out, problems: [`${fr.film} could not be read`] };
   const parts: string[] = [];
@@ -92,5 +105,8 @@ export async function runMaster(o: { root: string; job: string; scale?: number; 
   const problems = m ? masterProblems(m, { width: fr.w * scale, height: fr.h * scale, seconds: base.seconds }) : ["the master could not be read"];
   const fm = videoFrames(out), ff = videoFrames(film);
   if (fm !== ff) problems.push(`${fm} frames, the gated film has ${ff}`);
+  // and it looks like it: the same moments of both, side by side
+  const far = unlikeFilm(out, film, base.seconds);
+  if (far.length) problems.push(`the picture differs from the gated film at ${far.slice(0, 5).join(", ")} s`);
   return { ok: problems.length === 0, out, problems };
 }

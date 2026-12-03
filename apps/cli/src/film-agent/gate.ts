@@ -1,4 +1,5 @@
 // The film agent's gate: the hard rules, checked in code before a film counts as done (no model calls).
+import { contentId } from "./provenance.js";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, renameSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -16,9 +17,11 @@ export function ledgers<T>(job: string, kind: "credits" | "fair-use"): T[] {
   if (existsSync(dir)) for (const f of readdirSync(dir).sort()) if (f.endsWith(".json")) all.push(...jread<T[]>(path.join(dir, f), []).map((x) => ({ ...x, scene: f.replace(/\.json$/, "") })));
   return all;
 }
+/** What the gate must have answered before a film can pass. */
+export const GATE_REQUIRED = ["film", "colour", "loudness", "music_level", "foreign_text", "type", "fair_use", "sources", "licences_listed", "no_ai", "not_the_channels_own", "signature_object", "sound_licensed", "referee", "type_look", "source_mix", "voice_pace", "voice_seams", "voice_timing", "voice_words", "pauses", "pictures", "blind_film", "crafts", "integrity", "transition_pops", "repeated_pictures", "upload_kit", "review", "made_from", "scene_rules"] as const;
 export interface GateCheck { id: string; pass: boolean; detail: string }
 const jread = <T>(f: string, d: T): T => { try { return JSON.parse(readFileSync(f, "utf8")) as T; } catch { return d; } };
-const AI = /\b(ai[- ]generated|generative|midjourney|dall-?e|stable diffusion|firefly|higgsfield|sora|runway|imagen|flux)\b/i;
+const AI = /\b(ai[- ]generated|generative|midjourney|dall-?e|stable diffusion|firefly|higgsfield|sora|runway|imagen|flux|gpt[- ]?image|chatgpt images?|nano ?banana|gemini image|kling|veo ?\d|seedream|seedance|ideogram|recraft|leonardo\.ai|hailuo|wan ?2\.\d|grok image|qwen image)\b/i;
 const OWN = /\bmagnates ?media\b/i;
 /** Packaging may be generated (owner, 2026-11-29: thumbnails and covers, never the film). */
 const PACKAGING = new Set(["thumbnail", "cover"]);
@@ -75,7 +78,7 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
   // words in a script the story is not in (hand Uber, 2026-11-30: a Cyrillic book page under a US/UK story) — allowed
   // only when WORLD.md says why ("Foreign script: the company's own Chinese signage")
   const fx = tj.foreign ?? [], why = ["WORLD.md", "SCENES.md"].map((f) => path.join(o.job, f)).filter(existsSync).map((f) => readFileSync(f, "utf8")).join("\n").match(/foreign script\s*[:\-—]\s*(.+)/i)?.[1];
-  add("foreign_text", fx.length === 0 || Boolean(why), fx.length ? `${fx.length} sampled frame(s) carry words in another script (${fx.slice(0, 3).map(([f, t]) => `${f} "${t}"`).join("; ")})${why ? ` — allowed: ${why.slice(0, 60)}` : " — remove it, or say why in WORLD.md (\"Foreign script: …\")"}` : "no words in a foreign script");
+  add("foreign_text", fx.length === 0 || fx.every(([, t]) => foreignExcused(t, why)), fx.length ? `${fx.length} sampled frame(s) carry words in another script (${fx.slice(0, 3).map(([f, t]) => `${f} "${t}"`).join("; ")})${why ? ` — allowed: ${why.slice(0, 60)}` : " — remove it, or say why in WORLD.md (\"Foreign script: …\")"}` : "no words in a foreign script");
   const tv = tj.verdict ?? {};
   const typeFails = ["smallBoxed", "sizeSpread", "caps"].filter((k) => tv[k] && !tv[k]!.pass);
   add("type", Object.keys(tv).length > 0 && typeFails.length === 0, Object.entries(tv).map(([k, x]) => `${k} ${x.value} (${x.pass ? "ok" : "OUTSIDE"} ${x.limit})`).join(", ") || "type check did not run");
@@ -90,7 +93,7 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
     if (refereeConfig(path.join(o.root, "data"), o.channel)) {
       const v = await refereeScore({ root: o.root, data: path.join(o.root, "data"), reference: path.resolve(o.root, process.env.OPUMIA_REFERENCE_DIR ?? "Reference"), channel: o.channel, video: film, excludeJob: versionOf(o.job) });
       add("referee", v.pass, `${v.score} against the channel (every held-back channel film ≥ ${v.bar}); weakest: ${v.weakest} — film-tools referee for every stretch, film-tools ref similar for how the channel shows those lines`);
-    } else add("referee", true, "the referee has not been built (npx tsx apps/cli/src/dev/referee-build.ts) — not checked");
+    } else add("referee", false, "the referee has not been built (npx tsx apps/cli/src/dev/referee-build.ts) — the film was not checked");
   } catch (e) { add("referee", false, `the referee could not score the film: ${(e as Error).message.slice(0, 160)}`); }
   // how the words are set, against our earlier films (the channel's own film-to-film spread is the bar)
   {
@@ -111,7 +114,7 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
   // the narration: the voice at its own natural pace (owner: never pushed or dragged; ±12 % of its measured pace), the
   // words said as written (word error ≤ 1 %), at most one line the listen-back could not resolve after its retakes
   {
-    const rep = jread<{ wer?: number; unresolved?: string[] }>(path.join(o.job, "narration.report.json"), {});
+    const rep = jread<{ wer?: number; unresolved?: string[]; audio?: string }>(path.join(o.job, "narration.report.json"), {});
     const ts = jread<{ voice?: { voiceId?: string; modelId?: string }; segments?: Array<{ startS: number; endS: number; words: unknown[] }> }>(path.join(o.job, "timed-script.json"), {});
     const words = (ts.segments ?? []).reduce((n, sg) => n + sg.words.length, 0);
     const span = (ts.segments?.at(-1)?.endS ?? 0) - (ts.segments?.[0]?.startS ?? 0);
@@ -124,7 +127,9 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
       try { const v = JSON.parse((q.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; deep_pauses_per_min: number; at: number[] }; add("pauses", v.pass, `${v.deep_pauses_per_min} near-silent pauses a minute in the film${v.pass ? "" : ` at ${v.at.slice(0, 8).join(", ")} s`}`); }
       catch { add("pauses", false, "the film's pauses could not be measured"); } }
   { const { voiceTiming } = await import("./voice-seams.js"); const v = voiceTiming(o.root, o.job); add("voice_timing", v.pass, v.detail); }
-    if (typeof rep.wer === "number") add("voice_words", rep.wer <= 0.01 && (rep.unresolved?.length ?? 0) <= 1, `word error ${(rep.wer * 100).toFixed(1)} % (≤ 1 %), ${(rep.unresolved ?? []).length} line(s) unresolved after retakes (≤ 1)${rep.unresolved?.length ? `: ${rep.unresolved.slice(0, 2).join("; ")}` : ""}`);
+    const { narrationFile } = await import("./voice-seams.js");
+    if (typeof rep.wer !== "number" || rep.audio !== contentId(narrationFile(o.job))) add("voice_words", false, "the listen-back is missing or of another recording — npx tsx apps/cli/src/dev/hand/listen-back.ts <job>");
+    else add("voice_words", rep.wer <= 0.01 && (rep.unresolved?.length ?? 0) <= 1, `word error ${(rep.wer * 100).toFixed(1)} % (≤ 1 %), ${(rep.unresolved ?? []).length} line(s) unresolved after retakes (≤ 1)${rep.unresolved?.length ? `: ${rep.unresolved.slice(0, 2).join("; ")}` : ""}`);
   }
   // every FIX the checks before the finisher found is answered (FIXES.md: the check and scene as a heading, what changed)
   {
@@ -137,9 +142,9 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
   // (the measures are floors; this is the "would the reference make this?" check — hand Uber passed every measure and
   // was picked out by three of three judges)
   {
-    const { blindRounds, fileStamp } = await import("./blind.js");
+    const { blindRounds, fileStamp, PACKET } = await import("./blind.js");
     const pic = path.join(o.job, "picture.mp4");
-    const film = blindRounds(o.job).find((r) => r.mode === "film");
+    const film = blindRounds(o.job).find((r) => r.mode === "film" && path.basename(r.film ?? "") === "picture.mp4" && (r.packet ?? 1) >= PACKET);  // judges who saw how its shots join
     const current = Boolean(film && film.film && existsSync(path.join(o.job, film.film)) && fileStamp(path.join(o.job, film.film)) === film.filmStamp && (!existsSync(pic) || path.resolve(o.job, film.film) !== pic || fileStamp(pic) === film.filmStamp));
     add("blind_film", Boolean(film && current && film.verdict.pass), !film ? "no blind check of the finished film — film-tools blind --film picture.mp4 [--no-judges]" : !current ? `the blind verdict (${path.basename(film.dir)}) is of an older picture — judge the current one` : film.verdict.pass ? `judges could not pick it out: ${film.verdict.why}` : `picked out: ${film.verdict.why} — BLIND.md lists the tells`);
   }
@@ -161,6 +166,22 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
   }
   add("review", existsSync(path.join(o.job, "REVIEW.md")), existsSync(path.join(o.job, "REVIEW.md")) ? "REVIEW.md written" : "write REVIEW.md: what worked, what failed, the root cause, what you would do first next time");
 
+  { const { picturesCheck } = await import("./pictures.js"); const p = picturesCheck(o.job); add("pictures", p.pass, p.detail); }
+  // the thumbnail beside a 16:9 film passed its own blind test, as this exact file (a rejected render used to be kept as it)
+  if (fr.aspect === "16:9") {
+    const t = thumbnailCheck(o.root, o.job);
+    if (t) add("thumbnail", t.pass, t.detail);
+  }
+  // the film is exactly what was rendered, mixed and preflighted, and every check it needs gave an answer
+  {
+    const { provenanceProblems, missingAnswers, recordGate } = await import("./provenance.js");
+    const bad = provenanceProblems(o.job);
+    add("made_from", bad.length === 0, bad.length ? bad.join("; ") : "this film is the mix of this picture, drawn from this source, which passed preflight");
+    const { sceneRules, rulesDetail } = await import("./scene-rules.js"), sr = sceneRules(o.job);
+    add("scene_rules", sr.pass && sr.scenes > 0, sr.scenes ? rulesDetail(sr) : "no shots could be read from the film's source: none of its shot rules were checked");
+    checks.push(...missingAnswers(checks, GATE_REQUIRED));
+    if (o.record !== false) recordGate(o.job, checks.every((c) => c.pass));
+  }
   const pass = checks.every((c) => c.pass);
   if (o.record !== false) (await import("../../../../packages/motion-engine/src/hand/stamp.js")).recordStage(o.job, { stage: "gate", pass, fails: checks.filter((c) => !c.pass).map((c) => c.id), wallS: Math.round((Date.now() - t0) / 1000), checks: Object.fromEntries(checks.map((c) => [c.id, c.pass])) });
   // what preflight said about the same checks (a check that passed preflight and failed here needs a recorded reason)
@@ -196,6 +217,9 @@ export async function sourceChecks(o: { root: string; job: string; channel: stri
   const ledgerS = fu.reduce((t, x) => t + x.seconds, 0), screenS = [...scr.values()].reduce((t, x) => t + x, 0);
   const long = fu.filter((x) => x.seconds > 8.5), share = Math.max(ledgerS, screenS) / Math.max(1, d);
   const lifted = fu.filter((x) => OWN.test(x.channel) || LIFT.test(x.channel));
+  // a press or film clip that never went through film-tools press has no ledger entry: it counted as 0 % (audit 2026-12-03)
+  const unledgered = unledgeredClips(o.job, onScreen, fu);
+  if (unledgered.length) add("fair_use_ledger", false, `${unledgered.length} press or film clip(s) on screen with no fair-use entry (length, source, channel unknown): ${unledgered.slice(0, 5).map((c) => c.file).join(", ")} — cut them with film-tools press / clip`);
   add("fair_use", !long.length && share <= 0.27 && !lifted.length, `${fu.length} clip(s), ${Math.round(share * 100)} % of runtime on screen (≤ 27 %; ledger ${Math.round(ledgerS / Math.max(1, d) * 100)} %), ${long.length} over 8.5 s${lifted.length ? `, ${lifted.length} from a channel never lifted from (${lifted.map((x) => x.channel).join(", ")})` : ""}`);
 
   // every picture placed has a source
@@ -226,6 +250,9 @@ export async function sourceChecks(o: { root: string; job: string; channel: stri
   // generated picture must sit in public/ for its entry to render it, and is not in the film (hand Uber, 2026-11-30)
   const aiText = aiInFilm(credits, onScreen.size ? [...onScreen] : media);
   const own = credits.filter((c) => OWN.test(`${c.source} ${c.url ?? ""} ${c.note ?? ""}`));
+  // a generated picture keeps its bytes: anything our generation log made that the film draws is caught by content
+  const made = new Set((() => { try { return readFileSync(path.join(o.root, "data", "thumbs", "prompts.jsonl"), "utf8").split("\n").filter(Boolean).flatMap((l) => (JSON.parse(l) as { files?: string[] }).files ?? []); } catch { return []; } })().map((f) => path.resolve(o.root, f)).filter(existsSync).map(contentId));
+  for (const m of onScreen) { const f = path.join(o.job, "public", m); if (made.size && /\.(png|jpe?g|webp)$/i.test(m) && existsSync(f) && made.has(contentId(f))) aiText.push({ file: m } as (typeof aiText)[number]); }
   add("no_ai", !aiStock.length && !aiText.length, aiStock.length || aiText.length ? `generated imagery: ${[...aiStock, ...aiText].map((c) => c.file).join(", ")}` : "no generated imagery among the credited sources");
   add("not_the_channels_own", !own.length, own.length ? `MagnatesMedia material: ${own.map((c) => c.file).join(", ")}` : "nothing from MagnatesMedia");
 
@@ -246,6 +273,23 @@ export async function sourceChecks(o: { root: string; job: string; channel: stri
   }
   return { checks, so, kits };
 }
+
+/** The thumbnail beside a 16:9 film: its own blind test, for these exact bytes (none yet: nothing to judge). */
+export function thumbnailCheck(root: string, job: string): { pass: boolean; detail: string } | null {
+  const th = ["thumbnail_16x9.jpg", "thumbnail.jpg"].map((f) => path.join(job, f)).find(existsSync);
+  if (!th) return null;
+  const id = contentId(th), rows = (() => { try { return readFileSync(path.join(root, "data", "thumbs", "verdicts.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { gate: string; sha: string | null; passed: boolean }); } catch { return []; } })();
+  const last = rows.filter((x) => x.sha === id && x.gate === "blind").at(-1);
+  return { pass: Boolean(last?.passed), detail: last ? (last.passed ? "passed its blind test" : `${path.basename(th)} was picked out in its blind test`) : `${path.basename(th)} has no blind test of its own` };
+}
+/** Press and film clips on screen that never entered the fair-use ledger. */
+export function unledgeredClips(job: string, onScreen: Iterable<string>, fu: Array<{ file: string }>): Array<{ file: string }> {
+  const stemOf = (f: string) => path.basename(f).replace(/\.\w+$/, "").replace(/_(cut|crop\w*|depth|mask)$/, ""), shown = [...onScreen].filter((m) => /\.(mp4|mov|webm)$/i.test(m)).map(stemOf);
+  return ledgers<{ file: string; kind: string; license: string }>(job, "credits").filter((c) => /press|film|tv|broadcast|advert|documentary|trailer/i.test(c.kind) && !/cut-out|photo|screenshot/i.test(c.kind) && !/public domain|cc0|creative commons/i.test(c.license ?? "") && shown.includes(stemOf(c.file)) && !fu.some((x) => stemOf(x.file) === stemOf(c.file)));
+}
+
+/** Words in another script are allowed only when WORLD.md's "Foreign script:" line quotes them: naming nothing excuses nothing. */
+export const foreignExcused = (text: string, why?: string): boolean => Boolean(why) && text.split(/\s+/).some((w) => w.length >= 3 && why!.includes(w));
 
 /** A 9:16 film's frame one must be its cover (cover_9x16.jpg, made frame one by mix.ts); a 16:9 film needs nothing. */
 export function coverCheck(job: string): Array<{ id: string; pass: boolean; detail: string }> {

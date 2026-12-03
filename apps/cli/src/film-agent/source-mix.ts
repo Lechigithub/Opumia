@@ -4,7 +4,7 @@
 // channel's labelled shots; the share of stock_broll frames is compared with the channel's own films (labels: p50
 // 13 %, p95 27 %; leave-one-film-out the nearest-shot labels miss a film's share by 3.5 points on average).
 import path from "node:path";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { mediaAt } from "./plan.js";
 
 export const SOURCE_MIX = { k: 9, stockBrollMax: 0.27, channelMedian: 0.13 };
@@ -39,8 +39,12 @@ export async function sourceMix(o: { root: string; data: string; frames: string[
 
 /** isStock for a job's frames: what is on screen at the frame's film time is credited as stock (credits.json). */
 export function stockAtFor(job: string, lengthS: number, timeOf: (frame: string) => number): (frame: string) => boolean {
-  const credits = (() => { try { return JSON.parse(readFileSync(path.join(job, "credits.json"), "utf8")) as Array<{ file: string; kind: string }>; } catch { return []; } })();
-  const stock = new Set(credits.filter((c) => c.kind === "stock").map((c) => path.basename(c.file)));
+  // every ledger (an agent film's scenes keep their own), matched without folder, extension or a cut-out's suffix, and a
+  // file that names its stock library is stock whatever its credit says (audit 2026-12-03: 0 of Emma's 46 were recognised)
+  const credits = ["credits.json", ...(() => { try { return readdirSync(path.join(job, "credits")).map((f) => path.join("credits", f)); } catch { return []; } })()].flatMap((f) => { try { return JSON.parse(readFileSync(path.join(job, f), "utf8")) as Array<{ file: string; kind: string; source?: string; url?: string }>; } catch { return []; } });
+  const stem = (f: string) => path.basename(f).replace(/\.\w+$/, "").replace(/_(cut|crop\w*|depth|mask)$/, "").replace(/^s\d{2}_/, "").replace(/^s_/, "");
+  const LIB = /pexels|pixabay|videvo|mixkit|coverr|unsplash|shutterstock|getty ?stock|storyblocks/i;
+  const stock = new Set(credits.filter((c) => c.kind === "stock" || LIB.test(`${c.source ?? ""} ${c.url ?? ""}`)).map((c) => stem(c.file)));
   const at = mediaAt(job, lengthS);
-  return (frame) => at(timeOf(frame)).some((m) => stock.has(path.basename(m)));
+  return (frame) => at(timeOf(frame)).some((m) => stock.has(stem(m)) || LIB.test(path.basename(m)));
 }

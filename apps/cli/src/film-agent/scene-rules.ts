@@ -279,8 +279,14 @@ function clipLength(film: Film, rel: string): number | null {
 
 function footageFit(film: Film): Violation[] {
   const out: Violation[] = [];
+  // a slow rate written into the source plays every frame twice: no shot is "deliberately" slower than 0.85× (hand Uber's
+  // 25 slowed clips jumped; the rule used to excuse a rate the source asked for)
+  for (const src of film.srcs) if (!src.external) src.lines.forEach((l, i) => {
+    for (const m of l.matchAll(/\b(?:playbackRate|rate)(?:=\{|:)\s*(0?\.\d+)\b/g)) if (Number(m[1]) < 0.85 && /V\(|Vid\b|Video|video/.test(l)) { const sc = sceneOfLine(film, src, i); out.push({ rule: "footage_fit", level: "fail", scene: sc?.id ?? "film", ...(sc ? { t: r2(sc.a) } : {}), at: where(src, i), why: `footage slowed to ${m[1]}×: each frame shows more than once and the shot stutters (≥ 0.85×)` }); }
+  });
   if (film.kind === "hand") {
-    if (!existsSync(path.join(film.job, "src", "durs.json"))) return out;
+    const usesVideo = film.srcs.some((x) => !x.external && /OffthreadVideo|<Video\b/.test(x.text));
+    if (!existsSync(path.join(film.job, "src", "durs.json"))) { if (usesVideo) out.push({ rule: "footage_fit", level: "fail", scene: "film", at: "src/durs.json", why: "the clips' lengths are not on record (src/durs.json): nothing can tell whether one runs out and freezes" }); return out; }
     const q = spawnSync(PY(), ["-I", path.join(film.root, "tools/referee/footage_plan.py"), film.job, "--json"], { cwd: film.root, encoding: "utf8" });
     let f: { replays?: unknown[][]; short?: unknown[][]; no_length?: unknown[][]; jumps?: unknown[][] };
     try { f = JSON.parse((q.stdout ?? "").trim().split("\n").at(-1) ?? "") as typeof f; } catch { out.push({ rule: "footage_fit", level: "fail", scene: "film", at: "tools/referee/footage_plan.py", why: `the footage plan could not be read: ${(q.stderr ?? "").slice(-160)}` }); return out; }

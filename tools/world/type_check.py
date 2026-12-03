@@ -48,6 +48,10 @@ else:
     d = min(dur(a.film), 600); span = d
     ps = grab(a.film, [d * min(0.99, max(0.005, m)) for m in moments(a.n)], tmp, "f")
 
+# words in another script are looked for to the last second: the type measures stop at 600 s, their band's length
+tail = []
+if a.film and not a.frames and not a.clips and dur(a.film) > 600: tail = grab(a.film, [600 + (dur(a.film) - 600) * (i + 0.5) / 20 for i in range(20)], tmp, "t")
+
 def ocr(paths):
     rows = {}
     for i in range(0, len(paths), 40):
@@ -66,7 +70,7 @@ def flat_box(img, b):
     ring = np.concatenate([g[y0:int(b["y0"] * H), x0:x1].ravel(), g[int(b["y1"] * H):y1, x0:x1].ravel()])
     return ring.size > 20 and ring.std() < 0.06 and abs(ring.mean() - 0.1) > 0.12  # flat and not just black
 
-rows = ocr(ps)
+rows = ocr(ps + tail)
 tf, big, wide, boxed, capsN, capsY, heights, boxedAny = 0, [], [], 0, 0, 0, [], 0
 foreign = []
 import re as _re
@@ -89,6 +93,9 @@ for p in ps:
     # letters that look Latin (Cyrillic о а е р с, Greek ο α …) are what OCR mistakes digits and Latin for: they never count
     alien = [b["text"] for b in bs if sum(1 for c in b["text"] if FOREIGN.match(c) and c not in LOOKALIKE) >= 3]
     if alien: foreign.append((os.path.basename(p), alien[0][:40]))
+for p in tail:
+    for b in rows.get(p, []):
+        if sum(1 for c in b["text"] if FOREIGN.match(c) and c not in LOOKALIKE) >= 3: foreign.append((os.path.basename(p), b["text"][:40])); break
 md = lambda xs: float(np.median(xs)) if xs else 0.0
 m = {"frames": len(ps), "textFrames": tf / max(1, len(ps)), "bigText": md(big), "wideText": md(wide), "smallBoxed": boxed / max(1, tf),
      "caps": capsY / max(1, capsN), "sizeSpread": float(np.std(np.log(heights))) if len(heights) > 2 else 0.0}

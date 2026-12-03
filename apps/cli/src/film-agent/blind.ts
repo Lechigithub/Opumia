@@ -42,9 +42,9 @@ export function blindVerdict(js: Judgement[], ours: string): BlindVerdict {
   const picked = js.filter((j) => j.pick === ours).length;
   const medianP = Math.round(median(pOurs) * 10) / 10;
   const majority = picked * 2 > js.length;
-  const pass = js.length > 0 && !majority && medianP < BLIND.maxMedianP;
+  const pass = js.length >= BLIND.judges && !majority && medianP < BLIND.maxMedianP;
   const tells = [...new Set(js.flatMap((j) => j.tells[ours] ?? []).map((t) => t.trim()).filter(Boolean))];
-  const why = !js.length ? "no judge answered" : pass ? `${picked} of ${js.length} judges picked ours first; median ${medianP} % on ours (chance ≈ 17 %)` : `${picked} of ${js.length} judges picked ours first${majority ? " (a majority)" : ""}; median ${medianP} % on ours${medianP >= BLIND.maxMedianP ? ` (≥ ${BLIND.maxMedianP} %)` : ""}`;
+  const why = js.length < BLIND.judges ? `only ${js.length} of ${BLIND.judges} judges answered` : pass ? `${picked} of ${js.length} judges picked ours first; median ${medianP} % on ours (chance ≈ 17 %)` : `${picked} of ${js.length} judges picked ours first${majority ? " (a majority)" : ""}; median ${medianP} % on ours${medianP >= BLIND.maxMedianP ? ` (≥ ${BLIND.maxMedianP} %)` : ""}`;
   return { pass, picked, judges: js.length, pOurs, medianP, tells, why };
 }
 
@@ -301,7 +301,7 @@ export async function runBlind(o: { root: string; job: string; channel?: string;
   if (refs.length < BLIND.refs) { const r = report("film", null, [`only ${refs.length} channel films to compare with (Reference/MagnatesMedia with data/story-profile/*-films.json)`]); return { pass: false, verdict: null, report: r, dir, usd: 0 }; }
   const set = buildSet({ dir, aspect: frameOf(o.job).aspect, ours, refs, seed: path.basename(dir) + path.basename(o.job) });
   o.log?.(`  blind set: ${set.letters.length} films in ${path.relative(o.job, set.dir)} (ours is in key.json)`);
-  writeFileSync(path.join(dir, "round.json"), JSON.stringify({ mode: o.film ? "film" : "mocks", ...(o.sourceLength ? { from: "source stills" } : {}), ...(o.film ? { film: path.relative(o.job, o.film), filmStamp: fileStamp(o.film) } : {}), at: new Date().toISOString() }, null, 1));
+  writeFileSync(path.join(dir, "round.json"), JSON.stringify({ packet: PACKET, mode: o.film ? "film" : "mocks", ...(o.sourceLength ? { from: "source stills" } : {}), ...(o.film ? { film: path.relative(o.job, o.film), filmStamp: fileStamp(o.film) } : {}), at: new Date().toISOString() }, null, 1));
   if (o.judge === null) return { pass: false, verdict: null, report: `BLIND SET BUILT (no judges asked): ${set.dir}`, dir, usd: 0, typeLook: tl };
   const { js, usd } = await judgeAll(set, o.judge ?? sonnetJudge);
   const v = blindVerdict(js, set.ours);
@@ -351,8 +351,10 @@ export function typeLookStills(root: string, job: string): { pass: boolean; tooC
 // asks "would the reference make this?" ran last, after three renders; it now gates the render and the film)
 /** size:mtime of a file — what a verdict was given on. */
 export const fileStamp = (f: string) => { try { const s = statSync(f); return `${s.size}:${Math.round(s.mtimeMs)}`; } catch { return ""; } };
-const roundMeta = (dir: string): { mode?: "film" | "mocks"; film?: string; filmStamp?: string } => { try { return JSON.parse(readFileSync(path.join(dir, "round.json"), "utf8")); } catch { return {}; } };
-export interface BlindRecord { dir: string; mode?: "film" | "mocks"; film?: string; filmStamp?: string; verdict: BlindVerdict; judges?: string }
+/** What the judges are shown; a film's verdict counts only on the current one (2: every join between shots, frame by frame). */
+export const PACKET = 2;
+const roundMeta = (dir: string): { packet?: number; mode?: "film" | "mocks"; film?: string; filmStamp?: string } => { try { return JSON.parse(readFileSync(path.join(dir, "round.json"), "utf8")); } catch { return {}; } };
+export interface BlindRecord { dir: string; packet?: number; mode?: "film" | "mocks"; film?: string; filmStamp?: string; verdict: BlindVerdict; judges?: string }
 /** Every judged round of this film's blind check, newest first. */
 export function blindRounds(job: string): BlindRecord[] {
   const base = path.join(job, "blind", "film");

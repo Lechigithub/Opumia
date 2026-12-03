@@ -121,7 +121,8 @@ export const sceneRuleCases: Case[] = [
 </AbsoluteFill>;`;
     const jump = say("footage/agent-jump", fails("footage_fit", agentDurs(agent(seq(0.2)), { "v/s01_a.mp4": 20, "v/s02_b.mp4": 9 })), fails("footage_fit", agentDurs(agent(seq(4)), { "v/s01_a.mp4": 20, "v/s02_b.mp4": 9 })));
     const loop = say("footage/agent-loop", fails("footage_fit", agentDurs(agent(`export default () => <AbsoluteFill><OffthreadVideo src={staticFile("v/s01_a.mp4")} loop muted /></AbsoluteFill>;`), { "v/s01_a.mp4": 20, "v/s02_b.mp4": 9 })), fails("footage_fit", agentDurs(agent(`export default () => <AbsoluteFill><OffthreadVideo src={staticFile("v/s01_a.mp4")} muted /></AbsoluteFill>;`), { "v/s01_a.mp4": 20, "v/s02_b.mp4": 9 })));
-    return short && replay && ag && jump && loop;
+    const slow = say("footage/slow-rate", fails("footage_fit", { film: withShot(2, `<S a={8} b={12}>{V("c", { trim: 0, rate: 0.5 })}</S>`) }), fails("footage_fit", { film: withShot(2, `<S a={8} b={12}>{V("c", { trim: 0, rate: 1 })}</S>`) }));
+    return short && replay && ag && jump && loop && slow;
   } },
   { id: "scene-rules-black-open", defect: `hand Uber (2026-12-02): ${RULES.black_open}`, run: async () => {
     const gap = say("black/gap", fails("black_open", { film: withShot(1, `<S a={4.5} b={8}>{V("b")}</S>`) }), fails("black_open", { film: withShot(1, `<S a={4.2} b={8}>{V("b")}</S>`) }));

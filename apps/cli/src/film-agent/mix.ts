@@ -234,6 +234,7 @@ for (const limit of [0.794, 0.708, 0.631]) {
   renameSync(tp, outF);
   ({ I, P } = meter(outF));
 }
+if (existsSync(outF) && existsSync(pic)) (await import("./provenance.js")).stampFilm(job, outF, pic);  // which picture, sound plan and voice this film is
 // the mix's own pauses, measured on what it just wrote (tools/referee/pause_depth.py): a mix whose sound falls to
 // near-silence at pause after pause fails here, the cheapest stage the music exists at (owner, 2026-12-01)
 if (existsSync(outF)) {

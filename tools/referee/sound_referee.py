@@ -132,6 +132,9 @@ def fit(X, y, lam=1e-2, iters=400, lr=0.2):
     return w, b
 
 
+MINUTE = 0.40
+
+
 def score(f, as_json):
     M = json.load(open(OUT)); mu, sd, w, b = (np.array(M[k]) for k in ("mu", "sd", "w")) + (M["b"],) if False else (np.array(M["mu"]), np.array(M["sd"]), np.array(M["w"]), M["b"])
     d = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f], capture_output=True, text=True).stdout)
@@ -143,7 +146,9 @@ def score(f, as_json):
         e = embed([x])[0]; rows.append((float(t), float(1 / (1 + np.exp(-(((e - mu) / sd) @ w + b))))))
     mean = float(np.mean([s for _, s in rows])) if rows else 0.0
     weak = sorted(rows, key=lambda r: r[1])[:6]
-    rep = {"score": round(mean, 3), "bar": M["bar"], "pass": mean >= M["bar"], "weakest": [{"t": round(t, 1), "score": round(s, 2)} for t, s in weak]}
+    # the worst minute on its own: an average over the film hid one broken minute (12 channel films: 0.45–0.87)
+    k = max(1, int(round(60 / WIN))); s = [x for _, x in rows]; worst = min([float(np.mean(s[i:i + k])) for i in range(len(s) - k + 1)], default=mean)
+    rep = {"score": round(mean, 3), "bar": M["bar"], "worstMinute": round(worst, 3), "minuteBar": MINUTE, "pass": mean >= M["bar"] and worst >= MINUTE, "weakest": [{"t": round(t, 1), "score": round(s, 2)} for t, s in weak]}
     print(json.dumps(rep) if as_json else f"sound referee {rep['score']} (bar {rep['bar']}) {'PASS' if rep['pass'] else 'FAIL'}; weakest windows: " + ", ".join(f"{w_['t']} s ({w_['score']})" for w_ in rep["weakest"]))
 
 

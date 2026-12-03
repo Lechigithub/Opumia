@@ -48,7 +48,7 @@ def main():
         fs = sorted(glob.glob(os.path.join(ROOT, "Reference", "MagnatesMedia", "*", "*.mp4")))[::2][:16]; v = []
         for f in fs:
             e = events(f, 60, 660); v.append(len(e["pops"]) / max(e["minutes"], 1e-6)); print(f"{v[-1]:5.2f} a minute  {os.path.basename(os.path.dirname(f))[:60]}", flush=True)
-        rep = {"perMin": sorted(round(x, 3) for x in v), "bar": round(max(sorted(v)[-2] * 2, 0.5), 2), "films": len(v)}  # twice its second-worst film: one 2022 film (Coca-Cola, 1.6) flickers on purpose
+        rep = {"perMin": sorted(round(x, 3) for x in v), "bar": round(max(sorted(v)[-2], 0.3), 2), "films": len(v)}  # its second-worst film: one 2022 film (Coca-Cola, 1.6) flickers on purpose
         tmp = OUT + ".tmp"; json.dump(rep, open(tmp, "w"), indent=1); os.replace(tmp, OUT); print(rep); return
     e = events(sys.argv[1]); rate = len(e["pops"]) / max(e["minutes"], 1e-6)
     bar = json.load(open(OUT))["bar"] if os.path.exists(OUT) else None

@@ -476,6 +476,23 @@ async function main() {
       process.exitCode = r.pass ? 0 : 2;
       return;
     }
+    case "pictures": {
+      // every picture against its line, on the finished picture: a packet for a judge with no API key
+      const { picturePacket } = await import("./pictures.js");
+      if (!existsSync(path.join(JOB, "picture.mp4"))) { console.log("no picture.mp4 — film-tools render"); process.exitCode = 1; return; }
+      const p = picturePacket(JOB);
+      console.log(`packet (${p.sheets} sheets, the lines and the brief only): ${p.dir}\nGive CHECK.md to an independent judge, save the answer, then: film-tools pictures-score <answer> --sheets ${p.sheets}`);
+      return;
+    }
+    case "pictures-score": {
+      const { parsePictures, scorePictures, picturesCheck } = await import("./pictures.js");
+      const f = args.find((a, i) => !a.startsWith("--") && !(i > 0 && args[i - 1]!.startsWith("--"))), a = f ? parsePictures(readFileSync(path.resolve(JOB, f), "utf8")) : null, n = Number(opt("--sheets") ?? 0);
+      if (!a || !n) { console.log("film-tools pictures-score <answer file> --sheets N"); process.exitCode = 1; return; }
+      const r = scorePictures(JOB, a, n, opt("--judge") ?? "session subagent (no API key)");
+      console.log(r.ok ? picturesCheck(JOB).detail : r.why);
+      process.exitCode = r.ok && picturesCheck(JOB).pass ? 0 : 2;
+      return;
+    }
     case "gate": {
       const { filmGate } = await import("./gate.js");
       const r = await filmGate({ root: ROOT, job: JOB, channel: CHANNEL });

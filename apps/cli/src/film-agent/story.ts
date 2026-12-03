@@ -259,6 +259,8 @@ async function stagesOf(o: StoryOptions, begin: (code: string, name: string) => 
     const sh = await shapeColdOpen(timed, { capS: 0.6, ...(longForm && hook && hook !== timed.segments.at(-1) ? { breathAfterSeg: hook.id, breathS: 2 } : {}) }, path.join(jobDir, "narration-shaped.mp3"));
     timed = TimedScript.parse({ ...sh.script, ...(sh.breath ? { titleCard: sh.breath } : {}) });
     await writeFile(timedPath, JSON.stringify(timed, null, 2) + "\n");
+    // the same words with other pauses: the listen-back holds for the shaped recording (a new voice asks for a new one)
+    { const { contentId } = await import("./provenance.js"), f = path.join(jobDir, "narration.report.json"), rp = JSON.parse(await readFile(f, "utf8").catch(() => "{}")) as Record<string, unknown>; await writeFile(f, JSON.stringify({ ...rp, audio: contentId(path.join(jobDir, "narration-shaped.mp3")) }, null, 2) + "\n"); }
     log(`  cold open: ${sh.pauses} pause(s) reshaped${sh.breath ? `; title breath ${sh.breath.startS}–${sh.breath.endS} s` : ""}`);
   }
   log(`  narration ${timed.durationS.toFixed(2)} s, ${timed.segments.length} segments`);

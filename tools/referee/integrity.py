@@ -66,10 +66,24 @@ def gated_gaps(f):
     return gaps / (n / 100 / 60)
 
 
+LONGEST = os.path.join(ROOT, "data", "referee", "magnates-media-longest.json")
+
+
 def freezes(f):
     r = subprocess.run(["ffmpeg", "-v", "info", "-i", f, "-vf", "scale=320:-2,freezedetect=n=0.002:d=0.5", "-an", "-f", "null", "-"], capture_output=True, text=True)
     n = len(re.findall(r"freeze_start", r.stderr))
     return n / (dur(f) / 60)
+
+
+def longest(f):
+    """the longest single freeze and the longest single stretch of stuttering footage, in seconds (a rate a minute let one
+    30 s stretch through a 10-minute film: audit 2026-12-03)"""
+    r = subprocess.run(["ffmpeg", "-v", "info", "-i", f, "-vf", "scale=320:-2,freezedetect=n=0.002:d=0.5", "-an", "-f", "null", "-"], capture_output=True, text=True)
+    fz = max([float(x) for x in re.findall(r"freeze_duration: ([0-9.]+)", r.stderr)], default=0.0)
+    b = judder(f, runs=True); run = best = 0
+    for x in (b[0] if b else []):
+        run = run + 1 if x else 0; best = max(best, run)
+    return {"longest_freeze_s": fz, "longest_judder_s": best / b[1] if b else 0.0}
 
 
 def stutters(f):
@@ -79,7 +93,7 @@ def stutters(f):
     return near / (dur(f) / 60)
 
 
-def judder(f):
+def judder(f, runs=False):
     """Seconds a minute in which moving footage repeats frames: in a 1 s window with motion (median change of its moving
     frames above 0.6 levels), a third or more of the frame pairs are repeats (change under 0.25, in runs of 1–3 frames with motion on both sides);
     windows slide by 0.5 s."""
@@ -113,6 +127,7 @@ def judder(f):
     for i in range(0, len(d) - w, h):
         win = d[i:i + w]; moving = win[win > 0.25]
         if len(moving) >= w * 0.4 and np.median(moving) > 0.6 and rep[i:i + w].mean() >= 1 / 3: bad[i:i + w] = True
+    if runs: return bad, fps
     return bad.sum() / fps / (dur(f) / 60)
 
 
@@ -217,6 +232,10 @@ def check(f, as_json):
         # fails (a test copy with hard mutes in every pause: 35.4; the real film: 19.2). Freezes and stutters: above its extreme.
         bar = band[k]["p90"] if k in ("gated_gaps_per_min", "judder_s_per_min", "replay_s_per_min", "dead_air_per_min") else band[k]["max"] * 1.1  # judder: one channel film (2022-11-16) runs 11.3 s a minute, the rest 0.3–3.2
         out.append({"measure": k, "ours": round(v, 2), "channel_p50": round(band[k]["p50"], 2), "bar": round(bar, 2), "broken": v > bar})
+    lb = json.load(open(LONGEST)) if os.path.exists(LONGEST) else None
+    if has_video(f):
+        lo = longest(f)
+        for k, v in lo.items(): out.append({"measure": k, "ours": round(v, 1), "channel_p50": lb[k]["p50"] if lb else None, "bar": lb[k]["bar"] if lb else 0, "broken": (not lb) or v > lb[k]["bar"]})
     rep = {"pass": not any(o["broken"] for o in out), "measures": out}
     if as_json: print(json.dumps(rep, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
     else:
