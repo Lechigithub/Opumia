@@ -61,39 +61,46 @@ def fit(X, y, C=1.0):
 
 
 def build():
+    """v2 (2026-12-02): positives = the channel's thumbnails; negatives = the other four channels' (same topics, other
+    making) and ALL of ours across every film (v1's negatives were all Uber, so it learned the topic). Validated with a
+    whole group held out: each channel thumbnail, each other channel, each of our films. It gates only if it earns it:
+    AUC ≥ 0.85 against ours, and at its bar (the channel's held-out p10) under 30 % of ours and of other channels pass."""
+    import re
     sys.path.insert(0, os.path.join(ROOT, "tools", "referee")); import thumb_crafts as T
-    ch = T.films(T.CHANNEL)
-    gen = [(b, p) for b, gl in GENERATED.items() for g in gl for p in sorted(glob.glob(os.path.join(ROOT, g)))]
-    files = ch + [p for _, p in gen]; groups = [f"ch{i}" for i in range(len(ch))] + [b for b, _ in gen]
-    y = np.r_[np.ones(len(ch)), np.zeros(len(gen))]
+    ch = T.films(T.CHANNEL); oc = [p for c in T.OTHERS for p in T.films(c)]
+    ours = sorted(set(glob.glob(os.path.join(ROOT, "out", "*", "thumbnail*.jpg")) + glob.glob(os.path.join(ROOT, "out", "hand-uber-2", "thumb", "v[4-9]*.jpg"))
+                      + glob.glob(os.path.join(ROOT, "out", "hand-uber-2", "thumb", "v1[0-2]*.jpg")) + glob.glob(os.path.join(ROOT, "out", "hand-uber-2", "thumb", "comp_v*.jpg"))
+                      + [p for gl in GENERATED.values() for g in gl for p in glob.glob(os.path.join(ROOT, g))]))
+    def grp(p):
+        if p in ch: return "ch:" + p
+        if p in oc: return "oc:" + p.split("Reference" + os.sep)[1].split(os.sep)[0]
+        f = re.search(r"out/([^/]+)/", p).group(1); return "film:" + ("hand-uber" if "uber" in f else f)
+    files = ch + oc + ours; groups = [grp(p) for p in files]
+    y = np.r_[np.ones(len(ch)), np.zeros(len(oc) + len(ours))]
     X = embed(files)
     pred = np.zeros(len(files))
     for g in dict.fromkeys(groups):
         te = [i for i, x in enumerate(groups) if x == g]; tr = [i for i, x in enumerate(groups) if x != g]
         pred[te] = fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]
-    pc, pg = pred[y == 1], pred[y == 0]
-    auc = float(np.mean(pc[:, None] > pg[None, :]))
+    pc, po, pg = pred[: len(ch)], pred[len(ch): len(ch) + len(oc)], pred[len(ch) + len(oc):]
+    auc = lambda a, b: float(np.mean(a[:, None] > b[None, :]) + 0.5 * np.mean(a[:, None] == b[None, :]))
     bar = float(np.percentile(pc, 10))
+    v = {"aucOurs": round(auc(pc, pg), 3), "aucOtherChannels": round(auc(pc, po), 3), "oursPass": round(float(np.mean(pg >= bar)), 3),
+         "otherChannelsPass": round(float(np.mean(po >= bar)), 3), "channelMedian": round(float(np.median(pc)), 3)}
+    gate = v["aucOurs"] >= 0.85 and v["oursPass"] < 0.3 and v["otherChannelsPass"] < 0.3
     m = fit(X, y)
-    # a model with each batch left out: a thumbnail of the same content as a training batch (cosine above SAME) is
-    # scored by the model that never saw that batch — otherwise it learns the CONCEPT as bad (2026-12-02: our
-    # real-cut-out app monster scored 0.41 with the generated monster drafts in training, 0.58 without them)
-    without = {}
-    for b in GENERATED:
-        keep = [i for i, g in enumerate(groups) if g != b]; mb = fit(X[keep], y[keep])
-        without[b] = {"coef": [round(float(v), 6) for v in mb.coef_[0]], "bias": float(mb.intercept_[0])}
-    neg = {b: [[round(float(v), 4) for v in X[i]] for i, g in enumerate(groups) if g == b] for b in GENERATED}
-    rep = {"gate": False, "model": MODEL, "coef": m.coef_[0].tolist(), "bias": float(m.intercept_[0]), "same": SAME, "without": without, "negatives": neg, "bar": round(bar, 3), "leaveOneBatchOutAuc": round(auc, 3),
-           "channelHeldOut": {"p10": round(bar, 3), "median": round(float(np.median(pc)), 3)},
-           "batchesHeldOut": {b: round(float(np.mean([pred[i] for i, g in enumerate(groups) if g == b])), 3) for b in GENERATED},
-           "trainedOn": {"channel": len(ch), "generated": {b: sum(1 for x, _ in gen if x == b) for b in GENERATED}}}
+    rep = {"version": 2, "gate": gate, "model": MODEL, "coef": m.coef_[0].tolist(), "bias": float(m.intercept_[0]), "bar": round(bar, 3), "validation": v,
+           "otherChannelsPass": v["otherChannelsPass"], "trainedOn": {"channel": len(ch), "otherChannels": len(oc), "ours": len(ours)},
+           "rule": "gates only if AUC vs ours >= 0.85 and under 30 % of ours and of other channels pass at the bar"}
     os.makedirs(os.path.dirname(OUT), exist_ok=True); tmp = OUT + ".tmp"; json.dump(rep, open(tmp, "w")); os.replace(tmp, OUT)
-    print(f"made-like: leave-one-batch-out AUC {auc:.2f}; bar {bar:.2f} (the channel's held-out lowest tenth, median {np.median(pc):.2f}); "
-          f"held-out batches {rep['batchesHeldOut']} → {os.path.relpath(OUT, ROOT)}")
+    print(f"made-like v2: AUC vs ours {v['aucOurs']}, vs other channels {v['aucOtherChannels']}; at the bar {bar:.2f} ours pass {v['oursPass']:.0%}, "
+          f"other channels pass {v['otherChannelsPass']:.0%} → {'GATE' if gate else 'advisory (does not meet the rule)'}")
 
 
 def score(e, rep):
     """e: one L2-normalised embedding → (probability, the batch left out or None)"""
+    if not rep.get("negatives"):
+        z = float(np.dot(e, np.asarray(rep["coef"])) + rep["bias"]); return 1 / (1 + float(np.exp(-z))), None
     sims = {b: max(float(np.dot(e, np.asarray(v))) for v in vs) for b, vs in rep.get("negatives", {}).items() if vs}
     near = max(sims, key=sims.get) if sims else None
     m = rep["without"][near] if near and sims[near] > rep.get("same", 1.0) else rep

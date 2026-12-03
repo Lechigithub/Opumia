@@ -253,6 +253,8 @@ master −12.5 LUFS, limiter, and up to three oversampled (4×) limiter passes a
   **"Made like the channel"** (`tools/thumb/made_like.py`) is ADVISORY, not a gate: a learned SigLIP measure trained
   against our blind-picked generations — all Uber pictures — so it learned the Uber topic (`made_like_probe.py`: finish
   changes move it ≤ 0.02; it passes 94 % of the other channels' thumbnails and fails the channel's own Uber thumbnail).
+  Rebuilt (v2) against the other channels and all our films: AUC 0.73 vs ours, and 68 % of ours still pass its bar —
+  it gates only when retraining meets its own rule (AUC ≥ 0.85, < 30 % of ours and of other channels pass).
   No automated check yet predicts the blind test; two Uber thumbnails that passed every check failed it (open misses).
   What the judges said, every round: the channel's thumbnails are **real-picture cut-outs layered and then painted
   over**, with a human hero; our composites without paint read "pasted", our generations read "fully generated". The blind test asks "could it pass as
