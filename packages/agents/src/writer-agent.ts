@@ -16,6 +16,7 @@ import { appendFile, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { ScriptDraft, usableClaims, type Aspect, type FactClaim, type FactSheet } from "@opumia/contracts";
 import * as z from "zod/v4";
+import { StoryIntent, StoryPlan, storyPlanIssues, turnsNeeded } from "./story-plan.js";
 import { agentLoop, cached, plain, structured, type AgentTool, ROLE_MODEL, MODELS, type ModelId } from "./llm.js";
 import { critiqueNarrative, sentencesOf } from "./narrative.js";
 import { earPunctuation, normalizeFigures } from "./numeric-facts.js";
@@ -39,10 +40,13 @@ const Submission = z.object({
     spine: z.string().describe("label only: a few words for the shape of this story"),
     ending: z.enum(["callback", "lesson", "open_question", "where_now", "warning"]).describe("label only: the kind of ending this turned out to be"),
   }),
+  story: StoryPlan.describe("the spine you planned with plan_story, each part with the exact words of your script where it happens"),
   segments: z.array(Segment).min(1),
 });
 
 export interface StoryReport {
+  /** the story's spine, held to the script's words (story-plan.ts) */
+  story?: StoryPlan;
   pass: boolean;
   rounds: Array<{ issues: string[]; profile: StoryProfile }>;
   remaining: Array<{ kind: string; detail: string }>;
@@ -62,6 +66,8 @@ export interface WriterOptions {
    * that could be verified (they are added to the fact sheet, which is changed in place).
    */
   askResearcher?: (questions: string[]) => Promise<FactClaim[]>;
+  /** what viewers of real films came back to, measured on a finished draft (story_grip.py) */
+  grip?: (text: string) => { pass: boolean; detail: string };
   /** Where the writer keeps its memory (data/agents/writer). */
   memoryDir?: string;
   recent?: Array<{ hook: string; ending: string; spine: string; beats?: string[] }>;
@@ -214,6 +220,7 @@ export async function writeScriptAgent(o: WriterOptions): Promise<ScriptDraft> {
   const film = (id: string) => studyFilms.find((f) => f.id === id);
   let accepted: z.infer<typeof Submission> | null = null;
   let noteSaved = false;
+  let planned = false, momentsRead = 0;
   let grace = 1; // one more turn after acceptance, for the writer's own note
   let lastSubmission: z.infer<typeof Submission> | null = null;
   let asked = 0;
@@ -292,10 +299,34 @@ export async function writeScriptAgent(o: WriterOptions): Promise<ScriptDraft> {
       }) as AgentTool["run"],
     },
     {
+      name: "read_replayed_moments",
+      description: "What real viewers went back to: the most-replayed moments of 120 documentaries (YouTube's own graph), as they were told. Study what each does — who it is about, what nobody saw coming, the figure — never copy a sentence. Read before you plan.",
+      schema: z.object({ n: z.number().min(3).max(12).optional(), part: z.enum(["any", "opening", "middle", "end"]).optional() }),
+      run: (async (i: { n?: number; part?: string }) => {
+        if (!dataDir) return "not available here";
+        const all = JSON.parse(await readFile(path.join(dataDir, "story-profile", "replayed-moments.json"), "utf8").catch(() => "[]")) as Array<{ film: string; channel: string; position: number; strength: number; told: string }>;
+        const held = new Set([...heldBack].map((x) => o.films.find((f) => f.id === x)?.title ?? x));
+        const fit = all.filter((m) => !held.has(m.film) && (i.part === "opening" ? m.position < 0.2 : i.part === "middle" ? m.position >= 0.2 && m.position < 0.75 : i.part === "end" ? m.position >= 0.75 : true));
+        const from = momentsRead; momentsRead += i.n ?? 8;
+        return fit.slice(from, from + (i.n ?? 8)).map((m) => `"${m.film}" (${Math.round(m.position * 100)} % in)\n  ${m.told}`).join("\n\n") || "no more moments: plan your story";
+      }) as AgentTool["run"],
+    } satisfies AgentTool,
+    {
+      name: "plan_story",
+      description: "Commit to the story's spine BEFORE you write: the question a listener cannot leave alone, the real person it happens to, what they want and what is in the way, every time the situation changes (threat, loss, betrayal, hope, win, relief, reveal, reversal), and the answer. Nothing is measured or accepted without it.",
+      schema: StoryIntent,
+      run: (async (i: z.infer<typeof StoryIntent>) => {
+        const need = turnsNeeded(targetWords);
+        if (i.turns.length < need) return `NOT YET — ${i.turns.length} turns for ${targetWords} words: the situation must change at least ${need} times (about every minute and a half).`;
+        planned = true;
+        return `PLANNED. Write to it: raise the question in the first 45 seconds, meet ${i.person} in the first quarter and never drop them, let each turn change what the listener fears or hopes, and answer only near the end. Submit it as "story", each part with your script's exact words.`;
+      }) as AgentTool["run"],
+    } satisfies AgentTool,
+    {
       name: "measure_draft",
       description: "Measure your draft the way the channel's real films were measured: what each sentence does against the channel's range, length at the narrator's pace, prose rhythm, figures, and that every figure and quotation is in the fact sheet. Returns the numbers and what is not yet right, with the lines concerned.",
       schema: Draft,
-      run: (async (i: z.infer<typeof Draft>) => (await evaluate(i.segments)).report) as AgentTool["run"],
+      run: (async (i: z.infer<typeof Draft>) => (planned ? (await evaluate(i.segments)).report : "NOT YET — plan_story first: a script without a spine is not measured.")) as AgentTool["run"],
     },
     {
       name: "submit_script",
@@ -305,7 +336,14 @@ export async function writeScriptAgent(o: WriterOptions): Promise<ScriptDraft> {
         lastSubmission = i;
         // the writer studies how the channel writes before its script is accepted (it read none in three test runs)
         if (!firstDraft && filmsRead.size < Math.min(2, studyFilms.length)) return `NOT YET — read at least two of the channel's narrations first (read_reference_film; you have read ${filmsRead.size}). See how it opens, carries one thread from sentence to sentence and repeats the way speech does, then rewrite in that voice.`;
+        if (!planned) return "NOT YET — plan_story first.";
         const r = await evaluate(i.segments);
+        if (r.ok) {
+          // the spine in the script's own words, then what viewers of real films came back to (a local model, about a minute)
+          const text = i.segments.map((sg) => sg.text).join(" "), issues = storyPlanIssues(i.story, text), g = o.grip?.(text);
+          if (g && !g.pass) issues.push(g.detail);
+          if (issues.length) { r.ok = false; if (last) last.ok = false; r.report = `${r.report}\n\nNOT YET — the story:\n${issues.map((x, k) => `${k + 1}. ${x}`).join("\n")}`; last?.issues.push(...issues.map((x) => ({ kind: "story", detail: x }))); }
+        }
         if (r.ok) accepted = i;
         if (r.ok && o.memoryDir) {
           const text = i.segments.map((sg) => sg.text).join(" ");
@@ -411,7 +449,7 @@ export async function writeScriptAgent(o: WriterOptions): Promise<ScriptDraft> {
   const best = bestDraft as { segments: z.infer<typeof Segment>[]; score: number; issues: Array<{ kind: string; detail: string }> } | null;
   const segs = !pass && best ? best.segments : (final?.segments ?? lastEval!.segments);
   if (!pass && best) log(`  writer: no script reached the referee's bar — the best clean draft (${best.score}) is kept`);
-  const report: StoryReport = { pass, rounds, remaining: pass ? [] : ((best ? best.issues : lastEval?.issues) ?? [{ kind: "not_submitted", detail: "the writer never submitted a script" }]), agent: { turns: run.turns, calls: run.calls, usd: Math.round(run.usd * 1e4) / 1e4, filmsRead: [...filmsRead] } };
+  const report: StoryReport = { pass, ...(final?.story ? { story: final.story } : {}), rounds, remaining: pass ? [] : ((best ? best.issues : lastEval?.issues) ?? [{ kind: "not_submitted", detail: "the writer never submitted a script" }]), agent: { turns: run.turns, calls: run.calls, usd: Math.round(run.usd * 1e4) / 1e4, filmsRead: [...filmsRead] } };
   o.onStory?.(report);
   log(`  writer: ${pass ? "script accepted" : "NO ACCEPTED SCRIPT"} after ${run.turns} turn(s) — read ${filmsRead.size} real film(s), measured ${run.calls.measure_draft ?? 0}×, submitted ${run.calls.submit_script ?? 0}×, $${run.usd.toFixed(2)}${refereeSeen.length ? `, script referee ${refereeSeen.at(-1)} (best ${Math.max(...refereeSeen)})` : ""}${pass ? "" : ` — still: ${report.remaining.map((x) => x.kind).join(", ")}`}`);
   if (o.memoryDir) {

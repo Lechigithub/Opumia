@@ -18,7 +18,7 @@ export function ledgers<T>(job: string, kind: "credits" | "fair-use"): T[] {
   return all;
 }
 /** What the gate must have answered before a film can pass. */
-export const GATE_REQUIRED = ["film", "colour", "loudness", "music_level", "audio_quality", "foreign_text", "type", "fair_use", "sources", "licences_listed", "no_ai", "not_the_channels_own", "signature_object", "sound_licensed", "referee", "type_look", "source_mix", "voice_pace", "voice_seams", "voice_timing", "voice_words", "pauses", "pictures", "blind_film", "crafts", "integrity", "transition_pops", "repeated_pictures", "upload_kit", "review", "made_from", "scene_rules"] as const;
+export const GATE_REQUIRED = ["film", "story", "colour", "loudness", "music_level", "audio_quality", "foreign_text", "type", "fair_use", "sources", "licences_listed", "no_ai", "not_the_channels_own", "signature_object", "sound_licensed", "referee", "type_look", "source_mix", "voice_pace", "voice_seams", "voice_timing", "voice_words", "pauses", "pictures", "blind_film", "crafts", "integrity", "transition_pops", "repeated_pictures", "upload_kit", "review", "made_from", "scene_rules"] as const;
 export interface GateCheck { id: string; pass: boolean; detail: string }
 const jread = <T>(f: string, d: T): T => { try { return JSON.parse(readFileSync(f, "utf8")) as T; } catch { return d; } };
 const AI = /\b(ai[- ]generated|generative|midjourney|dall-?e|stable diffusion|firefly|higgsfield|sora|runway|imagen|flux|gpt[- ]?image|chatgpt images?|nano ?banana|gemini image|kling|veo ?\d|seedream|seedance|ideogram|recraft|leonardo\.ai|hailuo|wan ?2\.\d|grok image|qwen image)\b/i;
@@ -167,6 +167,7 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
   }
   add("review", existsSync(path.join(o.job, "REVIEW.md")), existsSync(path.join(o.job, "REVIEW.md")) ? "REVIEW.md written" : "write REVIEW.md: what worked, what failed, the root cause, what you would do first next time");
 
+  { const { storyCheck } = await import("./story-check.js"), s = storyCheck(o.root, o.job); add("story", s.pass, s.detail); }
   { const { picturesCheck } = await import("./pictures.js"); const p = picturesCheck(o.job); add("pictures", p.pass, p.detail); }
   // the thumbnail beside a 16:9 film passed its own blind test, as this exact file (a rejected render used to be kept as it)
   if (fr.aspect === "16:9") {

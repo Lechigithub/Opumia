@@ -102,6 +102,14 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
      phoneme check), retakes of failing lines, lines that still fail reworded for speech; length fitted by pauses
      and rewording, never by speed; cold open shaped (pauses ≤ 0.6 s; a title breath for long films)
      → `narration.mp3`, `timed-script.json`, `narration.report.json`.
+   - **Story check** (`story-check.ts`, `film-tools story [script.txt]`; before the paid narration, in preflight and in the
+     gate, for every film): what viewers of 120 real films went back to (YouTube's replay graphs, five channels:
+     `tools/referee/story_grip.py` — people, earned surprise, figures; rank correlation 0.16 on unseen films, so a floor, never
+     the designer), a story whose order matters (against its own shuffled copy), no part that does not belong; and its spine
+     (`story-plan.json`, `packages/agents/src/story-plan.ts`): the question, the person, every turn and the answer, each in the
+     script's own words. The writer plans with `plan_story` first and studies `read_replayed_moments`. A script that fails is
+     rewritten once, then the run stops: it is never narrated with a warning. AI judges do not rate stories: theirs did not track
+     views or replays (they put our openings first of 49).
 2. **Planner** (one Sonnet session, `film-planner.md`): watches the reference, checks the pictures exist, writes
    `WORLD.md`, `src/world.tsx` (the film's look as code) and `plan.json` (a scene per idea against the word times,
    the signature object, chapter scenes). `plan.ts:validatePlan` refuses an unusable plan; `process.ts` refuses a plan

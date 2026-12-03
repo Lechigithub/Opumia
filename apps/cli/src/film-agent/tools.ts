@@ -476,6 +476,14 @@ async function main() {
       process.exitCode = r.pass ? 0 : 2;
       return;
     }
+    case "story": {
+      // the story alone (a script file, or this film's): what viewers came back to, and its spine held to its words
+      const { storyCheck, storyText } = await import("./story-check.js"), f = args.find((a) => !a.startsWith("--"));
+      const r = storyCheck(ROOT, JOB, f ? readFileSync(path.resolve(JOB, f), "utf8") : storyText(JOB));
+      console.log(`${r.pass ? "PASS" : "FAIL"} story: ${r.detail}`);
+      process.exitCode = r.pass ? 0 : 2;
+      return;
+    }
     case "pictures": {
       // every picture against its line, on the finished picture: a packet for a judge with no API key
       const { picturePacket } = await import("./pictures.js");

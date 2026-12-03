@@ -18,6 +18,7 @@ export interface ScriptOptions {
   films: ReferenceFilm[];
   /** The writer's line to the researcher (verified claims are added to `facts` in place). */
   askResearcher?: (questions: string[]) => Promise<FactClaim[]>;
+  grip?: (text: string) => { pass: boolean; detail: string };
   memoryDir?: string;
   onStory?: (r: StoryReport) => void;
   /** How recent films opened (first ~20 words each): this film must open differently. */
@@ -37,5 +38,5 @@ export const chapterCount = (durationS: number) => chaptersFor(durationS);
  */
 export async function writeScript(o: ScriptOptions): Promise<ScriptDraft> {
   if (!o.storyBand || !o.films.length) throw new Error(`writer: the channel's story band and reference films are needed first (build them with apps/cli/src/dev/channel-bands.ts)`);
-  return writeScriptAgent({ ...(o.brief ? { brief: o.brief } : {}), pack: o.pack, facts: o.facts, aspect: o.aspect, durationS: o.durationS, narrationWpm: o.narrationWpm, storyBand: o.storyBand, films: o.films, ...(o.memoryDir ? { memoryDir: o.memoryDir } : {}), ...(o.askResearcher ? { askResearcher: o.askResearcher } : {}), ...(o.recent ? { recent: o.recent } : {}), ...(o.recentOpenings ? { recentOpenings: o.recentOpenings } : {}), ...(o.onStory ? { onStory: o.onStory } : {}), ...(o.log ? { log: o.log } : {}) });
+  return writeScriptAgent({ ...(o.grip ? { grip: o.grip } : {}), ...(o.brief ? { brief: o.brief } : {}), pack: o.pack, facts: o.facts, aspect: o.aspect, durationS: o.durationS, narrationWpm: o.narrationWpm, storyBand: o.storyBand, films: o.films, ...(o.memoryDir ? { memoryDir: o.memoryDir } : {}), ...(o.askResearcher ? { askResearcher: o.askResearcher } : {}), ...(o.recent ? { recent: o.recent } : {}), ...(o.recentOpenings ? { recentOpenings: o.recentOpenings } : {}), ...(o.onStory ? { onStory: o.onStory } : {}), ...(o.log ? { log: o.log } : {}) });
 }

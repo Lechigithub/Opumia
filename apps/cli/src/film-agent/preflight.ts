@@ -56,6 +56,9 @@ export async function preflight(o: { root: string; job: string; channel: string;
   // 0. the scene rules on the source (seconds): a violation stops preflight before any still is rendered (scene-rules.ts)
   { const { sceneRules, rulesDetail } = await import("./scene-rules.js"); const r = sceneRules(o.job); add("scene_rules", r.pass, rulesDetail(r)); if (!r.pass) return finish(o, checks, stamp, t0); }
 
+  // 0b. the story itself: no picture saves a weak one (the same check the gate runs)
+  { const { storyCheck } = await import("./story-check.js"), s = storyCheck(o.root, o.job); add("story", s.pass, s.detail); }
+
   // 1. the gate's own source checks (fair use on screen, credits, no AI, not the channel's, signature object, licences)
   log("  source checks (the gate's own)…");
   checks.push(...(await sourceChecks(o, d)).checks);
@@ -214,7 +217,7 @@ export async function preflight(o: { root: string; job: string; channel: string;
 }
 
 /** What a full preflight must have answered (it stops early on a broken source: that is already a fail). */
-export const PREFLIGHT_REQUIRED = ["scene_rules", "fair_use", "sources", "licences_listed", "no_ai", "sound_licensed", "foreign_text", "type", "asset_text", "type_look", "voice_seams", "voice_timing", "current_draft", "pauses", "dark_frames", "burnt_frames", "referee", "source_mix", "transition_pops", "repeated_pictures", "crafts", "blind"] as const;
+export const PREFLIGHT_REQUIRED = ["scene_rules", "story", "fair_use", "sources", "licences_listed", "no_ai", "sound_licensed", "foreign_text", "type", "asset_text", "type_look", "voice_seams", "voice_timing", "current_draft", "pauses", "dark_frames", "burnt_frames", "referee", "source_mix", "transition_pops", "repeated_pictures", "crafts", "blind"] as const;
 function finish(o: { job: string }, checks: GateCheck[], stamp: string, t0: number, whole = false): { pass: boolean; checks: GateCheck[]; stamp: string; seconds: number } {
   if (whole) checks.push(...missingAnswers(checks, PREFLIGHT_REQUIRED));
   const pass = checks.length > 0 && checks.every((c) => c.pass);

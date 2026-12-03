@@ -111,6 +111,15 @@ the judges pick it out, you get their tells back and rewrite.
 - End on a general moral. End on something specific to this story.
 - Copy a sentence from a reference film.
 
+## What viewers came back to (measured, 2026-12-03)
+
+YouTube's "most replayed" graph of 120 documentaries, 10,239 moments. Read `read_replayed_moments` before you plan.
+- **People.** A named person doing, wanting, losing something. The strongest pull there is. Never go a minute without one.
+- **What nobody saw coming**, where the story earned it. Surprise without sense is noise, and the check catches it.
+- **A figure that lands** on somebody.
+- They skip explaining ("so", "because", "which meant" in a row), "we" and "you" talk, and rushing.
+- `plan_story` comes first, always: the question, the person, every change, the answer. The script is held to it word for word.
+
 ## Fundamentals of story
 
 - **Setup and payoff.** Everything the ending pays off is planted earlier — an object, a line, a person, a number.

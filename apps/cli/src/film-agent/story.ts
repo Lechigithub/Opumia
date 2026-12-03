@@ -128,13 +128,30 @@ async function stagesOf(o: StoryOptions, begin: (code: string, name: string) => 
   const askResearcher = (questions: string[]) => researchAgent({ topic: o.topic, format: "", want: 0, questions, idStart: facts.claims.length, browserRead: pageTextViaBrowser, videoTranscript: youtubeTranscript, log }).then((r) => r.claims);
   const storyFile = path.join(jobDir, "script.story.json");
   const onStory = (r: StoryReport) => void writeFile(storyFile, JSON.stringify(r, null, 2) + "\n");
-  const write = (brief?: string, wpm = narrationWpm) => writeScript({ ...(brief ? { brief } : {}), pack, facts, recentOpenings: habits.openings, aspect: o.aspect, durationS: narrationTargetS, narrationWpm: wpm, recent: recentBlueprints(memory, channel, 4, producedSet), storyBand, films, memoryDir, askResearcher, onStory, log });
+  const { gripOf, storyCheck } = await import("./story-check.js");
+  const gripFor = (text: string) => { const g = gripOf(o.root, text); return "error" in g ? { pass: false, detail: `the story could not be measured: ${g.error}` } : { pass: g.pass, detail: `viewers would drift: weaker than the channel's films on ${g.weak.join(", ") || "the whole"}${g.flattest ? `; flattest from "${g.flattest.starts}…", which lacks ${g.flattest.missing.join(", ")}` : ""}. Put a person, a figure or something nobody saw coming there; never noise.` }; };
+  const write = (brief?: string, wpm = narrationWpm) => writeScript({ ...(brief ? { brief } : {}), grip: gripFor, pack, facts, recentOpenings: habits.openings, aspect: o.aspect, durationS: narrationTargetS, narrationWpm: wpm, recent: recentBlueprints(memory, channel, 4, producedSet), storyBand, films, memoryDir, askResearcher, onStory, log });
   let draft = await cached(path.join(jobDir, "script.draft.json"), ScriptDraft, false, () => write(), log);
   log(`  "${draft.title}" — ${draft.wordCount} words at ${narrationWpm} wpm (${cal[calKey] ? "calibrated" : "default"})`);
   if (draft.blueprint) await updateMemory(o.data, (m) => recordBlueprint(m, channel, { job: jobId, hook: draft.blueprint!.hook, ending: draft.blueprint!.ending, spine: draft.blueprint!.spine, ...(draft.blueprint!.beats?.length ? { beats: draft.blueprint!.beats } : {}) }));
   {
     const st = await readFile(storyFile, "utf8").then((t) => JSON.parse(t) as StoryReport, () => null);
-    if (st && !st.pass) log(`  ! the script misses the channel's story band (${st.remaining.map((x) => x.kind).join(", ")}) — narrated anyway (script.story.json)`);
+    if (st?.story) await writeFile(path.join(jobDir, "story-plan.json"), JSON.stringify(st.story, null, 2) + "\n");
+    // a weak story is never narrated: it used to be, with a warning (2026-12-03). How it reads beside the channel is the blind
+    // judges' to decide next; everything else must pass, with one rewrite
+    const hard = (x: StoryReport | null) => (x && !x.pass ? x.remaining.filter((r) => r.kind !== "reads_unlike_channel") : []);
+    if (!(await exists(path.join(jobDir, "timed-script.json")))) {
+      if (hard(st).length) {
+        log(`  the script misses ${[...new Set(hard(st).map((x) => x.kind))].join(", ")} — back to the writer once`);
+        draft = await cached(path.join(jobDir, "script.draft.json"), ScriptDraft, true, () => write(`Your last script was not accepted. Fix every one of these and submit again:\n${hard(st).map((x) => `- [${x.kind}] ${x.detail}`).join("\n")}`), log);
+        const again = await readFile(storyFile, "utf8").then((t) => JSON.parse(t) as StoryReport, () => null);
+        if (again?.story) await writeFile(path.join(jobDir, "story-plan.json"), JSON.stringify(again.story, null, 2) + "\n");
+        if (hard(again).length) throw new Error(`the story is not strong enough to narrate after a rewrite: ${hard(again).slice(0, 4).map((x) => x.detail.slice(0, 160)).join("; ")}`);
+      }
+      const c = storyCheck(o.root, jobDir, draft.segments.map((x) => x.text).join(" "));
+      log(`  story: ${c.pass ? "PASS" : "FAIL"} — ${c.detail.slice(0, 300)}`);
+      if (!c.pass) throw new Error(`the story failed its check before the narration was paid for: ${c.detail}`);
+    }
   }
   if (facts.claims.length > claimsBefore) {
     await writeFile(path.join(jobDir, "facts.json"), JSON.stringify(facts, null, 2) + "\n");

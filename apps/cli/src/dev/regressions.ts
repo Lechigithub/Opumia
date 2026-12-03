@@ -15,6 +15,7 @@ import { voiceDeliveryTest } from "./voice-delivery-test.js";
 import { blindTest } from "./blind-test.js";
 import { masterTest } from "./master-test.js";
 import { renderCacheTest } from "./render-cache-test.js";
+import { storyGrip, storySpine } from "./story-test.js";
 import { audioQuality } from "./audio-quality-test.js";
 import { gateGaps } from "./gate-gaps-test.js";
 import { uberLessons } from "./uber-lessons-test.js";
@@ -638,6 +639,11 @@ const cases: Case[] = [
   } },
   { id: "uber-lessons", defect: "owner (2026-12-03), hand Uber as posted: the music too loud, one metal hit loud and repeated all through, tears whose light snapped off in one frame, checks built around, counts chased", run: async () => {
     const bad = uberLessons();
+    for (const b of bad) console.log(`  ! ${b}`);
+    return bad.length === 0;
+  } },
+  { id: "story", defect: "owner (2026-12-03): no picture saves a weak story — the gate had no story check, a script that missed the channel's standard was narrated anyway, and an AI judge's ratings do not track real viewers", run: async () => {
+    const bad = [...storySpine(), ...storyGrip()];
     for (const b of bad) console.log(`  ! ${b}`);
     return bad.length === 0;
   } },

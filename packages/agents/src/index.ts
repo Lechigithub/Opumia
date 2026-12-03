@@ -1,6 +1,7 @@
 export * from "./llm.js";
 export * from "./script-referee.js";
 export * from "./story-structure.js";
+export * from "./story-plan.js";
 export * from "./voice-meter.js";
 export * from "./style-pack.js";
 export * from "./narrative.js";
