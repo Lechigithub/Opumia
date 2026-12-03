@@ -14,6 +14,8 @@ measure in the pass/fail bands only when it separates the channel's thumbnails f
   text_stroke   contrast between the letters and a thin ring around them (an outline or shadow)
   text_glow     brightness of a wider ring round the letters against the box's surround (a glow)
   face_grain    fine texture left in the flat skin of the face (AI-smooth faces have almost none)
+  noise_spread  how much the fine grain differs across the frame (a collage of sources vs one generated picture)
+  hue_spread    share of tiles whose main colour is not the frame's (one grade over everything reads low)
   segments      distinct colour regions of 0.5 %+ of the frame (how many things are in the picture)
 """
 import numpy as np
@@ -131,6 +133,27 @@ def text_measures(a, big):
     return out
 
 
+def source_mix(a):
+    """a collage of real pictures mixes sources with different grain: the fine-noise level of 32-px tiles varies across
+    the frame; one generated picture has the same texture everywhere (hand Uber d3 was picked out 3 of 3 as 'fully
+    generated, no real-picture cut-outs', 2026-12-02). Returns (noise_spread, hue_spread):
+      noise_spread  interquartile range of log tile noise (high = several sources)
+      hue_spread    share of tiles whose dominant hue differs from the frame's (low = one grade over everything)"""
+    L = _lum(a)
+    hp = L - nd.gaussian_filter(L, 1.0)
+    t = 32; h, w = (L.shape[0] // t) * t, (L.shape[1] // t) * t
+    tiles = hp[:h, :w].reshape(h // t, t, w // t, t).transpose(0, 2, 1, 3).reshape(-1, t * t)
+    mad = np.median(np.abs(tiles - np.median(tiles, 1, keepdims=True)), 1) + 1e-4
+    q1, q3 = np.percentile(np.log(mad), [25, 75])
+    hsv = np.asarray(Image.fromarray((a * 255).astype(np.uint8)).convert("HSV")).astype(np.float32) / 255
+    hue = (hsv[..., 0] * 12).astype(int) % 12; sat = hsv[..., 1] > 0.3
+    ht = np.where(sat, hue, -1)[:h, :w].reshape(h // t, t, w // t, t).transpose(0, 2, 1, 3).reshape(-1, t * t)
+    dom = [np.bincount(r[r >= 0], minlength=12).argmax() if (r >= 0).sum() > t * t * 0.2 else -1 for r in ht]
+    dom = np.array(dom); valid = dom >= 0
+    frame = np.bincount(dom[valid], minlength=12).argmax() if valid.any() else -1
+    return round(float(q3 - q1), 4), round(float((dom[valid] != frame).mean()) if valid.any() else 0.0, 4)
+
+
 def segments(a):
     """distinct colour regions: the picture blurred, its colours quantised to 12, regions of ≥ 0.5 % counted"""
     im = Image.fromarray((a * 255).astype(np.uint8)).resize((320, 180)).quantize(12)
@@ -151,4 +174,5 @@ def more(im, mask, face, big):
     out["face_grain"] = face_grain(a, face)
     out.update(text_measures(a, big))
     out["segments"] = segments(a)
+    out["noise_spread"], out["hue_spread"] = source_mix(a)
     return out

@@ -7,6 +7,7 @@ like the first). Raw cosine differences, not a softmax: a softmax over many prom
   python -I style_probe.py a.jpg b.jpg …   → one JSON line per picture: {"file", "<probe>": value, …}
 """
 import json, sys
+import numpy as np
 import torch
 from PIL import Image
 from transformers import AutoImageProcessor, AutoModel, GemmaTokenizerFast
@@ -19,6 +20,8 @@ PROBES = {
                  ["an amateur photo collage with pasted cut-out elements", "cut-out pictures pasted on top of each other", "a crude photo composite with mismatched lighting"]),
     "ai_smooth": (["an AI-generated photorealistic image with smooth glossy skin", "a clean cinematic AI render", "a smooth, flawless computer-generated portrait"],
                   ["a hand-retouched digital painting with visible brush texture", "a gritty, heavily sharpened photo edit", "a rough painterly illustration"]),
+    "collage": (["a digital collage of photo cut-outs layered together", "a photo montage of separate real photographs", "cut-out photos composited into one picture"],
+                ["a single AI-generated digital painting", "one fully painted illustration", "a computer-generated artwork made in one piece"]),
     "device": (["a red arrow pointing at something", "a red circle highlighting part of the picture", "a hand-drawn red arrow"],
                ["a picture with no arrows or circles", "a clean picture with no annotations", "a plain picture"]),
     "busy": (["a busy, cluttered picture with many objects", "a crowded collage of many things"],
@@ -30,6 +33,9 @@ def vec(x):
     return x if torch.is_tensor(x) else x.pooler_output
 
 
+import os
+_ML = os.path.join(os.getcwd(), "data", "referee", "magnates-media-made-like.json")
+made_like = json.load(open(_ML)) if os.path.exists(_ML) else None   # tools/thumb/made_like.py
 model = AutoModel.from_pretrained(MODEL, local_files_only=True).eval()
 proc = AutoImageProcessor.from_pretrained(MODEL, local_files_only=True)
 tok = GemmaTokenizerFast.from_pretrained(MODEL, local_files_only=True)
@@ -46,6 +52,9 @@ with torch.no_grad():
             for k, (t, n) in T.items():
                 s = (ie @ t.T)[0]
                 row[k] = round(float(s[:n].mean() - s[n:].mean()), 5)
+            if made_like:
+                z = float(ie[0].numpy() @ torch.tensor(made_like["coef"]).numpy() + made_like["bias"])
+                row["made_like"] = round(1 / (1 + float(np.exp(-z))), 4)
             print(json.dumps(row), flush=True)
         except Exception as e:
             print(json.dumps({"file": f, "error": str(e)[:120]}), flush=True)

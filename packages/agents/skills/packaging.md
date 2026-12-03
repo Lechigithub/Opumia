@@ -69,6 +69,11 @@ Whichever way:
   blind idea check, then choose by the channel's recipes and its films' real performance (`recipes.py summary`).
 - **Never "photographic"** in a generation prompt (it was the platform's default line; it made the smooth AI face).
 - A blind packet never holds the channel's own thumbnail of the same subject; one judge reads one packet.
+- **The channel's thumbnails are real cut-outs, layered, then painted over.** Both halves, every time: our real-photo
+  composites without the paint were "pasted" and "flat"; our fully generated pictures — photoreal (v8) or painted (the
+  app-monster drafts) — were "fully generated, no real-picture cut-outs" (3 of 3, 62 %). The crafts check's "made like
+  the channel" refuses both before a judge sees them. Generate only the part no real picture can give (a monster's eyes
+  and teeth) and composite it with real pictures (the real icon, a real wallet, real banknotes, real smoke).
 
 ## The idea comes first
 

@@ -54,4 +54,11 @@ def face(sigma):
 fb = {"box": [500 / 1280, 150 / 720, 800 / 1280, 500 / 720]}
 g1, g0 = Mo.face_grain(face(0.04), fb), Mo.face_grain(face(0.002), fb)
 if not g1 > 4 * g0: fail.append(f"face_grain: grainy {g1} vs smooth {g0}")
+# 5. the made-like measure carries its proof: separates batches it never saw, every held-out batch under the bar
+ml = os.path.join(ROOT, "data", "referee", "magnates-media-made-like.json")
+if os.path.exists(ml):
+    j = json.load(open(ml))
+    if j["leaveOneBatchOutAuc"] < 0.8: fail.append(f"made_like held-out AUC {j['leaveOneBatchOutAuc']}")
+    over = {b: v for b, v in j["batchesHeldOut"].items() if v >= j["bar"]}
+    if over: fail.append(f"made_like: held-out generated batches at or over the bar {j['bar']}: {over}")
 print(json.dumps({"failures": fail}))

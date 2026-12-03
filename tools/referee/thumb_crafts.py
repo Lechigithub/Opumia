@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = os.getcwd()
-VERSION = 4   # bump when a measure changes, so cached measurements are retaken
+VERSION = 6   # bump when a measure changes, so cached measurements are retaken
 OUT = os.path.join(ROOT, "data", "referee", "magnates-media-thumb-crafts.json")
 OCR = os.path.join(ROOT, "data", ".cache", "ocr", "ocr")
 CROPS = os.path.join(ROOT, "data", ".cache", "thumb-crafts", "faces")
@@ -67,6 +67,9 @@ WHY = {
     "busy": "SigLIP 2: busy collage minus a simple composition (cosine difference)",
     "face_grain": "fine texture in the flat skin of the face at 256 px face height (an AI-smooth face has almost none)",
     "ai_smooth": "SigLIP 2: smooth AI render minus hand-retouched painting (cosine difference)",
+    "noise_spread": "interquartile range of log fine-noise over 32-px tiles: a collage mixes sources, one generated picture has one texture",
+    "hue_spread": "share of 32-px tiles whose main colour differs from the frame's (one grade over everything reads low)",
+    "collage": "SigLIP 2: collage of photo cut-outs minus one generated painting (cosine difference)",
     "expression": "SigLIP 2 probability that the biggest face is intense (screaming, furious, shocked, sneering) rather than calm (0.5 = no face)",
 }
 # measured and reported, never a pass/fail band: expression is unproven (2026-12-02, seven known faces: the shouting LeWeb
@@ -74,7 +77,7 @@ WHY = {
 # not the emotion). A measure joins the bands only once it separates known cases.
 # the measures added 2026-12-02 count only once craft_calibrate.py proves they separate the channel from ours
 NEW = ["edge_halo", "edge_fringe", "edge_jump", "light_match", "crop_side", "overlay_fire", "mouth_open", "text_grad",
-       "text_stroke", "text_glow", "segments", "painted", "seamless", "device", "busy", "face_grain", "ai_smooth"]
+       "text_stroke", "text_glow", "segments", "painted", "seamless", "device", "busy", "face_grain", "ai_smooth", "noise_spread", "hue_spread", "collage"]
 PROOF = os.path.join(ROOT, "data", "referee", "magnates-media-thumb-crafts-proof.json")
 _proven = set(json.load(open(PROOF)).get("proven", [])) if os.path.exists(PROOF) else set()
 ADVISORY = {"expression"} | {k for k in NEW if k not in _proven}
@@ -223,7 +226,15 @@ def measure(paths):
         boxes = [x for x in T.get(p, []) if len(re.sub(r"[^A-Za-z]", "", x.get("text", ""))) >= 2]
         words = sum(len([w for w in x["text"].split() if len(re.sub(r"[^A-Za-z0-9]", "", w)) >= 2]) for x in boxes)
         big = max(boxes, key=lambda x: x["y1"] - x["y0"]) if boxes else None
-        fs = sorted(Fc.get(p, []), key=lambda x: x["box"][3] - x["box"][1], reverse=True)
+        def warm(f):
+            """an engraved banknote portrait (greenish grey, no colour) is not a hero face (hand Uber d2: Franklin on a
+            flying bill was read as the hero and failed face_x, face_top and face_sharp)"""
+            W_, H_ = im.size; b = f["box"]
+            c = np.asarray(im.crop((int(b[0] * W_), int(b[1] * H_), int(b[2] * W_), int(b[3] * H_))).convert("RGB")).reshape(-1, 3).astype(np.float32)
+            if not c.size: return True
+            r, g, b_ = c.mean(0); sat = (c.max(1) - c.min(1)).mean() / 255
+            return not ((sat < 0.18 and g >= r) or g > r * 1.05)   # grey engraving, or green ink: never skin
+        fs = sorted([f for f in Fc.get(p, []) if warm(f)], key=lambda x: x["box"][3] - x["box"][1], reverse=True)
         f0 = fs[0]["box"] if fs else None
         m = {
             "words": words,
@@ -243,7 +254,8 @@ def measure(paths):
         }
         m.update(plus(im, f0, boxes, big, hist, bool(satm.any())))
         m.update(thumb_more.more(im, Image.open(Mk[p]) if p in Mk else None, fs[0] if fs else None, big))
-        m.update({k: Pr[p][k] for k in ("painted", "seamless", "device", "busy", "ai_smooth")})
+        m.update({k: Pr[p][k] for k in ("painted", "seamless", "device", "busy", "ai_smooth", "collage")})
+        m["made_like"] = Pr[p].get("made_like")
         if f0:
             W_, H_ = im.size; pad = 0.25
             crop = im.crop((int(max(0, f0[0] - pad * (f0[2] - f0[0])) * W_), int(max(0, f0[1] - pad * (f0[3] - f0[1])) * H_), int(min(1, f0[2] + pad * (f0[2] - f0[0])) * W_), int(min(1, f0[3] + pad * (f0[3] - f0[1])) * H_)))
@@ -292,6 +304,11 @@ def check(p, as_json):
     r = measure([p])[p]; m = r["m"]
     out = outside(m, B); extreme = [k for k in KEYS if m[k] < B[k]["min"] - 1e-9 or m[k] > B[k]["max"] + 1e-9]
     ok = len(out) <= rep["allowedOutside"] and not extreme
+    # made like the channel (tools/thumb/made_like.py): a learned measure validated on generation batches it never saw
+    ML = os.path.join(ROOT, "data", "referee", "magnates-media-made-like.json")
+    made = json.load(open(ML)) if os.path.exists(ML) else None
+    made_ok = not made or m.get("made_like") is None or m["made_like"] >= made["bar"]
+    ok = ok and made_ok
     comp = json.load(open(PROOF)).get("composite") if os.path.exists(PROOF) else None
     like, pulls = None, []
     if comp:
@@ -300,8 +317,8 @@ def check(p, as_json):
         pulls = [comp["features"][i] for i in np.argsort(z)[:4] if z[i] < -0.15]
         ok = ok and like >= comp["bar"]
     sys.path.insert(0, os.path.join(ROOT, "tools", "thumb")); import verdicts
-    verdicts.record("crafts", ok, {"outside": out, "extreme": extreme, "channelLikeness": like, "bar": comp["bar"] if comp else None}, file=p, tells=[f"{k} outside the channel's band" for k in out])
-    res = {"pass": ok, "channelLikeness": like, "likenessBar": comp["bar"] if comp else None, "pulledDownBy": pulls, "outside": out, "extreme": extreme, "allowed": rep["allowedOutside"], "measures": m, "where": r["where"],
+    verdicts.record("crafts", ok, {"outside": out, "extreme": extreme, "channelLikeness": like, "bar": comp["bar"] if comp else None, "madeLike": m.get("made_like")}, file=p, tells=[f"{k} outside the channel's band" for k in out])
+    res = {"pass": ok, "madeLike": m.get("made_like"), "madeLikeBar": made["bar"] if made else None, "channelLikeness": like, "likenessBar": comp["bar"] if comp else None, "pulledDownBy": pulls, "outside": out, "extreme": extreme, "allowed": rep["allowedOutside"], "measures": m, "where": r["where"],
            "gaps": [{"measure": k, "why": WHY[k], "ours": m[k], "channel": B[k], "otherMedian": rep["otherMedian"][k], "where": r["where"].get(k, [])} for k in out]}
     if as_json: print(json.dumps(res, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
     else:
@@ -309,6 +326,7 @@ def check(p, as_json):
             if k not in B: continue
             flag = "OUT " if k in out else ("adv " if k in ADVISORY else "    ")
             print(f"{flag}{k:14s} ours {m[k]:<8} channel {B[k]['p10']:.3f}–{B[k]['p90']:.3f} (median {B[k]['p50']:.3f}){'  ← ' + WHY[k] if k in out else ''}{'  at ' + str(r['where'].get(k)) if k in out and r['where'].get(k) else ''}")
+        if made and m.get("made_like") is not None: print(f"made like the channel {m['made_like']:.2f} (bar {made['bar']:.2f}; leave-one-batch-out AUC {made['leaveOneBatchOutAuc']:.2f}){'' if made_ok else '  ← reads as made differently from the channel (generated, or a flat composite): the blind judges pick this out'}")
         if comp: print(f"channel-likeness {like:.2f} (bar {comp['bar']:.2f}, the channel's lower quarter; its median {np.median(comp['channelLoo']):.2f}; leave-one-film-out AUC {comp['looAuc']:.2f}){'  — pulled down by ' + ', '.join(pulls) if pulls else ''}")
         print(f"{'PASS' if ok else 'FAIL'} thumbnail crafts: {len(out)} outside the channel's 10–90 % band (its own thumbnails: at most {rep['allowedOutside']}){'; beyond its whole range: ' + ', '.join(extreme) if extreme else ''}")
     sys.exit(0 if ok else 2)

@@ -249,7 +249,13 @@ master −12.5 LUFS, limiter, and up to three oversampled (4×) limiter passes a
   until a check explains it; `tells` ranks what still needs a measure; `benchmark` per film; every generation is logged
   with its prompt (`prompts.jsonl`). **In the packaging agent** (`packages/agents/src/thumb-gates.ts`): no render before
   the concept passed `idea_check`; no submit unless the crafts and channel-likeness pass; its blind test never holds a
-  same-subject thumbnail. The generation prompt no longer says "photographic" (it made the AI-smooth face). The blind test asks "could it pass as
+  same-subject thumbnail. The generation prompt no longer says "photographic" (it made the AI-smooth face).
+  **Made like the channel** (`tools/thumb/made_like.py`, gated in the crafts check): a learned SigLIP measure, the
+  channel's thumbnails against our generations the blind judges picked out, validated leaving out a whole generation
+  batch (AUC 0.87, bar 0.60). Five hand-designed measures of it failed. It agrees with blind verdicts it was not trained
+  on (Emma's generated thumbnail, passed blind: 0.64; our real-photo Uber composites: 0.38). What the judges said, every
+  round: the channel's thumbnails are **real-picture cut-outs layered and then painted over** — a composite without the
+  paint reads "pasted", a generation without real cut-outs reads "fully generated". The blind test asks "could it pass as
   theirs?"; the quality judge asks "is it as well made?" — ours among the channel's nearest thumbnails, rated craft by
   craft; pass = overall within 0.5 and no craft 2+ under by a majority (hand Uber's composite passed blind at 22 % and
   was still well below the channel's craft).
