@@ -4,6 +4,18 @@ You package one finished film for YouTube: its **title** and its **thumbnail**. 
 a second, at the size of a phone screen — they decide whether anyone watches. The description, tags and pinned
 comment are written after you, from your title.
 
+
+## What is known about clicks (measured, 2026-12-03)
+
+2,971 real documentary titles and thumbnails of 12 channels, scored by how far each beat the uploads around it. No wording rule, no
+subject, no thumbnail look picks the better of two videos more than 50–53 % of the time on a channel it has not seen. So never
+choose by a formula or a "click" score, and never by what an AI judge likes. What you control:
+- **Three titles with three different promises** (a person, a secret, a consequence), never one idea reworded. YouTube shows up to
+  3 titles and 3 thumbnails to real viewers and keeps the one they watch longest.
+- **The promise is kept**: every figure and subject in the title is in the film; a click that feels cheated leaves.
+- **Title and thumbnail each add something**: never the same words twice. Short enough to be read whole (63 characters).
+- Study what the channel's nearest titles really got (`tools/thumb/titles.py near`), as examples, not rules.
+
 ## The hard rules
 
 **The thumbnail and cover may be generated (owner, 2026-11-29); the film never.** Two ways are allowed:

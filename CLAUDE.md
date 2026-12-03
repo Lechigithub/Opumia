@@ -175,6 +175,11 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
    rises; a 9:16 cover takes its thumbnail's mirroring, glow and finish. Proof: `dev/thumb-polish-test.ts` (Eiffel draft
    5.9 → 6.9; the hand-made Eiffel thumbnail with the same moves 7.5 — the original's "7.2" was in-sample; held out it
    scores 6.0).
+   **Ready to publish** (`packaging-check.ts`, `film-tools ready`; the last gate, every film): three titles with three different
+   promises the film keeps, each short enough to be read whole, not the channel's own, not the thumbnail's words again; a thumbnail
+   that passed its own blind test; a description. **No click prediction** (2,971 real titles and thumbnails of 12 channels,
+   2026-12-03: wording, subject and look pick the better of two 50–53 % of the time on an unseen channel; `tools/thumb/titles.py`):
+   YouTube's own test of up to 3 titles and 3 thumbnails lets real viewers choose, by watch time.
 8. **Gate passes → the film is registered** (`register.ts`): `data/produced.json`, `asset-usage.json` (pictures by
    source, beds, effects — the cooldown), `film-kits.json`, its type look and world profile, music credits in
    `LICENSES.md`.

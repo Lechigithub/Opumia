@@ -15,6 +15,7 @@ import { voiceDeliveryTest } from "./voice-delivery-test.js";
 import { blindTest } from "./blind-test.js";
 import { masterTest } from "./master-test.js";
 import { renderCacheTest } from "./render-cache-test.js";
+import { packagingCheck } from "./packaging-check-test.js";
 import { storyGrip, storySpine } from "./story-test.js";
 import { audioQuality } from "./audio-quality-test.js";
 import { gateGaps } from "./gate-gaps-test.js";
@@ -250,7 +251,7 @@ const cases: Case[] = [
     const dir = mkdtempSync(path.join(tmpdir(), "motion-"));
     // 6 s of moving noise; the same with its middle 1.5 s frozen
     const moving = path.join(dir, "moving.mp4"), frozen = path.join(dir, "frozen.mp4");
-    spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "cellauto=s=320x180:rate=24:rule=110", "-t", "6", "-pix_fmt", "yuv420p", moving]);
+    spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "cellauto=s=320x180:rate=24:rule=110:random_seed=3", "-t", "6", "-vf", "format=yuv420p,lutyuv=y=20+val*0.6", "-pix_fmt", "yuv420p", moving]   /* a fixed seed, never near white: a random one failed one run in three */);
     spawnSync("ffmpeg", ["-v", "error", "-y", "-i", moving, "-filter_complex", "[0]trim=0:2,setpts=PTS-STARTPTS[a];[0]trim=start_frame=48:end_frame=49,loop=36:1:0,setpts=N/24/TB[b];[0]trim=3.5:6,setpts=PTS-STARTPTS[c];[a][b][c]concat=n=3:v=1[v]", "-map", "[v]", "-pix_fmt", "yuv420p", frozen]);
     const run = (f: string) => JSON.parse(spawnSync(py, ["-I", "tools/referee/integrity.py", "scene", f, "--json"], { encoding: "utf8" }).stdout.trim().split("\n").at(-1) ?? "{}") as { pass: boolean; freezes: number[] };
     const m = run(moving), fz = run(frozen);
@@ -639,6 +640,11 @@ const cases: Case[] = [
   } },
   { id: "uber-lessons", defect: "owner (2026-12-03), hand Uber as posted: the music too loud, one metal hit loud and repeated all through, tears whose light snapped off in one frame, checks built around, counts chased", run: async () => {
     const bad = uberLessons();
+    for (const b of bad) console.log(`  ! ${b}`);
+    return bad.length === 0;
+  } },
+  { id: "packaging-check", defect: "owner (2026-12-03): a bad title or thumbnail is a film nobody watches — no check looked at a title, and a hand film could be published with one title and an untested thumbnail", run: async () => {
+    const bad = packagingCheck();
     for (const b of bad) console.log(`  ! ${b}`);
     return bad.length === 0;
   } },

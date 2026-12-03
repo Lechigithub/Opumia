@@ -410,7 +410,10 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
   }
   const g = await filmGate({ root: o.root, job, channel: o.channel, record: false });
   for (const c of g.checks) log(`  ${c.pass ? "PASS" : "FAIL"} ${c.id}: ${c.detail}`);
-  pass = g.pass;
+  // a film is finished when it can be published: its titles and thumbnail are checked like everything else
+  const { readyProblems } = await import("./packaging-check.js"), notReady = g.pass ? await readyProblems(o.root, job) : [];
+  for (const b of notReady) log(`  NOT READY ${b}`);
+  pass = g.pass && notReady.length === 0;
   const seconds = Math.round((Date.now() - t0) / 1000);
   writeFileSync(path.join(job, "agent-report.json"), JSON.stringify({ pass, mode: o.solo ? "solo" : "parallel", model: o.model, builderModel: o.builderModel ?? o.model, parallel: o.parallel ?? 4, usdBefore: before, usdAgent: Math.round(ctx.spent.usd * 100) / 100, usdTotal: Math.round((before + ctx.spent.usd) * 100) / 100, seconds, phases, at: new Date().toISOString() }, null, 1));
   log(`[film agent] ${pass ? "GATE PASSED" : "gate not passed"} — total $${(before + ctx.spent.usd).toFixed(2)} (agent $${ctx.spent.usd.toFixed(2)}), ${Math.round(seconds / 60)} min`);

@@ -484,6 +484,14 @@ async function main() {
       process.exitCode = r.pass ? 0 : 2;
       return;
     }
+    case "ready": {
+      // the last gate before publishing: the film, its titles and its thumbnail
+      const { readyProblems, filmTitles, TEST_HOWTO } = await import("./packaging-check.js");
+      const bad = await readyProblems(ROOT, JOB);
+      console.log(bad.length ? `NOT READY TO PUBLISH:\n${bad.map((b) => `- ${b}`).join("\n")}` : `READY TO PUBLISH\nTitles:\n${filmTitles(JOB).map((t) => `- ${t}`).join("\n")}\n${TEST_HOWTO}`);
+      process.exitCode = bad.length ? 2 : 0;
+      return;
+    }
     case "pictures": {
       // every picture against its line, on the finished picture: a packet for a judge with no API key
       const { picturePacket } = await import("./pictures.js");
