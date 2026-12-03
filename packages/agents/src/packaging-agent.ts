@@ -30,7 +30,7 @@ import { ensureTitlePromiseBand, packagingCraftMeasures, testTitlesWithPromise, 
 import { fitLayout } from "./scene-designer.js";
 import { critiqueConcepts, critiqueThumbnail, deconText, emptyShare, nearestRefsByMeaning, type ConceptScore, type ThumbConcept, type ThumbCraft, type ThumbCritique } from "./thumbnail-craft.js";
 import { labelThumbnails, THUMB_BACKGROUNDS, THUMB_HEROES, THUMB_MARKS, thumbIssues, type ThumbBand, type ThumbIssue } from "./thumbnail-measure.js";
-import { faceLikeness, generationPrompt, heroPrompt, layerThumb, inspectionTiles, likenessIssue, MAX_GENERATIONS, paidGeneration, slopJudge, type GeneratedInfo, type ImageGenerator, type Likeness, type SlopCheck, type SlopVerdict } from "./thumb-generate.js";
+import { faceLikeness, generationPrompt, cutoutPrompt, fillCutout, inspectionTiles, likenessIssue, MAX_GENERATIONS, paidGeneration, slopJudge, type GeneratedInfo, type ImageGenerator, type Likeness, type SlopCheck, type SlopVerdict } from "./thumb-generate.js";
 
 /** The picture tools (resolver/thumbnail-tools.ts), handed in as functions. */
 export interface PackagingPicture { slot: number; pub: string; file: string; depicts: string; kind: "photo" | "cutout" | "logo" | "object" | "icon" | "overlay"; aspect: number; width?: number; face: boolean; named: boolean; fit?: number; mean?: string }
@@ -55,7 +55,7 @@ export interface PackagingPictureTools {
   slotMap: () => Record<string, string>;
   takeDirty: () => boolean;
   /** A generated image as a picture (to composite real pixels onto it: the real logo over a faked emblem). */
-  addGenerated?: (i: { file: string; depicts: string; face: boolean; named: boolean; provider: string; model: string }) => Promise<PackagingPicture>;
+  addGenerated?: (i: { file: string; depicts: string; face: boolean; named: boolean; provider: string; model: string; cutout?: boolean }) => Promise<PackagingPicture>;
 }
 
 export interface ThumbRender {
@@ -824,18 +824,14 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
         person: z.object({ name: z.string(), slots: z.array(z.number()).min(1).max(4).describe("verified pictures of THEM, face visible (find_expression, use_film_frame)") }).optional().describe("the real, named person shown — omit when no real person is in it"),
         frame: z.enum(o.cover ? ["thumbnail", "cover"] : ["thumbnail"]).optional(),
         variants: z.number().optional().describe("1–2 images from this prompt"),
-        layers: z.object({
-          hero: z.string().describe("who is shown and what they wear"),
-          object: z.string().describe("the ONE simple thing the hero presents in a hand (a phone, a card, a pill, a product): never an action"),
-          expression: z.string().describe("for a real person: the expression their first reference photo already has"),
-          wallSlot: z.number().describe("one real picture of the story's world, tinted into the background"),
-          hue: z.string().describe("the background's one colour, hex"), glow: z.string().describe("its bright version behind the head, hex"),
-          screenSlot: z.number().optional().describe("the real picture on the object's face (the real logo on white, a page)"),
-          blood: z.boolean().optional().describe("red runs down it, only when the story is about harm"),
-          money: z.boolean().optional().describe("real cash heaped behind the shoulders"),
-        }).optional().describe("THE WAY TO BUILD A THUMBNAIL (16:9): only the hero is generated, cut out; the rest is real pictures. Leave it out only for a cover or a thumbnail with no hero"),
+        cutout: z.object({
+          subject: z.string().describe("who or what: this film's own hero, object or character"),
+          pose: z.string().describe("what it does or presents: this film's own idea, never a pose our recent thumbnails used"),
+          framing: z.string().describe("its size and place, whole head or crop: this film's own layout"),
+          faceSlot: z.number().optional().describe("the real picture for a screen, card or sign it holds"),
+        }).optional().describe("THE WAY TO BUILD A THUMBNAIL: generate only the element no real picture gives, cut out on an empty background; it becomes a picture you lay out with real ones in render_thumbnail. A layout like an earlier thumbnail of ours is refused"),
       }),
-      run: async (i: { conceptId: string; concept: string; prompt: string; words: string[]; noWordsBecause?: string; referenceSlots: number[]; person?: { name: string; slots: number[] }; frame?: "thumbnail" | "cover"; variants?: number; layers?: { hero: string; object: string; expression: string; wallSlot: number; hue: string; glow: string; screenSlot?: number; blood?: boolean; money?: boolean } }) => {
+      run: async (i: { conceptId: string; concept: string; prompt: string; words: string[]; noWordsBecause?: string; referenceSlots: number[]; person?: { name: string; slots: number[] }; frame?: "thumbnail" | "cover"; variants?: number; cutout?: { subject: string; pose: string; framing: string; faceSlot?: number } }) => {
         const gen = o.generate!;
         const cover = i.frame === "cover";
         const refused = conceptRefusal(i.conceptId);
@@ -847,9 +843,9 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
         if (i.person && (personPics.some((p) => !p || !p.named || !p.face || genBySlot.has(p.slot)) || !personPics.length)) return `NOT GENERATED: ${i.person.name} is generated only from their real frames — person.slots must be verified pictures of them showing the face (find_expression → use_press_frame, or use_film_frame), never a generated one.`;
         const refPics = [...new Set([...i.referenceSlots, ...(i.person?.slots ?? [])])].map((k) => o.pictures.pics[k]).filter((p): p is PackagingPicture => Boolean(p));
         const aspect = cover ? "9:16" : "16:9";
-        const L = cover ? undefined : i.layers, wallPic = L && o.pictures.pics[L.wallSlot], screenPic = L?.screenSlot !== undefined ? o.pictures.pics[L.screenSlot] : undefined;
-        if (L && (!wallPic || (L.screenSlot !== undefined && !screenPic))) return "NOT GENERATED: layers.wallSlot and screenSlot must be pictures you have.";
-        const prompt = L ? heroPrompt({ hero: L.hero, object: L.object, expression: L.expression, ...(i.person ? { person: i.person.name } : {}) }) : generationPrompt({ prompt: i.prompt, ...(i.person ? { person: i.person.name } : {}), words: i.words, aspect });
+        const L = i.cutout, facePic = L?.faceSlot !== undefined ? o.pictures.pics[L.faceSlot] : undefined;
+        if (L?.faceSlot !== undefined && !facePic) return "NOT GENERATED: cutout.faceSlot must be a picture you have.";
+        const prompt = L ? cutoutPrompt({ subject: L.subject, pose: L.pose, framing: L.framing, ...(i.person ? { person: i.person.name } : {}) }) : generationPrompt({ prompt: i.prompt, ...(i.person ? { person: i.person.name } : {}), words: i.words, aspect });
         const gid = `g${generations + 1}`;
         const res = await paidGeneration(gen, { prompt, refs: refPics.map((p) => p.file), aspect, variants, outDir: path.join(outDir, "gen"), id: gid, ...(L ? { transparent: true } : {}) }, log);
         if (!res.ok) return `NOT GENERATED: ${res.why}`;
@@ -858,10 +854,12 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
         for (const made of res.result.files) {
           let src = made;
           if (L) {
-            src = made.replace(/\.\w+$/, ".layers.jpg");
-            const cash = path.join(process.cwd(), "Library", "objects", "dollar_stack.png");
-            const why = layerThumb(process.cwd(), made, src, { wall: wallPic!.file, hue: L.hue, glow: L.glow, ...(screenPic ? { screen: screenPic.file } : {}), ...(L.blood ? { blood: true } : {}), ...(L.money ? { money: cash } : {}) });
-            if (why) { out.push({ type: "text", text: `the layers could not be built: ${why}` }); continue; }
+            if (facePic) { src = made.replace(/\.\w+$/, ".face.png"); const why = fillCutout(process.cwd(), made, facePic.file, src); if (why) { out.push({ type: "text", text: `the real picture could not be set into it: ${why}` }); src = made; } }
+            const like = i.person ? (await likeness(personPics.map((p) => p!.file), [src]).catch(() => [null]))[0] ?? null : undefined, off = i.person ? likenessIssue(i.person.name, like ?? null) : null;
+            const pic = o.pictures.addGenerated ? await o.pictures.addGenerated({ file: src, depicts: L.subject.slice(0, 80), face: Boolean(i.person), named: false, provider: gen.provider, model: res.result.model, cutout: true }).catch(() => null) : null;
+            if (pic) genBySlot.set(pic.slot, { provider: gen.provider, model: res.result.model, prompt, source: src, ...(i.person ? { person: i.person.name, personRefs: personPics.map((p) => p!.file), likeness: like ?? null } : {}) });
+            out.push({ type: "text", text: pic ? `cut-out ready: picture ${pic.slot}${like !== undefined ? `, likeness ${like === null ? "unmeasured" : like.toFixed(2)}` : ""}. ${off ? off.detail : "Lay it out with real pictures in render_thumbnail, in this film's own way."}` : "the cut-out could not be added" });
+            continue;
           }
           const list = cover ? covers : renders;
           if (cover ? covers.length >= 6 : renders.length >= 12) break;
@@ -899,7 +897,7 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
             summary = `(cover 1080×1920) colourfulness ${Math.round(look.colourfulness)}, brightness ${look.luma.toFixed(2)}, empty ${pc(empty)}.`;
           }
           if (li) issues.push(li);
-          const r: ThumbRender = { id, file, phone, full: src, concept: i.concept, conceptId: i.conceptId, empty, spec: { shotId: "thumbnail", idea: i.concept.slice(0, 200), generated: true, elements: i.words.map((t) => ({ type: "text", text: t })) }, finish: {}, design: o.design, slots: L ? [L.wallSlot, ...(L.screenSlot !== undefined ? [L.screenSlot] : [])] : [], issues, colourfulness, words, generated: info, ...(i.noWordsBecause ? { noWordsBecause: i.noWordsBecause } : {}) };
+          const r: ThumbRender = { id, file, phone, full: src, concept: i.concept, conceptId: i.conceptId, empty, spec: { shotId: "thumbnail", idea: i.concept.slice(0, 200), generated: true, elements: i.words.map((t) => ({ type: "text", text: t })) }, finish: {}, design: o.design, slots: [], issues, colourfulness, words, generated: info, ...(i.noWordsBecause ? { noWordsBecause: i.noWordsBecause } : {}) };
           list.push(r);
           // the generated image is also a picture: real pixels (the real logo over a faked emblem) can go on top of it
           const pic = o.pictures.addGenerated ? await o.pictures.addGenerated({ file: src, depicts: i.concept.slice(0, 80), face: Boolean(i.person), named: false, provider: gen.provider, model: res.result.model }).catch(() => null) : null;

@@ -1,4 +1,5 @@
-"""How a thumbnail is lit and laid out, against the channel's newest 24 (its present way of building them). Read before and after making one:
+"""How a thumbnail is lit and laid out, against the channel's newest 24 (its present way of building them). Light and skin apply to any thumbnail; face size and
+place only when the film's own idea is one centred face (never a reason to make it one):
   python -I tools/thumb/build_check.py <thumb.jpg> …
 2026-12-03: hand Uber's versions were judged on finish while the build itself was wrong — a face a fifth too small and off centre, and skin
 textured evenly where the channel's burns to white and falls to black over smooth skin."""
@@ -6,7 +7,7 @@ import os, sys
 import numpy as np
 from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, "..", "referee")]
-WHAT = {"face height": "the face's height, share of the frame", "face x": "its centre, 0.5 = the middle", "face white": "burnt-out highlights on the face", "face black": "deep shadow on the face",
+WHAT = {"face height": "the face's height, share of the frame", "face x": "its centre, 0.5 = the middle", "face white": "burnt-out highlights on the face (depends on skin tone: never a reason to lighten anyone)", "face black": "deep shadow on the face",
         "flat skin": "share of the face with no texture at all", "corners": "corner brightness against the centre (a vignette is under 1)", "white": "pure white in the picture"}
 
 

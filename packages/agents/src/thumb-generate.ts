@@ -36,7 +36,7 @@ export const LIKENESS_BAR = 0.75;
 /** At most this many generated images per packaging run (each is paid). */
 export const MAX_GENERATIONS = 2;
 
-export interface GenerateRequest { prompt: string; refs: string[]; aspect: "16:9" | "9:16"; variants: number; outDir: string; id: string; /** a cut-out on an empty background, to be layered (heroPrompt, layerThumb) */ transparent?: boolean }
+export interface GenerateRequest { prompt: string; refs: string[]; aspect: "16:9" | "9:16"; variants: number; outDir: string; id: string; /** a cut-out on an empty background, to be layered (cutoutPrompt) */ transparent?: boolean }
 export interface GenerateResult { files: string[]; usd: number; model: string; requestId?: string }
 /** A paid image generator. `estimate` answers what `generate` would cost, without sending anything paid. */
 export interface ImageGenerator {
@@ -127,27 +127,28 @@ export function higgsfieldGenerator(o: { base?: string; fetch?: typeof fetch; ti
   };
 }
 
-/** The one generated layer of a thumbnail: the hero, cut out, presenting one object (2026-12-03). The channel builds in layers; every
- *  version of ours generated as a whole scene was picked out by blind judges, the first built this way was not (hand Uber w2: 1 of 6,
- *  quality 7 against the channel's 5, likeness 0.90 on the first image). */
-export function heroPrompt(o: { person?: string; hero: string; object: string; expression: string }): string {
-  return `A single cut-out subject on a fully transparent background, to be layered into a thumbnail: ${o.hero}, waist-up crop, with one raised hand presenting ${o.object}. Nothing else in the picture: no background, no floor, no shadow, no glow, no outline.
+/** One generated ELEMENT of a thumbnail, cut out on an empty background; the agent lays it out with real pictures (render_thumbnail). The
+ *  retouch is the channel's (2026-12-03: likeness 0.90 and 0.94 on the first images); who, what, pose and framing are this film's own idea:
+ *  a fixed pose and framing made the second film a copy of the first. */
+export function cutoutPrompt(o: { person?: string; subject: string; pose: string; framing: string }): string {
+  return `A single cut-out subject on a fully transparent background, to be layered into a thumbnail: ${o.subject}. Nothing else in the picture: no background, no floor, no shadow, no glow, no outline.
 
-${o.person ? `IDENTITY: exactly ${o.person}, the person in the reference photos: same face proportions, eyes, eyebrows, nose, mouth, ears, hairline, hair and skin tone. Keep the first photo's own expression and straight-on camera angle${o.expression ? ` (${o.expression})` : ""}.` : `EXPRESSION: ${o.expression}.`}
+POSE: ${o.pose}
 
-FRAMING: the face exactly in the horizontal centre, square to the camera, eyes into the lens. Very large: the top of the hair touches the top edge, the chin is at 78% of the height, the shoulders run off the bottom edge.
+FRAMING: ${o.framing} No part of the head is cut off by the frame unless asked.
+${o.person ? `
+IDENTITY: exactly ${o.person}, the person in the reference photos: same face proportions, eyes, eyebrows, nose, mouth, ears, hairline and hair. Keep the first photo's own expression and camera angle. Their skin keeps its own shade everywhere, never lighter or paler.
+` : ""}
+Any screen, card, sign or label is one flat pure magenta (#FF00FF) area with clear corners and no finger over it: a real picture goes there. Hands have five natural fingers.
 
-HAND AND OBJECT: on the right side, close to the cheek, one natural hand comes up from the bottom edge and presents ${o.object} to the viewer, upright and tilted a little, normal size, held by its lower half with the fingertips, as if showing evidence. The whole object is visible. If it has a screen, label or printed face, that face is one flat pure magenta (#FF00FF) area with clear corners and no finger over it. Five natural fingers.
-
-RETOUCH, as a YouTube thumbnail artist does it in Photoshop: smooth airbrushed skin with only the big creases, hair strands drawn sharp, hard white flash from both sides so the forehead, nose, cheekbones and the edges of the face burn out to pure white, deep black shadows under the brow, nose and jaw, strong warm saturated skin colour. Sharp edges everywhere. Not cinematic, not evenly textured, no pores all over.
+RETOUCH, as a YouTube thumbnail artist does it in Photoshop: smooth airbrushed surfaces with only the big creases, hair and edges drawn sharp, hard flash from both sides with hot highlights, deep shadows, strong saturated colour. Not cinematic, not evenly textured.
 
 No text, no logos.`;
 }
-export interface Layers { wall: string; hue: string; glow: string; screen?: string; blood?: boolean; money?: string }
-/** Real pictures laid behind and into the generated hero (tools/thumb/layers.py). Null when it was built, else why not. */
-export function layerThumb(root: string, hero: string, out: string, l: Layers): string | null {
+/** A real picture on the cut-out's magenta area (tools/thumb/layers.py). Null when done, else why not. */
+export function fillCutout(root: string, cutout: string, picture: string, out: string): string | null {
   const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
-  const r = spawnSync(py, ["-I", path.join(root, "tools/thumb/layers.py"), hero, out, "--wall", l.wall, "--hue", l.hue.replace("#", ""), "--glow", l.glow.replace("#", ""), ...(l.screen ? ["--screen", l.screen, ...(l.blood ? ["--blood", "1"] : [])] : []), ...(l.money ? ["--money", l.money] : [])], { cwd: root, encoding: "utf8", timeout: 180_000 });
+  const r = spawnSync(py, ["-I", path.join(root, "tools/thumb/layers.py"), cutout, picture, out], { cwd: root, encoding: "utf8", timeout: 180_000 });
   return r.status === 0 && existsSync(out) ? null : (r.stderr || r.stdout || "no answer").trim().split("\n").at(-1)!.slice(0, 200);
 }
 

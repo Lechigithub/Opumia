@@ -453,8 +453,8 @@ export function makeThumbnailTools(o: ThumbToolsOptions) {
   const copyOut = (slot: number, to: string) => copyFile(pics[slot]!.file, to);
   /** A generated packaging image (thumbnail or cover only, owner 2026-11-29) as a picture, so real pixels (the real
    *  logo over a faked emblem) can be composited onto it. Its credit says it is generated. */
-  const addGenerated = (i: { file: string; depicts: string; face: boolean; named: boolean; provider: string; model: string }): Promise<ThumbPicture> =>
-    add(i.file, { depicts: `GENERATED (${i.model}): ${i.depicts}`, kind: "photo", face: i.face, named: i.named, credit: { origin: "generated", provider: i.provider, ref: `${i.provider}:${path.basename(i.file)}`, license: "AI-generated (the account's own generated output)", attributionRequired: false } });
+  const addGenerated = (i: { file: string; depicts: string; face: boolean; named: boolean; provider: string; model: string; cutout?: boolean }): Promise<ThumbPicture> =>
+    add(i.file, { depicts: `GENERATED (${i.model}): ${i.depicts}`, kind: i.cutout ? "cutout" : "photo", face: i.face, named: i.named, credit: { origin: "generated", provider: i.provider, ref: `${i.provider}:${path.basename(i.file)}`, license: "AI-generated (the account's own generated output)", attributionRequired: false } });
 
   return { pubDir, pics, brief, gather, findPicture, findOverlay, findExpression, usePressStill, findTexture, findIllustration, stylise, findProductShot, filmShots, filmStrip, useFilmFrame, cutOut, searchLibrary, addLibrary, slotMap, takeDirty, copyOut, addGenerated, subjects };
 }

@@ -82,8 +82,15 @@ if os.path.exists(ml):
 import layers as Ly
 from PIL import ImageDraw
 hero = Image.new("RGBA", (800, 450)); d = ImageDraw.Draw(hero); d.rectangle((300, 60, 500, 450), fill=(210, 150, 120, 255)); d.polygon([(560, 120), (660, 105), (680, 300), (580, 312)], fill=(255, 0, 255, 255))
-got = np.asarray(Ly.screen(hero, Image.new("RGB", (100, 200), (10, 200, 30)), 0)).astype(int)
+got = np.asarray(Ly.screen(hero, Image.new("RGB", (100, 200), (10, 200, 30)))).astype(int)
 if abs(got[200, 620, 1] - 200) > 12 or ((got[..., 0] > 200) & (got[..., 2] > 200) & (got[..., 1] < 90) & (got[..., 3] > 200)).sum() > 30: fail.append("layers: the object's face was not replaced by the real picture")
-try: Ly.screen(Image.new("RGBA", (800, 450), (9, 9, 9, 255)), Image.new("RGB", (9, 9)), 0); fail.append("layers: a hero with no face to fill was accepted")
+try: Ly.screen(Image.new("RGBA", (800, 450), (9, 9, 9, 255)), Image.new("RGB", (9, 9))); fail.append("layers: a hero with no face to fill was accepted")
 except SystemExit: pass
+# 7. a template of an earlier thumbnail is seen: the same layout in other colours is alike, another layout is not
+import same_layout as Sl
+def scene(x, w, dark, light):
+    im = Image.new("RGB", (640, 360), dark); ms = Image.new("L", (640, 360)); ImageDraw.Draw(im).rectangle((x, 40, x + w, 360), fill=light); ImageDraw.Draw(ms).rectangle((x, 40, x + w, 360), fill=255)
+    a, b = os.path.join(tmp, f"s{x}{w}{dark[0]}.png"), os.path.join(tmp, f"m{x}{w}{dark[0]}.png"); im.save(a); ms.save(b); return Sl.look(a, b)
+one, recolour, other = scene(200, 240, (10, 20, 90), (230, 180, 150)), scene(205, 240, (60, 10, 90), (220, 170, 150)), scene(20, 120, (200, 190, 60), (30, 30, 30))
+if not Sl.alike(one, recolour) > 0.6 > 0.35 > Sl.alike(one, other): fail.append(f"same_layout: {Sl.alike(one, recolour):.2f} for a recoloured copy, {Sl.alike(one, other):.2f} for another layout")
 print(json.dumps({"failures": fail}))

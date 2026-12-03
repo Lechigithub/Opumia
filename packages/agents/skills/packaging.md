@@ -61,20 +61,27 @@ only current thumbnails; their numbers are the truth.
 - **Six in ten carry no words** beyond the logo. The rest have one to three ("DARK TRUTH", "THE TRUTH"), big and solid.
 - The film's twin: `recipes.py nearest "<story turn>"`. Copy how it is built, never its picture.
 
-## How to build one: layers, one generated image
+## How to build one: its own idea, in layers
 
-The channel builds in layers; it does not paint a scene. Everything of ours generated as one whole scene was picked out by blind judges at full
-size (a monster, a boss crushing a car); the first one built in layers was not (1 of 6, quality 7 against the channel's 5), on its first image.
-Use `generate_thumbnail` with `layers`:
-1. **Hero** (the only generated part): one face, square to the camera, centred, nearly the height of the frame, smooth skin burnt to white at the
-   highlights and black in the shadows. For a real person: the expression and angle their best front photo already has. Asking for another
-   expression is what loses the likeness (0.90 against 0.68–0.82).
-2. **Object**: a hand presents ONE simple thing beside the cheek, as evidence: a phone, a card, a pill, a diamond, a bulb. Never an action, never two.
-   Its face is filled with the real picture (the real logo on white).
-3. **Wall**: one real picture of the story's world (the drivers' traffic jam), one colour, bright behind the head, dark corners.
-4. **Money** behind the shoulders, never in front; red running down the object when the story is about harm.
-5. Nothing else. Then `build_check.py`: face height, centre, burnt highlights, smooth skin, dark corners, all inside the channel's newest 24.
-**Two images at most.** If the first is wrong, name the fault and fix the request; never polish a wrong build with finish.
+**Every film has its own concept and its own layout.** Hand Uber's layout (centred face, object held up on the right, money behind) passed both tests; the
+next film, Emma, was built the same way and the owner saw a template at once. The crafts check now refuses a thumbnail laid out like an earlier one of ours
+(`same_layout.py`; the bar is how alike the channel's own closest pairs are). Colours, face and words do not make it different.
+
+Start from this story's one fact nobody can forget, then ask what picture only THIS film could have. The channel's newest 24 use at least these builds; take one
+our last films did not, or a new one:
+- a product or logo broken, burning or turned into a monster, no person (YouTube, Reddit, the bleeding toy with its price tag)
+- two faces at the edges with the thing they fight over between them (OpenAI)
+- a scene with people doing it, seen whole (the suitcase swap)
+- an evidence board, a review card, a poster: one real object fills the frame (the wanted woman, Ryanair)
+- a torn split, two worlds side by side (adidas and Puma)
+- big words beside one calm person or thing on a flat colour (The Truth, IKEA)
+- a person bent over something impossible (Kim and the Earth); two heads touching, crying (Ben and Jerry)
+- a costume or body turned into the twist (money out of the ears, a clown); a person presenting one object (Edison, the pill)
+
+**Build it in layers, not as one generated scene.** Whole generated scenes were picked out at full size every time; layered ones were not. Generate only the
+element no real picture gives (`generate_thumbnail` with `cutout`: subject, pose and framing are yours), then lay it out with real pictures. For a real
+person keep the expression and angle of their best photo: asking for another loses the likeness (0.90 and 0.94 against 0.68–0.82). The channel's light: hot highlights,
+deep shadows, smooth surfaces, a bright glow behind the subject, darker corners. **Two images at most.** A wrong idea is replaced, never polished.
 
 - A test small in a feed says nothing about full size. Both are required.
 - Clever metaphors read as "designed to a brief". The idea is blunt: brand, person, the one object of the twist.

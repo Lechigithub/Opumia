@@ -325,9 +325,10 @@ def check(p, as_json):
         z = x * np.array(comp["coef"]); like = float(1 / (1 + np.exp(-(z.sum() + comp["bias"]))))
         pulls = [comp["features"][i] for i in np.argsort(z)[:4] if z[i] < -0.15]
         ok = ok and like >= comp["bar"]
-    sys.path.insert(0, os.path.join(ROOT, "tools", "thumb")); import verdicts
+    sys.path.insert(0, os.path.join(ROOT, "tools", "thumb")); import verdicts, same_layout
+    copies, _ = same_layout.template_of(p); ok = ok and not copies   # every film its own idea and layout, as much as the channel varies its own
     verdicts.record("crafts", ok, {"outside": out, "extreme": extreme, "pasted": pasted, "channelLikeness": like, "bar": comp["bar"] if comp else None, "madeLike": m.get("made_like")}, file=p, tells=[f"{k} outside the channel's band" for k in out])
-    res = {"pass": ok, "pasted": pasted, "madeLike": m.get("made_like"), "madeLikeBar": made["bar"] if made else None, "channelLikeness": like, "likenessBar": comp["bar"] if comp else None, "pulledDownBy": pulls, "outside": out, "extreme": extreme, "allowed": rep["allowedOutside"], "measures": m, "where": r["where"],
+    res = {"pass": ok, "pasted": pasted, "templateOf": [x[1] for x in copies], "madeLike": m.get("made_like"), "madeLikeBar": made["bar"] if made else None, "channelLikeness": like, "likenessBar": comp["bar"] if comp else None, "pulledDownBy": pulls, "outside": out, "extreme": extreme, "allowed": rep["allowedOutside"], "measures": m, "where": r["where"],
            "gaps": [{"measure": k, "why": WHY[k], "ours": m[k], "channel": B[k], "otherMedian": rep["otherMedian"][k], "where": r["where"].get(k, [])} for k in out]}
     if as_json: print(json.dumps(res, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
     else:
@@ -336,7 +337,7 @@ def check(p, as_json):
             flag = "OUT " if k in out else ("adv " if k in ADVISORY else "    ")
             print(f"{flag}{k:14s} ours {m[k]:<8} channel {B[k]['p10']:.3f}–{B[k]['p90']:.3f} (median {B[k]['p50']:.3f}){'  ← ' + WHY[k] if k in out else ''}{'  at ' + str(r['where'].get(k)) if k in out and r['where'].get(k) else ''}")
         if comp: print(f"channel-likeness {like:.2f} (bar {comp['bar']:.2f}, the channel's lower quarter; its median {np.median(comp['channelLoo']):.2f}; leave-one-film-out AUC {comp['looAuc']:.2f}){'  — pulled down by ' + ', '.join(pulls) if pulls else ''}")
-        print(f"{'PASS' if ok else 'FAIL'} thumbnail crafts: {len(out)} outside the channel's 10–90 % band (its own thumbnails: at most {rep['allowedOutside']}){'; beyond its whole range: ' + ', '.join(extreme) if extreme else ''}{'; an unpainted photo pasted into the scene' if pasted else ''}")
+        print(f"{'PASS' if ok else 'FAIL'} thumbnail crafts: {len(out)} outside the channel's 10–90 % band (its own thumbnails: at most {rep['allowedOutside']}){'; beyond its whole range: ' + ', '.join(extreme) if extreme else ''}{'; an unpainted photo pasted into the scene' if pasted else ''}{'; A TEMPLATE of ' + ', '.join(x[1] for x in copies) if copies else ''}")
     sys.exit(0 if ok else 2)
 
 
