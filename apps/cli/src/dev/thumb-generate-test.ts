@@ -12,6 +12,9 @@ import {
 } from "@opumia/agents";
 import { run } from "@opumia/senses";
 import { aiInFilm } from "../film-agent/gate.js";
+import { tmpdir } from "node:os";
+// a test never writes the real prompt library (data/thumbs/prompts.jsonl)
+process.env.OPUMIA_THUMBS_DIR ??= path.join(tmpdir(), "opumia-thumbs-test");
 
 const dir = path.resolve("out/_thumb-generate-test");
 await rm(dir, { recursive: true, force: true });

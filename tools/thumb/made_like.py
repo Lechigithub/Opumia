@@ -5,7 +5,8 @@ generated, no real-picture cut-outs", "AI-smooth photoreal"). Validated by leavi
 time, so it must recognise a batch it never saw; the bar is the channel's own lowest tenth of its held-out scores.
 
   python -I tools/thumb/made_like.py build     → data/referee/magnates-media-made-like.json (weights, bar, validation)
-The score is computed by tools/thumb/style_probe.py (same model, same embedding) and gated in thumb_crafts.py.
+The score is computed by tools/thumb/style_probe.py (same model, same embedding) and gated in thumb_crafts.py; a
+thumbnail of the same content as a training batch (cosine > SAME) is scored by the model trained without that batch.
 Agreement with blind verdicts it was not trained on (2026-12-02): Emma's generated thumbnail, passed blind 5–12 %,
 scores 0.64 / 0.72; our real-photo Uber composites, picked out or weak, 0.37–0.38.
 """
@@ -14,6 +15,7 @@ import numpy as np
 
 ROOT = os.getcwd()
 OUT = os.path.join(ROOT, "data", "referee", "magnates-media-made-like.json")
+SAME = 0.88   # above the channel's own nearest-neighbour p90 (0.85): the same content, not just the same style
 MODEL = "google/siglip2-so400m-patch14-384"
 # our pictures the blind judges picked out as generated, by generation batch (a batch is held out whole)
 GENERATED = {
@@ -57,13 +59,30 @@ def build():
     auc = float(np.mean(pc[:, None] > pg[None, :]))
     bar = float(np.percentile(pc, 10))
     m = fit(X, y)
-    rep = {"model": MODEL, "coef": m.coef_[0].tolist(), "bias": float(m.intercept_[0]), "bar": round(bar, 3), "leaveOneBatchOutAuc": round(auc, 3),
+    # a model with each batch left out: a thumbnail of the same content as a training batch (cosine above SAME) is
+    # scored by the model that never saw that batch — otherwise it learns the CONCEPT as bad (2026-12-02: our
+    # real-cut-out app monster scored 0.41 with the generated monster drafts in training, 0.58 without them)
+    without = {}
+    for b in GENERATED:
+        keep = [i for i, g in enumerate(groups) if g != b]; mb = fit(X[keep], y[keep])
+        without[b] = {"coef": [round(float(v), 6) for v in mb.coef_[0]], "bias": float(mb.intercept_[0])}
+    neg = {b: [[round(float(v), 4) for v in X[i]] for i, g in enumerate(groups) if g == b] for b in GENERATED}
+    rep = {"model": MODEL, "coef": m.coef_[0].tolist(), "bias": float(m.intercept_[0]), "same": SAME, "without": without, "negatives": neg, "bar": round(bar, 3), "leaveOneBatchOutAuc": round(auc, 3),
            "channelHeldOut": {"p10": round(bar, 3), "median": round(float(np.median(pc)), 3)},
            "batchesHeldOut": {b: round(float(np.mean([pred[i] for i, g in enumerate(groups) if g == b])), 3) for b in GENERATED},
            "trainedOn": {"channel": len(ch), "generated": {b: sum(1 for x, _ in gen if x == b) for b in GENERATED}}}
     os.makedirs(os.path.dirname(OUT), exist_ok=True); tmp = OUT + ".tmp"; json.dump(rep, open(tmp, "w")); os.replace(tmp, OUT)
     print(f"made-like: leave-one-batch-out AUC {auc:.2f}; bar {bar:.2f} (the channel's held-out lowest tenth, median {np.median(pc):.2f}); "
           f"held-out batches {rep['batchesHeldOut']} → {os.path.relpath(OUT, ROOT)}")
+
+
+def score(e, rep):
+    """e: one L2-normalised embedding → (probability, the batch left out or None)"""
+    sims = {b: max(float(np.dot(e, np.asarray(v))) for v in vs) for b, vs in rep.get("negatives", {}).items() if vs}
+    near = max(sims, key=sims.get) if sims else None
+    m = rep["without"][near] if near and sims[near] > rep.get("same", 1.0) else rep
+    z = float(np.dot(e, np.asarray(m["coef"])) + m["bias"])
+    return 1 / (1 + float(np.exp(-z))), (near if m is not rep else None)
 
 
 if __name__ == "__main__":

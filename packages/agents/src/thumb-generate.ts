@@ -193,7 +193,7 @@ export async function paidGeneration(gen: ImageGenerator, r: GenerateRequest, lo
   recordExternal("publish.generate", `${gen.provider.toLowerCase()}:${HIGGSFIELD_MODEL()}`, res.files.length, res.usd);
   // the prompt library: every generation with its prompt and files; its outcomes join it by file in data/thumbs/verdicts.jsonl
   try {
-    const dir = path.join(process.cwd(), "data", "thumbs");
+    const dir = process.env.OPUMIA_THUMBS_DIR ?? path.join(process.cwd(), "data", "thumbs");   // tests point it elsewhere
     mkdirSync(dir, { recursive: true });
     appendFileSync(path.join(dir, "prompts.jsonl"), JSON.stringify({ at: new Date().toISOString().slice(0, 19), provider: gen.provider, model: HIGGSFIELD_MODEL(), prompt: r.prompt, aspect: r.aspect, refs: r.refs, files: res.files, usd: res.usd }) + "\n");
   } catch { /* the library is a record, never a reason to lose a paid generation */ }

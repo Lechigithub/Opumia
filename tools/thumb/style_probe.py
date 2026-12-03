@@ -53,8 +53,10 @@ with torch.no_grad():
                 s = (ie @ t.T)[0]
                 row[k] = round(float(s[:n].mean() - s[n:].mean()), 5)
             if made_like:
-                z = float(ie[0].numpy() @ torch.tensor(made_like["coef"]).numpy() + made_like["bias"])
-                row["made_like"] = round(1 / (1 + float(np.exp(-z))), 4)
+                sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import made_like as _ml
+                pr, near = _ml.score(ie[0].numpy(), made_like)
+                row["made_like"] = round(pr, 4)
+                if near: row["made_like_without"] = near
             print(json.dumps(row), flush=True)
         except Exception as e:
             print(json.dumps({"file": f, "error": str(e)[:120]}), flush=True)
