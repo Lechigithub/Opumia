@@ -228,7 +228,20 @@ master −12.5 LUFS, limiter, and up to three oversampled (4×) limiter passes a
   Nestlé 5.9). AI tests prompted on a channel thumbnail are near-copies of it: score them with that film held out.
 - **Thumbnail crafts and quality** (`tools/referee/thumb_crafts.py`, `tools/thumb/thumb_pair.py`): besides layout and
   colour, face retouch, face sharpness, depth (hero sharper than its world), rim light, colour clash, flat vs built-in
-  lettering and expression intensity (SigLIP 2, `tools/thumb/expression.py`). The blind test asks "could it pass as
+  lettering; and (2026-12-02, `thumb_more.py`, subject masks by `tools/thumb/masks.ts`, style probes
+  `tools/thumb/style_probe.py`) outline halo, fringe and hardness, light match, side crop, fire over the subject, mouth,
+  letter gradient/stroke/glow, colour regions, painted vs photo, seamless vs pasted, arrows, busyness. A measure added
+  then gates only once `tools/thumb/craft_calibrate.py` proves it separates the channel's 37 from our 58 (proven:
+  painted, coloured edge light, letter glow; the rest advisory; expression is advisory — it read a shouting face
+  calmest). The same script fits one **channel-likeness** score over the separating measures (leave-one-film-out AUC
+  0.80; bar = the channel's lower quarter, 0.45; it names the measures pulling a thumbnail down). Our cut-out
+  composites plateau near 0.20 on it: "seamless" and "painted" read how a picture is made, not its grade.
+  **How they conceive one** (`tools/thumb/recipes.py`, `data/referee/magnates-media-thumb-recipes.json`): the channel's
+  37 thumbnails as recipes (idea type, what is recognised, the twist symbol, hero, logo, lettering, how made), each
+  with its film's age-adjusted views; `nearest "<story>"` gives the twin recipes. **Idea check before pixels**
+  (`tools/thumb/idea_blind.py`): our concepts as text cards among the channel's, one judge per packet (a judge shown
+  several packets finds ours as the card that changes). Hand Uber: the boss-over-burning-logo idea passed (0 of 3,
+  8 %); clever metaphors (puppet strings, piggy-bank car) failed as "designed to a brief" — the channel is blunt. The blind test asks "could it pass as
   theirs?"; the quality judge asks "is it as well made?" — ours among the channel's nearest thumbnails, rated craft by
   craft; pass = overall within 0.5 and no craft 2+ under by a majority (hand Uber's composite passed blind at 22 % and
   was still well below the channel's craft).

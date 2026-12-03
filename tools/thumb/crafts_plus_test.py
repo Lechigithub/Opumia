@@ -89,4 +89,50 @@ if verdict(answers(7, 7)) != 0: fail.append("pair: ours level with the channel d
 if verdict(answers(4, 7)) != 2: fail.append("pair: retouch 3 under by every judge passed")
 if verdict(answers(7, 6)) != 2: fail.append("pair: overall 1 under passed")
 
+# ---- the subject-mask, mouth, text and segment measures (tools/referee/thumb_more.py)
+import thumb_more as Mo
+from PIL import ImageDraw
+def scene(halo=False, fringe=False, crop=False):
+    bg = Image.new("RGB", (W, H), (40, 50, 70)); d = ImageDraw.Draw(bg)
+    box = (-60 if crop else 300, 120, 700, 720)
+    mask = Image.new("L", (W, H), 0); ImageDraw.Draw(mask).rectangle(box, fill=255)
+    if halo:
+        g = Image.new("RGB", (W, H), (255, 200, 120)); gm = mask.filter(ImageFilter.MaxFilter(13)).filter(ImageFilter.GaussianBlur(6))
+        bg = Image.composite(g, bg, gm)
+    d = ImageDraw.Draw(bg); d.rectangle(box, fill=(150, 110, 90))
+    if fringe: d.rectangle(box, outline=(170, 40, 255), width=3)
+    return bg, mask
+plain, mk = scene(); a0 = Mo.more(plain, mk, None, None)
+h_, mk = scene(halo=True); a1 = Mo.more(h_, mk, None, None)
+if not a1["edge_halo"] > a0["edge_halo"] + 0.15: fail.append(f"edge_halo: a glow round the cut-out {a1['edge_halo']} vs none {a0['edge_halo']}")
+f_, mk = scene(fringe=True); a2 = Mo.more(f_, mk, None, None)
+if not a2["edge_fringe"] > a0["edge_fringe"] + 0.1: fail.append(f"edge_fringe: a purple outline {a2['edge_fringe']} vs none {a0['edge_fringe']}")
+c_, mk = scene(crop=True); a3 = Mo.more(c_, mk, None, None)
+if not a3["crop_side"] > a0["crop_side"] + 0.1: fail.append(f"crop_side: cut by the left edge {a3['crop_side']} vs inside {a0['crop_side']}")
+# mouth: a dark open mouth between the corners vs a closed one
+def face_im(open_):
+    im = Image.new("RGB", (W, H), (30, 30, 30)); d = ImageDraw.Draw(im); d.ellipse((500, 150, 780, 520), fill=(200, 160, 130))
+    if open_: d.ellipse((585, 395, 695, 470), fill=(40, 10, 10))
+    else: d.line((585, 420, 695, 420), fill=(150, 80, 80), width=4)
+    return im
+fc = {"box": [500 / W, 150 / H, 780 / W, 520 / H], "lm": [[580 / W, 270 / H], [700 / W, 270 / H], [640 / W, 340 / H], [585 / W, 420 / H], [695 / W, 420 / H]]}
+mo, mc = Mo.mouth_open(np.asarray(face_im(True)).astype(np.float32) / 255, fc), Mo.mouth_open(np.asarray(face_im(False)).astype(np.float32) / 255, fc)
+if not (mo > 0.3 and mc < 0.1): fail.append(f"mouth_open: open {mo} closed {mc}")
+# text: a gradient-filled outlined word vs a flat one
+def word(grad):
+    im = Image.new("RGB", (W, H), (20, 40, 90)); arr_ = np.asarray(im).copy()
+    y0, y1, x0, x1 = 200, 320, 200, 900
+    letters = np.zeros((H, W), bool)
+    for i in range(6): letters[y0:y1, x0 + i * 120:x0 + i * 120 + 70] = True
+    fill = np.linspace(255, 120, y1 - y0)[:, None] if grad else np.full((y1 - y0, 1), 240.0)
+    rows = np.zeros((H, 1)); rows[y0:y1] = fill
+    arr_[letters] = np.repeat(rows, W, 1)[letters][:, None].astype(np.uint8)
+    return Image.fromarray(arr_)
+bigb = {"x0": 200 / W, "y0": 200 / H, "x1": 900 / W, "y1": 320 / H}
+tg, tf = Mo.text_measures(np.asarray(word(True)).astype(np.float32) / 255, bigb), Mo.text_measures(np.asarray(word(False)).astype(np.float32) / 255, bigb)
+if not tg["text_grad"] > tf["text_grad"] + 0.08: fail.append(f"text_grad: gradient {tg['text_grad']} flat {tf['text_grad']}")
+# segments: four colour blocks vs one
+four = np.zeros((H, W, 3), np.float32); four[:H // 2, :W // 2] = (1, 0, 0); four[:H // 2, W // 2:] = (0, 1, 0); four[H // 2:, :W // 2] = (0, 0, 1); four[H // 2:, W // 2:] = (1, 1, 0)
+if not (Mo.segments(four) >= 4 and Mo.segments(np.full((H, W, 3), 0.5, np.float32)) == 1): fail.append(f"segments: four blocks {Mo.segments(four)}")
+
 print(json.dumps({"failures": fail}))

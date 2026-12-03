@@ -98,3 +98,29 @@ export async function removeBackground(input: string, outPng: string, dataDir: s
   }
   return { path: outPng, width: cw, height: ch, coverage: Math.round(coverage * 1000) / 1000, confidence: Math.round((decisive / n) * 1000) / 1000, box: [cx0 / w, cy0 / h, cw / w, ch / h].map((v) => Math.round(v * 10000) / 10000) as [number, number, number, number] };
 }
+
+/** The subject mask of a whole picture, uncropped: a 1024×1024 grey PNG (255 = subject), for measures that need the
+ *  subject's outline on any thumbnail (tools/referee/thumb_crafts.py: edges, halos, fringes, cropping at the frame). */
+export async function subjectMask(input: string, outPng: string, dataDir: string): Promise<{ coverage: number }> {
+  const { session, Tensor } = await model(dataDir);
+  const rgb = await ffBytes(["-i", input, "-frames:v", "1", "-vf", `scale=${SIZE}:${SIZE}`, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]);
+  const n = SIZE * SIZE, x = new Float32Array(3 * n), mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225];
+  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) x[c * n + i] = (rgb[i * 3 + c]! / 255 - mean[c]!) / std[c]!;
+  const out = await session.run({ [session.inputNames[0]!]: new Tensor("float32", x, [1, 3, SIZE, SIZE]) });
+  const logits = out[session.outputNames.at(-1)!]!.data;
+  const mask = Buffer.alloc(n);
+  let kept = 0;
+  for (let i = 0; i < n; i++) { const p = 1 / (1 + Math.exp(-logits[i]!)); mask[i] = Math.round(p * 255); if (p > 0.5) kept++; }
+  const dir = await mkdtemp(path.join(os.tmpdir(), "opumia-mask-"));
+  try {
+    const raw = path.join(dir, "mask.gray");
+    await writeFile(raw, mask);
+    await mkdir(path.dirname(outPng), { recursive: true });
+    const tmp = `${outPng}.tmp.png`;
+    await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", `${SIZE}x${SIZE}`, "-i", raw, "-frames:v", "1", "-update", "1", tmp], { timeout: 60_000 });
+    await rename(tmp, outPng);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+  return { coverage: Math.round((kept / n) * 1000) / 1000 };
+}

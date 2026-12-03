@@ -17,6 +17,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = os.getcwd()
+VERSION = 3   # bump when a measure changes, so cached measurements are retaken
 OUT = os.path.join(ROOT, "data", "referee", "magnates-media-thumb-crafts.json")
 OCR = os.path.join(ROOT, "data", ".cache", "ocr", "ocr")
 CROPS = os.path.join(ROOT, "data", ".cache", "thumb-crafts", "faces")
@@ -49,9 +50,34 @@ WHY = {
     "rim": "brightness + saturation of a thin band just outside the face box minus the band beyond it — a glow or rim light around the hero",
     "clash": "share of the second of two dominant hues at least 120° apart (complementary colours fighting), 0 when there is no such pair",
     "text_flat": "share of the biggest text's box held by its two most common brightness levels — flat graphic lettering high, chrome, gold or 3D low",
+    "edge_halo": "brightness of a ring 2–8 px outside the subject's outline minus a ring 14–30 px out — an outer glow hugging a cut-out",
+    "edge_fringe": "share of the outline whose colour belongs to neither the subject nor the world beside it (a purple or green fringe)",
+    "edge_jump": "the outline's gradient over the picture's own strong edges — a cut-out pasted on rather than lit into its world",
+    "light_match": "difference in warm-minus-cool between the subject's outer pixels and the world just outside (lit by its world when low)",
+    "crop_side": "share of the left, right and top frame edges the subject is cut by",
+    "overlay_fire": "share of the subject's body (face excluded) under fire-coloured texture",
+    "mouth_open": "dark share inside the mouth between its corners (shouting, screaming)",
+    "text_grad": "brightness spread inside the biggest text's letters (chrome, 3D or gradient vs a flat fill)",
+    "text_stroke": "contrast between the biggest text's letters and a 3 px ring round them (an outline or shadow)",
+    "text_glow": "brightness of a 4–12 px ring round the letters over the text's surround (a glow)",
+    "segments": "distinct colour regions of 0.5 %+ of the frame",
+    "painted": "SigLIP 2: painted / retouched artwork minus photograph (cosine difference)",
+    "seamless": "SigLIP 2: one unified, polished scene minus a collage of pasted cut-outs (cosine difference)",
+    "device": "SigLIP 2: red arrows or circles minus none (cosine difference)",
+    "busy": "SigLIP 2: busy collage minus a simple composition (cosine difference)",
     "expression": "SigLIP 2 probability that the biggest face is intense (screaming, furious, shocked, sneering) rather than calm (0.5 = no face)",
 }
-KEYS = list(WHY)
+# measured and reported, never a pass/fail band: expression is unproven (2026-12-02, seven known faces: the shouting LeWeb
+# photo of Kalanick read calmest, 0.17, a calm painted Nestlé face 0.74 — SigLIP 2's prompts read painted vs photographic,
+# not the emotion). A measure joins the bands only once it separates known cases.
+# the measures added 2026-12-02 count only once craft_calibrate.py proves they separate the channel from ours
+NEW = ["edge_halo", "edge_fringe", "edge_jump", "light_match", "crop_side", "overlay_fire", "mouth_open", "text_grad",
+       "text_stroke", "text_glow", "segments", "painted", "seamless", "device", "busy"]
+PROOF = os.path.join(ROOT, "data", "referee", "magnates-media-thumb-crafts-proof.json")
+_proven = set(json.load(open(PROOF)).get("proven", [])) if os.path.exists(PROOF) else set()
+ADVISORY = {"expression"} | {k for k in NEW if k not in _proven}
+KEYS = [k for k in WHY if k not in ADVISORY]
+ALL = list(WHY)
 
 
 def ocr(paths):
@@ -72,6 +98,34 @@ def faces(paths):
             try: j = json.loads(l); rows[j["file"]] = [x for x in j["faces"] if x["p"] >= 0.95 and x["box"][3] - x["box"][1] >= 0.06]
             except Exception: pass
     return rows
+
+
+MASKS = os.path.join(ROOT, "data", ".cache", "thumb-crafts", "masks")
+
+
+def name_of(p): return re.sub(r"[^A-Za-z0-9]+", "_", os.path.abspath(p))[-120:]
+
+
+def masks(paths):
+    """subject masks (BiRefNet, tools/thumb/masks.ts), cached by path; a changed file gets a new mask (mtime in the name)"""
+    os.makedirs(MASKS, exist_ok=True)
+    key = {p: f"{name_of(p)}_{int(os.path.getmtime(p))}" for p in paths}
+    todo = [p for p in paths if not os.path.exists(os.path.join(MASKS, key[p] + ".png"))]
+    for i in range(0, len(todo), 30):
+        subprocess.run(["npx", "tsx", os.path.join(ROOT, "tools", "thumb", "masks.ts"), MASKS, *[f"{p}::{key[p]}" for p in todo[i:i + 30]]], capture_output=True, text=True, cwd=ROOT)
+    return {p: os.path.join(MASKS, key[p] + ".png") for p in paths if os.path.exists(os.path.join(MASKS, key[p] + ".png"))}
+
+
+def probes(paths):
+    py = os.environ.get("OPUMIA_PY", os.path.expanduser("~/lechi_tts/venv/bin/python"))
+    out = {}
+    for i in range(0, len(paths), 60):
+        r = subprocess.run([py, "-I", os.path.join(ROOT, "tools", "thumb", "style_probe.py"), *paths[i:i + 60]], capture_output=True, text=True)
+        for l in r.stdout.splitlines():
+            try: j = json.loads(l); out[j.pop("file")] = j
+            except Exception: pass
+        if len(out) < min(len(paths), i + 60): raise SystemExit(f"style probe failed: {r.stderr[-300:]}")
+    return out
 
 
 def boxed(im, b):
@@ -98,11 +152,13 @@ def lap(a):
 
 def expressions(crops):
     py = os.environ.get("OPUMIA_PY", os.path.expanduser("~/lechi_tts/venv/bin/python"))
-    r = subprocess.run([py, "-I", os.path.join(ROOT, "tools", "thumb", "expression.py"), *crops], capture_output=True, text=True).stdout
+    p = subprocess.run([py, "-I", os.path.join(ROOT, "tools", "thumb", "expression.py"), *crops], capture_output=True, text=True)
     out = {}
-    for l in r.splitlines():
-        try: j = json.loads(l); out[j["file"]] = j.get("intense")
+    for l in p.stdout.splitlines():
+        try: j = json.loads(l); out[j["file"]] = j["intense"]
         except Exception: pass
+    # never a silent 0.5 for every face (2026-12-02: the model failed to load and the whole band read 0.500)
+    if crops and len(out) < len(crops): raise SystemExit(f"expression measure failed on {len(crops) - len(out)} of {len(crops)} faces: {p.stderr[-300:]}")
     return out
 
 
@@ -147,7 +203,9 @@ def plus(im, f0, boxes, big, hist, satm_any):
 
 
 def measure(paths):
-    T, Fc = ocr(paths), faces(paths)
+    T, Fc, Mk, Pr = ocr(paths), faces(paths), masks(paths), probes(paths)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import thumb_more
     out, crops = {}, {}
     for p in paths:
         im = Image.open(p).convert("RGB")
@@ -182,6 +240,8 @@ def measure(paths):
             "hues": int((hist >= 0.10).sum()), "warm_share": round(float(hist[[0, 1, 11]].sum() + hist[2] * 0.5), 4),
         }
         m.update(plus(im, f0, boxes, big, hist, bool(satm.any())))
+        m.update(thumb_more.more(im, Image.open(Mk[p]) if p in Mk else None, fs[0] if fs else None, big))
+        m.update({k: Pr[p][k] for k in ("painted", "seamless", "device", "busy")})
         if f0:
             W_, H_ = im.size; pad = 0.25
             crop = im.crop((int(max(0, f0[0] - pad * (f0[2] - f0[0])) * W_), int(max(0, f0[1] - pad * (f0[3] - f0[1])) * H_), int(min(1, f0[2] + pad * (f0[2] - f0[0])) * W_), int(min(1, f0[3] + pad * (f0[3] - f0[1])) * H_)))
@@ -208,8 +268,10 @@ def build():
     ch = films(CHANNEL); oth = [f for c in OTHERS for f in films(c)]
     M = measure(ch + oth)
     chm = [M[f]["m"] for f in ch if f in M]
-    B = {k: band([m[k] for m in chm]) for k in KEYS}
-    other = {k: float(np.median([M[f]["m"][k] for f in oth if f in M])) for k in KEYS}
+    B = {k: band([m[k] for m in chm]) for k in ALL}
+    other = {k: float(np.median([M[f]["m"][k] for f in oth if f in M])) for k in ALL}
+    cache = os.path.join(ROOT, "data", ".cache", "thumb-crafts", "measures.json")
+    json.dump({f: M[f]["m"] for f in M}, open(cache, "w"), default=float)   # for craft_calibrate.py
     # leave one out: how many measures does each channel thumbnail have outside the band of the others?
     counts = []
     for i in range(len(chm)):
@@ -220,7 +282,7 @@ def build():
     rep = {"channel": CHANNEL, "thumbnails": len(chm), "others": len(oth), "band": B, "otherMedian": other, "outsideCounts": counts, "allowedOutside": allowed, "why": WHY}
     tmp = OUT + ".tmp"; json.dump(rep, open(tmp, "w"), indent=1); os.replace(tmp, OUT)
     print(f"{len(chm)} channel thumbnails, {len(oth)} others; allowed outside {allowed} (leave-one-out counts p50 {np.median(counts):.0f}, max {max(counts)})")
-    for k in KEYS: print(f"  {k:14s} channel {B[k]['p10']:.3f}–{B[k]['p90']:.3f} (median {B[k]['p50']:.3f})   other channels' median {other[k]:.3f}")
+    for k in ALL: print(f"  {k:14s}{' (advisory)' if k in ADVISORY else ''} channel {B[k]['p10']:.3f}–{B[k]['p90']:.3f} (median {B[k]['p50']:.3f})   other channels' median {other[k]:.3f}")
 
 
 def check(p, as_json):
@@ -228,13 +290,22 @@ def check(p, as_json):
     r = measure([p])[p]; m = r["m"]
     out = outside(m, B); extreme = [k for k in KEYS if m[k] < B[k]["min"] - 1e-9 or m[k] > B[k]["max"] + 1e-9]
     ok = len(out) <= rep["allowedOutside"] and not extreme
-    res = {"pass": ok, "outside": out, "extreme": extreme, "allowed": rep["allowedOutside"], "measures": m, "where": r["where"],
+    comp = json.load(open(PROOF)).get("composite") if os.path.exists(PROOF) else None
+    like, pulls = None, []
+    if comp:
+        x = (np.array([m[k] if np.isfinite(m.get(k, np.nan)) else comp["median"][k] for k in comp["features"]]) - np.array(comp["mean"])) / np.array(comp["std"])
+        z = x * np.array(comp["coef"]); like = float(1 / (1 + np.exp(-(z.sum() + comp["bias"]))))
+        pulls = [comp["features"][i] for i in np.argsort(z)[:4] if z[i] < -0.15]
+        ok = ok and like >= comp["bar"]
+    res = {"pass": ok, "channelLikeness": like, "likenessBar": comp["bar"] if comp else None, "pulledDownBy": pulls, "outside": out, "extreme": extreme, "allowed": rep["allowedOutside"], "measures": m, "where": r["where"],
            "gaps": [{"measure": k, "why": WHY[k], "ours": m[k], "channel": B[k], "otherMedian": rep["otherMedian"][k], "where": r["where"].get(k, [])} for k in out]}
     if as_json: print(json.dumps(res, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
     else:
-        for k in KEYS:
-            flag = "OUT " if k in out else "    "
+        for k in ALL:
+            if k not in B: continue
+            flag = "OUT " if k in out else ("adv " if k in ADVISORY else "    ")
             print(f"{flag}{k:14s} ours {m[k]:<8} channel {B[k]['p10']:.3f}–{B[k]['p90']:.3f} (median {B[k]['p50']:.3f}){'  ← ' + WHY[k] if k in out else ''}{'  at ' + str(r['where'].get(k)) if k in out and r['where'].get(k) else ''}")
+        if comp: print(f"channel-likeness {like:.2f} (bar {comp['bar']:.2f}, the channel's lower quarter; its median {np.median(comp['channelLoo']):.2f}; leave-one-film-out AUC {comp['looAuc']:.2f}){'  — pulled down by ' + ', '.join(pulls) if pulls else ''}")
         print(f"{'PASS' if ok else 'FAIL'} thumbnail crafts: {len(out)} outside the channel's 10–90 % band (its own thumbnails: at most {rep['allowedOutside']}){'; beyond its whole range: ' + ', '.join(extreme) if extreme else ''}")
     sys.exit(0 if ok else 2)
 
