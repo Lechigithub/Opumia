@@ -7,8 +7,11 @@ time, so it must recognise a batch it never saw; the bar is the channel's own lo
   python -I tools/thumb/made_like.py build     → data/referee/magnates-media-made-like.json (weights, bar, validation)
 The score is computed by tools/thumb/style_probe.py (same model, same embedding) and gated in thumb_crafts.py; a
 thumbnail of the same content as a training batch (cosine > SAME) is scored by the model trained without that batch.
-Agreement with blind verdicts it was not trained on (2026-12-02): Emma's generated thumbnail, passed blind 5–12 %,
-scores 0.64 / 0.72; our real-photo Uber composites, picked out or weak, 0.37–0.38.
+DIAGNOSIS (2026-12-02, made_like_probe.py): INVALID AS A GATE. Fifteen finish/craft changes moved the channel's scores by
+≤ 0.02 — it reads content, not making; it passed 94 % of the OTHER channels' thumbnails and 90 % of our non-Uber ones and
+failed only Uber pictures (the channel's own Uber thumbnail scored 0.50). Its negatives were all Uber thumbnails, so it
+learned the topic. It is advisory ("gate": false) until it is retrained on blind-picked thumbnails across many topics,
+validated leaving one FILM out, and fails most of the other channels' thumbnails.
 """
 import glob, json, os, sys
 import numpy as np
@@ -25,18 +28,31 @@ GENERATED = {
 }
 
 
-def embed(paths):
+_M = {}
+
+
+def _model():
+    if not _M:
+        from transformers import AutoImageProcessor, AutoModel
+        _M["m"] = AutoModel.from_pretrained(MODEL, local_files_only=True).eval(); _M["p"] = AutoImageProcessor.from_pretrained(MODEL, local_files_only=True)
+    return _M["m"], _M["p"]
+
+
+def embed_images(ims):
+    """PIL images → L2-normalised SigLIP 2 embeddings (one loaded model, reused)"""
     import torch
-    from PIL import Image
-    from transformers import AutoImageProcessor, AutoModel
-    model = AutoModel.from_pretrained(MODEL, local_files_only=True).eval(); proc = AutoImageProcessor.from_pretrained(MODEL, local_files_only=True)
-    out = []
+    model, proc = _model(); out = []
     with torch.no_grad():
-        for p in paths:
-            x = model.get_image_features(**proc(images=Image.open(p).convert("RGB"), return_tensors="pt"))
+        for im in ims:
+            x = model.get_image_features(**proc(images=im.convert("RGB"), return_tensors="pt"))
             x = x if torch.is_tensor(x) else x.pooler_output
             out.append((x / x.norm(dim=-1, keepdim=True))[0].numpy())
     return np.array(out)
+
+
+def embed(paths):
+    from PIL import Image
+    return embed_images([Image.open(p) for p in paths])
 
 
 def fit(X, y, C=1.0):
@@ -67,7 +83,7 @@ def build():
         keep = [i for i, g in enumerate(groups) if g != b]; mb = fit(X[keep], y[keep])
         without[b] = {"coef": [round(float(v), 6) for v in mb.coef_[0]], "bias": float(mb.intercept_[0])}
     neg = {b: [[round(float(v), 4) for v in X[i]] for i, g in enumerate(groups) if g == b] for b in GENERATED}
-    rep = {"model": MODEL, "coef": m.coef_[0].tolist(), "bias": float(m.intercept_[0]), "same": SAME, "without": without, "negatives": neg, "bar": round(bar, 3), "leaveOneBatchOutAuc": round(auc, 3),
+    rep = {"gate": False, "model": MODEL, "coef": m.coef_[0].tolist(), "bias": float(m.intercept_[0]), "same": SAME, "without": without, "negatives": neg, "bar": round(bar, 3), "leaveOneBatchOutAuc": round(auc, 3),
            "channelHeldOut": {"p10": round(bar, 3), "median": round(float(np.median(pc)), 3)},
            "batchesHeldOut": {b: round(float(np.mean([pred[i] for i, g in enumerate(groups) if g == b])), 3) for b in GENERATED},
            "trainedOn": {"channel": len(ch), "generated": {b: sum(1 for x, _ in gen if x == b) for b in GENERATED}}}

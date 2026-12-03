@@ -308,7 +308,9 @@ def check(p, as_json):
     ML = os.path.join(ROOT, "data", "referee", "magnates-media-made-like.json")
     made = json.load(open(ML)) if os.path.exists(ML) else None
     made_ok = not made or m.get("made_like") is None or m["made_like"] >= made["bar"]
-    ok = ok and made_ok
+    # advisory, NOT a gate (2026-12-02 diagnosis, tools/thumb/made_like_probe.py): it passed 94 % of the other four
+    # channels' thumbnails and failed only Uber pictures — trained against Uber-only negatives it learned the topic
+    if made and made.get("gate"): ok = ok and made_ok
     comp = json.load(open(PROOF)).get("composite") if os.path.exists(PROOF) else None
     like, pulls = None, []
     if comp:
@@ -326,7 +328,7 @@ def check(p, as_json):
             if k not in B: continue
             flag = "OUT " if k in out else ("adv " if k in ADVISORY else "    ")
             print(f"{flag}{k:14s} ours {m[k]:<8} channel {B[k]['p10']:.3f}–{B[k]['p90']:.3f} (median {B[k]['p50']:.3f}){'  ← ' + WHY[k] if k in out else ''}{'  at ' + str(r['where'].get(k)) if k in out and r['where'].get(k) else ''}")
-        if made and m.get("made_like") is not None: print(f"made like the channel {m['made_like']:.2f} (bar {made['bar']:.2f}; leave-one-batch-out AUC {made['leaveOneBatchOutAuc']:.2f}){'' if made_ok else '  ← reads as made differently from the channel (generated, or a flat composite): the blind judges pick this out'}")
+        if made and m.get("made_like") is not None: print(f"made like the channel {m['made_like']:.2f} (bar {made['bar']:.2f}; leave-one-batch-out AUC {made['leaveOneBatchOutAuc']:.2f}){'' if made_ok else '  ← under its bar'} — ADVISORY: it learned the Uber topic, not the making (diagnosis 2026-12-02)")
         if comp: print(f"channel-likeness {like:.2f} (bar {comp['bar']:.2f}, the channel's lower quarter; its median {np.median(comp['channelLoo']):.2f}; leave-one-film-out AUC {comp['looAuc']:.2f}){'  — pulled down by ' + ', '.join(pulls) if pulls else ''}")
         print(f"{'PASS' if ok else 'FAIL'} thumbnail crafts: {len(out)} outside the channel's 10–90 % band (its own thumbnails: at most {rep['allowedOutside']}){'; beyond its whole range: ' + ', '.join(extreme) if extreme else ''}")
     sys.exit(0 if ok else 2)

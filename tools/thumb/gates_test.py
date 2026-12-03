@@ -58,7 +58,7 @@ if not g1 > 4 * g0: fail.append(f"face_grain: grainy {g1} vs smooth {g0}")
 ml = os.path.join(ROOT, "data", "referee", "magnates-media-made-like.json")
 if os.path.exists(ml):
     j = json.load(open(ml))
-    if j["leaveOneBatchOutAuc"] < 0.8: fail.append(f"made_like held-out AUC {j['leaveOneBatchOutAuc']}")
-    over = {b: v for b, v in j["batchesHeldOut"].items() if v >= j["bar"]}
-    if over: fail.append(f"made_like: held-out generated batches at or over the bar {j['bar']}: {over}")
+    # a learned gate must not be a topic detector: it may gate only once it was checked against other channels
+    if j.get("gate") and not j.get("otherChannelsPass", 1.0) < 0.5:
+        fail.append("made_like is a gate without proof that it fails most other channels' thumbnails (it learned the Uber topic, 2026-12-02)")
 print(json.dumps({"failures": fail}))

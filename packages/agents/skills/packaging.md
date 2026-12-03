@@ -71,8 +71,9 @@ Whichever way:
 - A blind packet never holds the channel's own thumbnail of the same subject; one judge reads one packet.
 - **The channel's thumbnails are real cut-outs, layered, then painted over.** Both halves, every time: our real-photo
   composites without the paint were "pasted" and "flat"; our fully generated pictures — photoreal (v8) or painted (the
-  app-monster drafts) — were "fully generated, no real-picture cut-outs" (3 of 3, 62 %). The crafts check's "made like
-  the channel" refuses both before a judge sees them. Generate only the part no real picture can give (a monster's eyes
+  app-monster drafts) — were "fully generated, no real-picture cut-outs" (3 of 3, 62 %); a real-cut-out monster with no
+  person was "no human hero, a lone app icon" (3 of 3, 57 %). No automated check predicts this yet — the blind test
+  decides. Generate only the part no real picture can give (a monster's eyes
   and teeth) and composite it with real pictures (the real icon, a real wallet, real banknotes, real smoke).
 
 ## The idea comes first
