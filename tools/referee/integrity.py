@@ -21,7 +21,7 @@ Each measure is counted the same way on the channel's own films, so the bar is w
   python -I tools/referee/integrity.py <film.mp4> [--json]      (needs the film WITH its sound)
   python -I tools/referee/integrity.py build                    channel band → data/referee/magnates-media-integrity.json
 """
-import glob, json, os, re, subprocess, sys
+import tempfile, glob, json, os, re, subprocess, sys
 import numpy as np
 
 ROOT = os.getcwd()
@@ -259,6 +259,20 @@ def scene(f, as_json):
     else: print(f"{'PASS' if rep['pass'] else 'FAIL'} scene motion: {len(fz)} freeze(s){' at ' + str(rep['freezes']) if fz else ''}, judder {rep['judder_s']} s (≤ 1), footage replayed {rep['replay_s']} s (0), broken-signal frames {len(b['at'])}{' at ' + str(b['at']) if b['at'] else ''} (≤ 1), burnt or washed-out stretches {len(pe['burnt'])}{' at ' + str(pe['burnt']) if pe['burnt'] else ''} (0)")
 
 
+def build_longest():
+    """the longest single freeze and stutter of 12 channel films (10 minutes each); the bar is their second-longest and a
+    little more (one 2023 film holds a still for 15 s on purpose)"""
+    v = []
+    with tempfile.TemporaryDirectory() as d:
+        for f in sorted(glob.glob(os.path.join(ROOT, "Reference", "MagnatesMedia", "*", "*.mp4")))[::3][:12]:
+            t = os.path.join(d, "a.mp4")
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "60", "-t", "600", "-i", f, "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-vf", "scale=640:-2", t], check=True)
+            v.append(longest(t)); print(v[-1], os.path.basename(os.path.dirname(f))[:50], flush=True)
+    out = {k: {"p50": round(float(np.median([x[k] for x in v])), 1), "bar": round(sorted(x[k] for x in v)[-2] * 1.1 + 0.5, 1)} for k in v[0]}
+    json.dump(out, open(LONGEST + ".tmp", "w"), indent=1); os.replace(LONGEST + ".tmp", LONGEST); print(out)
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["build-longest"]: build_longest(); sys.exit()
 if __name__ == "__main__":
     if sys.argv[1] == "build": build()
     elif sys.argv[1] == "scene": scene(sys.argv[2], "--json" in sys.argv)
