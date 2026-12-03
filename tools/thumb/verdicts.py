@@ -71,7 +71,8 @@ def misses():
     for s, rs in by.items():
         last = {}
         for r in rs: last[r["gate"]] = r
-        if "blind" in last and not last["blind"]["passed"] and all(g in last and last[g]["passed"] for g in AUTOMATED):
+        # crafts must have run and passed; likeness only where it applies (a picture with no real person has none)
+        if "blind" in last and not last["blind"]["passed"] and "crafts" in last and all(last[g]["passed"] for g in AUTOMATED if g in last):
             out.append((s, last["blind"]["file"], s in explained))
     return out, explained
 
