@@ -25,6 +25,14 @@ export function probe(file: string): Probe | null {
   return { width: v.width ?? 0, height: v.height ?? 0, seconds: Number(j.format?.duration ?? 0), audio: !!j.streams?.some((s) => s.codec_type === "audio"), primaries: v.color_primaries ?? "", transfer: v.color_transfer ?? "", matrix: v.color_space ?? "" };
 }
 
+/** Frames in a file's video stream, by counting packets (demux only). A master's length must match the film's frame for
+ *  frame: its duration reads off the sound, so a picture 4 frames short still measured 640.5 s (hand Uber: "-shortest"
+ *  on a stream copy cut the last 4 frames). */
+export function videoFrames(file: string): number {
+  const r = spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", file], { encoding: "utf8" });
+  return Number((r.stdout ?? "").trim()) || 0;
+}
+
 /** What is wrong with a master, against the gated film it was made from (empty = ready to upload). */
 export function masterProblems(m: Probe, want: { width: number; height: number; seconds: number }): string[] {
   const p: string[] = [];
@@ -42,7 +50,7 @@ export function joinMaster(o: { job: string; parts: string[]; film: string; out:
   const tmp = o.out.replace(/\.mp4$/, ".tmp.mp4");
   const r = spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", list, "-i", o.film, "-map", "0:v", "-map", "1:a", "-c", "copy",
     "-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
-    "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart", "-shortest", tmp], { encoding: "utf8" });
+    "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart", tmp], { encoding: "utf8" });
   if (r.status !== 0 || !existsSync(tmp)) return { ok: false, error: (r.stderr ?? "").slice(-800) || "ffmpeg failed" };
   renameSync(tmp, o.out);
   return { ok: true };
@@ -79,5 +87,7 @@ export async function runMaster(o: { root: string; job: string; scale?: number; 
   if (!j.ok) return { ok: false, out, problems: [`join failed: ${j.error}`] };
   const m = probe(out);
   const problems = m ? masterProblems(m, { width: fr.w * scale, height: fr.h * scale, seconds: base.seconds }) : ["the master could not be read"];
+  const fm = videoFrames(out), ff = videoFrames(film);
+  if (fm !== ff) problems.push(`${fm} frames, the gated film has ${ff}`);
   return { ok: problems.length === 0, out, problems };
 }
