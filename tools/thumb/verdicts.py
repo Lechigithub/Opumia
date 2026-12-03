@@ -6,7 +6,8 @@ check, likeness — with its numbers and the judges' tells. From that store:
                                                      test: each must be explained in data/thumbs/misses.json by the
                                                      measure (or case) that now catches it — the regression suite fails
                                                      on an unexplained one (as `film-tools predict-miss` does for films)
-  python -I tools/thumb/verdicts.py explain <sha> --check <measure> --why "…"
+  python -I tools/thumb/verdicts.py explain <sha> --check <measure> --why "…"   (the measure must catch it without
+                                                     having been trained on it)
   python -I tools/thumb/verdicts.py tells             the judges' tells grouped by kind, most frequent first: the queue of
                                                      crafts that still need a measure
   python -I tools/thumb/verdicts.py labels           pictures with a blind verdict (picked out / passed) for calibration
@@ -20,7 +21,6 @@ ROOT = os.getcwd()
 DIR = os.environ.get("OPUMIA_THUMBS_DIR") or os.path.join(ROOT, "data", "thumbs")
 STORE = os.path.join(DIR, "verdicts.jsonl")
 MISSES = os.path.join(DIR, "misses.json")
-AUTOMATED = ("crafts", "likeness")          # the checks that run without judges; a miss = all passed, blind failed
 
 # tells → kinds (first match wins); a kind is the craft a measure must learn
 KINDS = [
@@ -72,7 +72,10 @@ def misses():
         last = {}
         for r in rs: last[r["gate"]] = r
         # crafts must have run and passed; likeness only where it applies (a picture with no real person has none)
-        if "blind" in last and not last["blind"]["passed"] and "crafts" in last and all(last[g]["passed"] for g in AUTOMATED if g in last):
+        # one pass of the crafts check is enough: a later refit fails the pictures it was trained on, which explains nothing
+        # (hand Uber's v8: 0.28 under the bar in-sample, 0.81 far over it with the film held out)
+        crafts = any(r["gate"] == "crafts" and r["passed"] for r in rs)
+        if "blind" in last and not last["blind"]["passed"] and crafts and ("likeness" not in last or last["likeness"]["passed"]):
             out.append((s, last["blind"]["file"], s in explained))
     return out, explained
 

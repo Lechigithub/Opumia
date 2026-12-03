@@ -89,7 +89,7 @@ export async function ideaImposter(o: { channel: string; ours: RecipeCard; recip
   return { spotted, p: spotted ? Math.max(0, Math.min(1, data.p)) : 0, tells: spotted ? data.tells.slice(0, 5) : [], usd: usage.usd };
 }
 
-export interface CraftsVerdict { pass: boolean; madeLike?: number | null; madeLikeBar?: number | null; channelLikeness: number | null; likenessBar: number | null; pulledDownBy: string[]; outside: string[]; extreme: string[] }
+export interface CraftsVerdict { pass: boolean; channelLikeness: number | null; likenessBar: number | null; pulledDownBy: string[]; outside: string[]; extreme: string[] }
 /** The measured crafts and the calibrated channel-likeness of a thumbnail (no model call; local, about a minute). */
 export function craftsCheck(file: string, root = process.cwd()): CraftsVerdict | { error: string } {
   const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
@@ -97,7 +97,7 @@ export function craftsCheck(file: string, root = process.cwd()): CraftsVerdict |
   const line = (r.stdout ?? "").trim().split("\n").filter((l) => l.startsWith("{")).at(-1);
   if (!line) return { error: (r.stderr ?? "").slice(-300) || "crafts check gave no answer" };
   const j = JSON.parse(line) as CraftsVerdict;
-  return { pass: j.pass, madeLike: j.madeLike ?? null, madeLikeBar: j.madeLikeBar ?? null, channelLikeness: j.channelLikeness, likenessBar: j.likenessBar, pulledDownBy: j.pulledDownBy ?? [], outside: j.outside ?? [], extreme: j.extreme ?? [] };
+  return { pass: j.pass, channelLikeness: j.channelLikeness, likenessBar: j.likenessBar, pulledDownBy: j.pulledDownBy ?? [], outside: j.outside ?? [], extreme: j.extreme ?? [] };
 }
 
 /** Append one verdict to the store tools/thumb/verdicts.py reads (same row shape). */
