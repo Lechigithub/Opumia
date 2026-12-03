@@ -31,7 +31,10 @@ try {
     const again = render(job, "--cloud", "--plan");
     if (!/6 chunks, 6 reused, 0 to render/.test(again.stdout)) fails.push(`re-run: ${/scene cache:.*/.exec(again.stdout)?.[0]}`);
   }
-} finally { rmSync(job, { recursive: true, force: true }); }
+} finally {
+  if (fails.length) console.log(`kept for inspection: ${job}`);   // the two films, to see what differs
+  else rmSync(job, { recursive: true, force: true });
+}
 for (const f of fails) console.log(`  ! ${f}`);
 console.log(fails.length ? `CLOUD PROOF FAILED (${fails.length})` : "cloud proof passed: Modal chunks join to the one-pass film frame for frame");
 process.exitCode = fails.length ? 1 : 0;
