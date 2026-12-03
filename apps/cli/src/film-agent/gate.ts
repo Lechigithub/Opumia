@@ -18,7 +18,7 @@ export function ledgers<T>(job: string, kind: "credits" | "fair-use"): T[] {
   return all;
 }
 /** What the gate must have answered before a film can pass. */
-export const GATE_REQUIRED = ["film", "colour", "loudness", "music_level", "foreign_text", "type", "fair_use", "sources", "licences_listed", "no_ai", "not_the_channels_own", "signature_object", "sound_licensed", "referee", "type_look", "source_mix", "voice_pace", "voice_seams", "voice_timing", "voice_words", "pauses", "pictures", "blind_film", "crafts", "integrity", "transition_pops", "repeated_pictures", "upload_kit", "review", "made_from", "scene_rules"] as const;
+export const GATE_REQUIRED = ["film", "colour", "loudness", "music_level", "audio_quality", "foreign_text", "type", "fair_use", "sources", "licences_listed", "no_ai", "not_the_channels_own", "signature_object", "sound_licensed", "referee", "type_look", "source_mix", "voice_pace", "voice_seams", "voice_timing", "voice_words", "pauses", "pictures", "blind_film", "crafts", "integrity", "transition_pops", "repeated_pictures", "upload_kit", "review", "made_from", "scene_rules"] as const;
 export interface GateCheck { id: string; pass: boolean; detail: string }
 const jread = <T>(f: string, d: T): T => { try { return JSON.parse(readFileSync(f, "utf8")) as T; } catch { return d; } };
 const AI = /\b(ai[- ]generated|generative|midjourney|dall-?e|stable diffusion|firefly|higgsfield|sora|runway|imagen|flux|gpt[- ]?image|chatgpt images?|nano ?banana|gemini image|kling|veo ?\d|seedream|seedance|ideogram|recraft|leonardo\.ai|hailuo|wan ?2\.\d|grok image|qwen image)\b/i;
@@ -153,8 +153,9 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
     const { craftsOfFilm } = await import("./compare-check.js");
     const c = craftsOfFilm(o.root, film);
     add("crafts", c.pass, c.detail);
-    const { integrityOfFilm, seenInMotion, musicLevelOfFilm } = await import("./compare-check.js");
+    const { integrityOfFilm, seenInMotion, musicLevelOfFilm, audioQualityOfFilm } = await import("./compare-check.js");
     { const m = musicLevelOfFilm(o.root, film); add("music_level", m.pass, m.detail); }
+    { const q = audioQualityOfFilm(o.root, film); add("audio_quality", q.pass, q.detail); }
     for (const c of seenInMotion(o.root, film)) add(c.id, c.pass, c.detail);
     const i = integrityOfFilm(o.root, film);
     add("integrity", i.pass, i.detail);

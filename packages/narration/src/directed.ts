@@ -138,11 +138,12 @@ function roomOf(audio: Float32Array): Float32Array {
   return audio.slice(best, best + W);
 }
 
-async function writeMp3(samples: Float32Array, out: string): Promise<void> {
+/** Lossless (a .wav): the voice was saved as an MP3 again at every edit, and lost a little each time (2026-12-03). */
+async function writeAudio(samples: Float32Array, out: string): Promise<void> {
   const raw = `${out}.f32`;
   await writeFile(raw, Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength));
-  await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "f32le", "-ar", String(SR), "-ac", "1", "-i", raw, "-c:a", "libmp3lame", "-b:a", "192k", `${out}.tmp.mp3`], { timeout: 300_000 });
-  await rename(`${out}.tmp.mp3`, out);
+  await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "f32le", "-ar", String(SR), "-ac", "1", "-i", raw, "-c:a", "pcm_s16le", `${out}.tmp.wav`], { timeout: 300_000 });
+  await rename(`${out}.tmp.wav`, out);
   await import("node:fs/promises").then((fs) => fs.unlink(raw).catch(() => {}));
 }
 
@@ -277,8 +278,8 @@ export async function narrateDirected(o: DirectedOptions): Promise<{ script: Tim
   let delivery: VoiceAgentReport | undefined;
   if (units.length >= 3) {
     const lineFile = async (t: Take) => {
-      const f = path.join(o.outDir, "takes", `${t.key}.tight.mp3`);
-      if (!existsSync(f)) await writeMp3(t.audio, f);
+      const f = path.join(o.outDir, "takes", `${t.key}.tight.wav`);
+      if (!existsSync(f)) await writeAudio(t.audio, f);
       return f;
     };
     const measureTake = async (i: number, t: Take): Promise<LineMeasure> => {
@@ -380,7 +381,7 @@ export async function narrateDirected(o: DirectedOptions): Promise<{ script: Tim
   }
 
   // 3. Assemble with directed gaps.
-  const audioPath = path.join(o.outDir, "narration.mp3");
+  const audioPath = path.join(o.outDir, "narration.wav");
   const assemble = async () => {
     const gaps = units.map((u, i) => (i === units.length - 1 ? 0.12 : units[i + 1]!.chapter !== u.chapter && units[i + 1]!.chapter ? CHAPTER_GAP : GAP[u.dir.pauseAfter]));
     // Passages meet on their own room sound: the pause between the last word of one and the first word of the next
@@ -418,7 +419,7 @@ export async function narrateDirected(o: DirectedOptions): Promise<{ script: Tim
       for (const w of t.words) timed.push({ word: w.word, startS: w.startS + start / SR, endS: w.endS + start / SR, unit: i });
     });
     void parts;
-    await writeMp3(acc, audioPath);
+    await writeAudio(acc, audioPath);
     return { timed, durationS: acc.length / SR };
   };
   let asm = await assemble();
@@ -573,9 +574,9 @@ export async function narrateDirected(o: DirectedOptions): Promise<{ script: Tim
   // No tempo change: the narration keeps the pace the voice spoke it at (a stretched voice sounds synthetic).
   const factor = 1 as number;
   if (factor > 1.012) {
-    const rawTake = audioPath.replace(/\.mp3$/, ".untimed.mp3");
+    const rawTake = audioPath.replace(/\.wav$/, ".untimed.wav");
     await rename(audioPath, rawTake);
-    await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", rawTake, "-filter:a", `atempo=${factor.toFixed(5)}`, "-c:a", "libmp3lame", "-b:a", "192k", audioPath], { timeout: 300_000 });
+    await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", rawTake, "-filter:a", `atempo=${factor.toFixed(5)}`, "-c:a", "pcm_s16le", audioPath], { timeout: 300_000 });
     timed = timed.map((w) => ({ ...w, startS: w.startS / factor, endS: w.endS / factor }));
     durationS = durationS / factor;
     report.tempo = Math.round(factor * 1000) / 1000;

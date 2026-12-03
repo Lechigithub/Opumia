@@ -83,3 +83,15 @@ export function musicLevelOfFilm(root: string, film: string): { pass: boolean; d
     return { pass: v.pass, detail: `music and effects ${v.median} dB under the voice (≥ ${v.bar[0]}), loudest 30 s ${v.loudest} (≥ ${v.bar[1]})${v.pass ? "" : `${v.at?.length ? ` from ${v.at.slice(0, 6).map((x) => x[0]).join(", ")} s` : ""} — mix it with film-tools mix, which sets the level`}` };
   } catch { return { pass: false, detail: `the music's level could not be measured: ${(r.stderr ?? "").split("\n").slice(-2).join(" ").slice(0, 200)}` }; }
 }
+
+/** Gate: how the finished sound is made — tone, harshness, movement, distortion — inside the channel's own range
+ *  (tools/referee/audio_quality.py), and sound fit to publish: 48 kHz stereo, at least 256 kb/s. */
+export function audioQualityOfFilm(root: string, film: string): { pass: boolean; detail: string } {
+  const a = spawnSync("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate,channels,bit_rate", "-of", "csv=p=0", film], { encoding: "utf8" }).stdout.trim().split(",").map(Number);
+  const file = a[0] === 48000 && a[1] === 2 && (a[2] ?? 0) >= 250_000;
+  const r = spawnSync(PYBIN(), ["-I", path.join(root, "tools/referee/audio_quality.py"), "check", film, "--json"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 24, timeout: 900_000 });
+  try {
+    const v = JSON.parse((r.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; outside: string[]; measures: Record<string, number>; limits: Record<string, { lo: number | null; hi: number }> };
+    return { pass: v.pass && file, detail: `${v.pass ? "the speech's tone, movement and cleanness are the channel's" : `outside the channel's range: ${v.outside.map((k) => `${k} ${v.measures[k]} (${v.limits[k]!.lo ?? "…"} to ${v.limits[k]!.hi})`).join("; ")} — film-tools mix finishes the voice`}${file ? "" : `; sound file ${a.join(", ")} (needs 48 kHz stereo at 256 kb/s or more)`}` };
+  } catch { return { pass: false, detail: `the sound's quality could not be measured: ${(r.stderr ?? "").split("\n").slice(-2).join(" ").slice(0, 200)}` }; }
+}

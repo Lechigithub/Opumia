@@ -95,8 +95,8 @@ export async function retimePauses(t: TimedScript, want: (g: { gap: number; sent
   for (const x of out) (pcm.set(x, o), (o += x.length));
   const raw = `${outPath}.f32`;
   await writeFile(raw, Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
-  await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "f32le", "-ar", String(SR), "-ac", "1", "-i", raw, "-c:a", "libmp3lame", "-b:a", "192k", `${outPath}.tmp.mp3`], { timeout: 300_000 });
-  await rename(`${outPath}.tmp.mp3`, outPath);
+  await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "f32le", "-ar", String(SR), "-ac", "1", "-i", raw, "-c:a", "pcm_s16le", `${outPath}.tmp.wav`], { timeout: 300_000 });
+  await rename(`${outPath}.tmp.wav`, outPath);
   await unlink(raw).catch(() => {});
   // word k moves by every pause change before it
   const moveOf = new Map(flat.map((f, k) => [`${f.si}:${f.wi}`, shifts[k]!]));

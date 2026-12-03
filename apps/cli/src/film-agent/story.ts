@@ -212,7 +212,7 @@ async function stagesOf(o: StoryOptions, begin: (code: string, name: string) => 
         const pauseTotal = timed.segments.flatMap((sg) => sg.words).reduce((t, w, k, ws) => (k + 1 < ws.length && /[.?!]["”')\]]*$/.test(w.word) ? t + Math.max(0, ws[k + 1]!.startS - w.endS) : t), 0);
         if (pauseTotal < 0.5) return null;
         const scale = Math.max(0.5, Math.min(2.2, 1 + (mid - timed.durationS) / pauseTotal));
-        const r = await refitPauses(timed, scale, path.join(jobDir, "narration.mp3"));
+        const r = await refitPauses(timed, scale, path.join(jobDir, "narration.wav"));
         timed = r.script;
         await writeFile(timedPath, JSON.stringify(timed, null, 2) + "\n");
         return `${r.pauses} pause(s) ×${scale.toFixed(2)}: ${r.before.toFixed(1)} → ${r.after.toFixed(1)} s`;
@@ -253,14 +253,14 @@ async function stagesOf(o: StoryOptions, begin: (code: string, name: string) => 
   if (timed.durationS > maxS || timed.durationS < minS) log(`  ! narration runs ${timed.durationS.toFixed(1)} s against ${minS}–${maxS} s — kept at its natural pace (ladders.jsonl)`);
   // the channel's cold open: no dead air between lines (pauses capped at 0.6 s); a film long enough for chapters gets a
   // 2 s breath after the hook for its title card
-  if (!/narration-shaped\.mp3$/.test(timed.voice.audioPath)) {
+  if (!/narration-shaped\.(wav|mp3)$/.test(timed.voice.audioPath)) {
     const hook = [...timed.segments].reverse().find((sg) => sg.role === "hook");
     const longForm = lengthPlan(timed.durationS).chapters > 0;
-    const sh = await shapeColdOpen(timed, { capS: 0.6, ...(longForm && hook && hook !== timed.segments.at(-1) ? { breathAfterSeg: hook.id, breathS: 2 } : {}) }, path.join(jobDir, "narration-shaped.mp3"));
+    const sh = await shapeColdOpen(timed, { capS: 0.6, ...(longForm && hook && hook !== timed.segments.at(-1) ? { breathAfterSeg: hook.id, breathS: 2 } : {}) }, path.join(jobDir, "narration-shaped.wav"));
     timed = TimedScript.parse({ ...sh.script, ...(sh.breath ? { titleCard: sh.breath } : {}) });
     await writeFile(timedPath, JSON.stringify(timed, null, 2) + "\n");
     // the same words with other pauses: the listen-back holds for the shaped recording (a new voice asks for a new one)
-    { const { contentId } = await import("./provenance.js"), f = path.join(jobDir, "narration.report.json"), rp = JSON.parse(await readFile(f, "utf8").catch(() => "{}")) as Record<string, unknown>; await writeFile(f, JSON.stringify({ ...rp, audio: contentId(path.join(jobDir, "narration-shaped.mp3")) }, null, 2) + "\n"); }
+    { const { contentId } = await import("./provenance.js"), f = path.join(jobDir, "narration.report.json"), rp = JSON.parse(await readFile(f, "utf8").catch(() => "{}")) as Record<string, unknown>; await writeFile(f, JSON.stringify({ ...rp, audio: contentId(path.join(jobDir, "narration-shaped.wav")) }, null, 2) + "\n"); }
     log(`  cold open: ${sh.pauses} pause(s) reshaped${sh.breath ? `; title breath ${sh.breath.startS}–${sh.breath.endS} s` : ""}`);
   }
   log(`  narration ${timed.durationS.toFixed(2)} s, ${timed.segments.length} segments`);

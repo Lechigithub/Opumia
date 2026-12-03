@@ -22,7 +22,8 @@ const abs = (f: string) => (path.isAbsolute(f) ? f : existsSync(path.join(job, f
 const lufs = (f: string, extra: string[] = []) => {
   const r = spawnSync("ffmpeg", ["-hide_banner", "-nostats", ...extra, "-i", f, "-vn", "-af", "ebur128=framelog=quiet", "-f", "null", "-"], { encoding: "utf8", maxBuffer: 1 << 26 }).stderr;
   const m = [...r.matchAll(/^\s+I:\s+(-?[\d.]+) LUFS/gm)].map((x) => Number(x[1]));
-  return m.length ? m[m.length - 1]! : -23;
+  if (!m.length) throw new Error(`mix: could not meter ${path.basename(f)} — not mixing on a guessed level`);
+  return m[m.length - 1]!;
 };
 // the narration the word times belong to: produce may reshape the cold open (narration-shaped.mp3) and rewrite the
 // times to it — timed-script.json names the file that matches them
@@ -42,12 +43,20 @@ console.log(`voice: ${path.basename(voice)}`);
 // film-tools compare on hand Uber (2026-12-01): Demucs read our voice 24.9 dB over the bed against the channel's 19.1
 // (its films 14.8–24.7) — the beds come up 4 dB from the meter's levels.
 const VOICE = -16, COLD = 15, UNDER_COLD = 13.3, UNDER_BODY = 16.6, TONE_UNDER = 27;
-// the broadcast voice chain (warmth, presence, de-ess, two-stage compression, short reflections — the same chain the
-// platform's narration was always mastered with), rendered once, then levelled to −16 LUFS
+// the narrator's finish (tools/audio/voice_finish.py): the channel's speech tone, words even within their sentence, the slow
+// rise and fall kept — measured for every voice, never a fixed chain (the fixed one left every film of ours 7 dB harsher than
+// the channel's and squashed: owner, 2026-12-03). Made once per recording.
+const PYA = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts/venv/bin/python");
 const chained = path.join(job, "voice-chain.wav");
-// a word-level leveller after the broadcast chain: the channel narrator's loudness moves 2.1–2.6 dB from word to word,
-// ours 3.8 (crafts.py emphasis, hand Uber 2026-12-01) — evened by a slow-release compressor; timing and pace untouched
-execFileSync("ffmpeg", ["-v", "error", "-y", "-i", voice, "-af", "aresample=48000,aformat=channel_layouts=stereo,highpass=f=70,equalizer=f=160:t=q:w=1.0:g=2,equalizer=f=380:t=q:w=1.4:g=-2,equalizer=f=3200:t=q:w=1.2:g=1.5,deesser=i=0.35:m=0.5:f=0.5,acompressor=threshold=-24dB:ratio=2.2:attack=20:release=250:makeup=2,acompressor=threshold=-12dB:ratio=4:attack=3:release=60:makeup=1,acompressor=threshold=-30dB:ratio=3:attack=5:release=200:makeup=3,highshelf=f=11000:g=1,aecho=1:1:31|53:0.14|0.09,aecho=1:1:23|41:0.12|0.08", "-c:a", "pcm_s24le", chained]);
+{
+  const { contentId } = await import("./provenance.js"), mark = path.join(job, "voice-chain.json"), tool = path.join(ROOT, "tools/audio/voice_finish.py"), key = `${contentId(voice)}:${contentId(tool)}`;
+  const had = (() => { try { return (JSON.parse(readFileSync(mark, "utf8")) as { key: string }).key; } catch { return ""; } })();
+  if (had !== key || !existsSync(chained)) {
+    const r = spawnSync(PYA, ["-I", tool, voice, chained], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 24 });
+    if (r.status !== 0) throw new Error(`mix: the narrator's finish failed: ${(r.stderr ?? "").slice(-300)}`);
+    writeFileSync(mark, JSON.stringify({ key, equaliser: JSON.parse((r.stdout ?? "{}").trim().split("\n").at(-1) ?? "{}") }, null, 1));
+  }
+}
 const vGain = VOICE - lufs(chained);
 const report: { musicUnderVoice?: number; tracks?: Array<{ from: number; correctedDb: number }>; effects: Record<string, { kind: string; gainDb: number; askedDb?: number; plays: number }> } = { effects: {} };
 // room tone: measured on five MagnatesMedia films, the quietest 1 % of the sound sits 21–33 dB under the speech; a dry
@@ -187,21 +196,21 @@ writeFileSync(path.join(job, "mix.report.json"), JSON.stringify(report, null, 1)
 const pre = path.join(job, "premix.wav");
 writeFileSync(path.join(job, "mix.graph.txt"), [...ins, "", ...fl].join("\n"));  // what was mixed, every run (to diff two mixes)
 execFileSync("ffmpeg", ["-v", "error", "-y", ...ins, "-filter_complex", fl.join(";"), "-map", "[m]", "-c:a", "pcm_s24le", pre], { maxBuffer: 1 << 26 });
-const measure = () => { const r = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", pre, "-af", "loudnorm=I=-12.5:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-"], { encoding: "utf8", maxBuffer: 1 << 26 }).stderr; return JSON.parse(r.slice(r.lastIndexOf("{"), r.lastIndexOf("}") + 1)) as Record<string, string>; };
-const j = measure();
-// loudnorm's linear mode silently falls back to dynamic (a compressor over the whole mix) when the gain it needs would
-// lift the true peak past −1.5 dB: the mix's own dynamics are then reshaped — hand Uber's beds +3 dB read as a different
-// film to the sound measures (voice over bed 19.8 → 33.4 dB, 2026-12-01). Said out loud, never silent; a limiter in front of it was tried and flattened the effects, so it stays.
-const lnDynamic = Number(j.input_tp) + (-12.5 - Number(j.input_i)) > -1.5;
-if (lnDynamic) console.log(`note: loudness runs in dynamic mode (true peak ${j.input_tp} dB + ${(-12.5 - Number(j.input_i)).toFixed(1)} dB gain > −1.5): a slow gain rider that keeps transients — a peak limiter before it flattened the effects (hits 2.5 → 1.0 a minute, 2026-12-01)`);
-const af = `loudnorm=I=-12.5:TP=-1.5:LRA=11:measured_I=${j.input_i}:measured_TP=${j.input_tp}:measured_LRA=${j.input_lra}:measured_thresh=${j.input_thresh}:offset=${j.target_offset}:linear=true,alimiter=limit=0.8128:level=false,aresample=48000,apad`;
+// mastering: one steady gain for the whole film and a true-peak limiter (4× the sample rate). loudnorm rode the volume up and
+// down whenever a peak stood in its way (it did on every film with effects) and flattened the film's movement.
+const LOUD = -12.5, loudOf = (f: string) => lufs(f);
+let masterGain = LOUD - loudOf(pre);
+const chainOf = (g: number, limit: number) => `volume=${g.toFixed(2)}dB,aresample=192000,alimiter=limit=${limit}:level=false:attack=4:release=80,aresample=48000,apad`;
 const master = path.join(job, "master.wav");
 // the picture: --picture, else the film's own render, else the measuring draft — a draft mixed with no picture wrote only
 // master.wav and compare measured a stale draft_mix.mp4 (hand Uber, 2026-12-01)
 const picName = opt("--picture") ?? (["picture.mp4", "draft.mp4"].filter((f) => existsSync(path.join(job, f))).sort((a, b) => statSync(path.join(job, b)).mtimeMs - statSync(path.join(job, a)).mtimeMs)[0] ?? "picture.mp4");
 const picLen = (() => { const p = path.join(job, picName); return existsSync(p) ? Number(spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p], { encoding: "utf8" }).stdout.trim() || 0) : 0; })();
 // apad is cut at the picture's length (or the premix's own when there is no picture yet)
-execFileSync("ffmpeg", ["-v", "error", "-y", "-i", pre, "-af", picLen ? af : af.replace(/,apad$/, ""), ...(picLen ? ["-t", picLen.toFixed(3)] : []), "-c:a", "pcm_s24le", master]);
+const makeMaster = (limit: number) => { const af = chainOf(masterGain, limit); execFileSync("ffmpeg", ["-v", "error", "-y", "-i", pre, "-af", picLen ? af : af.replace(/,apad$/, ""), ...(picLen ? ["-t", picLen.toFixed(3)] : []), "-c:a", "pcm_s24le", master]); };
+makeMaster(0.794);
+// what the limiter took away is given back as gain (two small steps land within 0.1 LU)
+for (let k = 0; k < 2; k++) { const off = LOUD - loudOf(master); if (Math.abs(off) < 0.15) break; masterGain += off; makeMaster(0.794); }
 const pic = path.join(job, picName);
 const aspect = (() => { try { return (JSON.parse(readFileSync(path.join(job, "job.json"), "utf8")) as { aspect?: string }).aspect; } catch { return undefined; } })();
 // a picture smaller than the film's frame is a draft (film-tools render --draft): its mix is never named like the film —
@@ -213,7 +222,7 @@ const outF = path.join(job, opt("--out") ?? (isDraft ? "draft_mix.mp4" : aspect 
 // a 16:9 film's thumbnail stays a separate file. The packaging writes cover_9x16.jpg; every mix puts it back in.
 const cover = aspect === "9:16" ? coverPath(job) : null;
 const vMap = cover ? ["-loop", "1", "-i", cover, "-filter_complex", "[2:v][0:v]scale2ref[c][b];[c]setsar=1[c1];[b][c1]overlay=0:0:enable='eq(n,0)':shortest=1[vo]", "-map", "[vo]"] : ["-map", "0:v"];
-if (existsSync(pic)) execFileSync("ffmpeg", ["-v", "error", "-y", "-i", pic, "-i", master, ...vMap, "-map", "1:a", "-c:v", "libx264", "-crf", "20", "-maxrate", "10M", "-bufsize", "20M", "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-shortest", outF]);
+if (existsSync(pic)) execFileSync("ffmpeg", ["-v", "error", "-y", "-i", pic, "-i", master, ...vMap, "-map", "1:a", "-c:v", "libx264", "-crf", "20", "-maxrate", "10M", "-bufsize", "20M", "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "320k", "-shortest", outF]);
 const meter = (f: string) => {
   // quiet per-frame log, audio only and a large buffer: on a 10-min film the default 1 MB stderr buffer overflowed, the
   // meter read undefined and the true-peak pass below was skipped (hand Uber, −1.0 dBFS shipped to the gate).
@@ -230,7 +239,9 @@ if (P === undefined || I === undefined) throw new Error(`mix: could not meter ${
 for (const limit of [0.794, 0.708, 0.631]) {
   if (!existsSync(outF) || Number(P) <= -1.5) break;
   const tp = outF.replace(/\.mp4$/, ".tp.mp4");
-  execFileSync("ffmpeg", ["-v", "error", "-y", "-i", outF, "-c:v", "copy", "-af", `aresample=192000,alimiter=limit=${limit}:level=false:attack=1:release=50,aresample=48000`, "-c:a", "aac", "-b:a", "320k", tp]);  // 4× oversampled: it sees the inter-sample peaks AAC makes
+  // from the lossless master every time: the sound is compressed to AAC once, however many tries its peaks take
+  makeMaster(limit);
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-i", outF, "-i", master, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "320k", "-shortest", tp]);  // 4× oversampled: it sees the inter-sample peaks AAC makes
   renameSync(tp, outF);
   ({ I, P } = meter(outF));
 }
@@ -242,5 +253,10 @@ if (existsSync(outF)) {
   const pd = spawnSync(process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts/venv/bin/python"), ["-I", path.join(ROOT, "tools/referee/pause_depth.py"), outF, ...(allow ? ["--allow", allow] : [])], { cwd: ROOT, encoding: "utf8" });
   console.log((pd.stdout ?? "").trim());
   if (pd.status !== 0) process.exitCode = 2;
+}
+if (existsSync(outF)) {
+  const q = spawnSync(PYA, ["-I", path.join(ROOT, "tools/referee/audio_quality.py"), "check", outF], { cwd: ROOT, encoding: "utf8" }), out = (q.stdout ?? "").split("\n").filter((l) => l.startsWith("OUT"));
+  console.log(out.length || !q.stdout ? `FAIL sound quality:\n${out.join("\n") || (q.stderr ?? "").slice(-200)}` : "PASS sound quality: tone, movement and cleanness inside the channel's range");
+  if (out.length || !q.stdout) process.exitCode = 2;
 }
 console.log(`mixed${cover ? " (cover as frame one)" : ""}: voice chain + ${vGain >= 0 ? "+" : ""}${vGain.toFixed(1)} dB → −16 LUFS, room tone ${TONE_UNDER} dB under, ${spec.beds?.length ?? 0} bed(s), ${spec.cues?.length ?? 0} cue(s), ${spec.drops?.length ?? 0} drop-out(s); master ${I} LUFS, peak ${P} dB → ${existsSync(pic) ? path.basename(outF) : "master.wav (no picture.mp4 yet)"}`);

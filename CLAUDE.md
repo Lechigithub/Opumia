@@ -207,7 +207,7 @@ narration crossfade at the silence both takes show in their audio). A detector i
 never a guess of it (the first broken-signal detector, built to a guess, found 0 of the draft's 22 glitches).
 
 ### The mix (`mix.ts`)
-Voice through the broadcast chain at −16 LUFS; room tone 27 dB under it; beds **not ducked** (the channels duck
+**The narrator's finish is measured, never fixed** (`tools/audio/voice_finish.py`): every voice gets the channel's speech tone (`audio_quality.py`, 37 films), words evened against their own sentence, the slow movement kept; one steady master gain and a true-peak limiter (no loudness rider); lossless until one AAC encode at 320 kb/s; the gate's `audio_quality` refuses a film outside the channel's range on harshness, sharp s, boom, mud, air, movement, peaks, width or distortion (hand Uber as posted: 7 dB too harsh, squashed). Voice at −16 LUFS; room tone 27 dB under it; beds **not ducked** (the channels duck
 0.2 dB), **19.9 dB under the voice, each track measured and set by the mix itself** (`levels.ts`; a film's `gainDb` only balances its tracks ± 2 dB against each other, a passage closer than 4 dB over the level is ridden down; hand Uber's +4 dB on every bed made the posted film's music too loud), and the gate measures the finished film however its sound was made (`music_level.py`: ≥ 17.5 dB over the film, no 30 s under 12); every effect at the channel's level for its kind (± 3 dB); the bed **carries the narrator's pauses**:
 unchanged under speech, lifted 6 dB in every pause of 0.2 s or more (eased over 120 ms), applied sample by sample in
 code (ffmpeg's `amultiply` silenced the music in 3 runs of 5); **no automatic drop-outs** (only marked ones — dropping

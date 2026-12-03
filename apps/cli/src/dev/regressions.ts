@@ -15,6 +15,7 @@ import { voiceDeliveryTest } from "./voice-delivery-test.js";
 import { blindTest } from "./blind-test.js";
 import { masterTest } from "./master-test.js";
 import { renderCacheTest } from "./render-cache-test.js";
+import { audioQuality } from "./audio-quality-test.js";
 import { gateGaps } from "./gate-gaps-test.js";
 import { uberLessons } from "./uber-lessons-test.js";
 import { sceneRuleCases } from "./scene-rules-test.js";
@@ -575,7 +576,7 @@ const cases: Case[] = [
     const src = readFileSync("apps/cli/src/film-agent/mix.ts", "utf8");
     const calls = [...(src + readFileSync("apps/cli/src/film-agent/gate.ts", "utf8")).matchAll(/spawnSync\("ffmpeg",[^\n]*(ebur128|loudnorm)[^\n]*/g)].map((m) => m[0]);
     const unsafe = calls.filter((c) => !c.includes("maxBuffer") || !c.includes("-nostats"));
-    if (unsafe.length || calls.length < 4) { console.log(`  ! ${unsafe.length} unbuffered meter call(s) of ${calls.length}`); return false; }
+    if (unsafe.length || calls.length < 3) { console.log(`  ! ${unsafe.length} unbuffered meter call(s) of ${calls.length}`); return false; }
     if (!src.includes("could not meter")) { console.log("  ! mix does not fail on an unread meter"); return false; }
     // behaviour: an 11-minute file meters to numbers with the same command shape
     const tmp = path.join(tmpdir(), `meter-${process.pid}.wav`);
@@ -637,6 +638,11 @@ const cases: Case[] = [
   } },
   { id: "uber-lessons", defect: "owner (2026-12-03), hand Uber as posted: the music too loud, one metal hit loud and repeated all through, tears whose light snapped off in one frame, checks built around, counts chased", run: async () => {
     const bad = uberLessons();
+    for (const b of bad) console.log(`  ! ${b}`);
+    return bad.length === 0;
+  } },
+  { id: "audio-quality", defect: "owner (2026-12-03): is every film's audio best in class, and enforced? — every film of ours was 7 dB harsher than the channel's, boomier and squashed, compressed several times, and no check measured it", run: async () => {
+    const bad = audioQuality();
     for (const b of bad) console.log(`  ! ${b}`);
     return bad.length === 0;
   } },

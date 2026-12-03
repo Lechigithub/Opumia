@@ -13,7 +13,7 @@ export function narrationFile(job: string): string | null {
   let timed: string | undefined;
   try { timed = (JSON.parse(readFileSync(path.join(job, "timed-script.json"), "utf8")) as { voice?: { audioPath?: string } }).voice?.audioPath; } catch { /* none */ }
   if (timed && existsSync(timed)) return timed;
-  for (const f of ["narration-shaped.mp3", "narration.mp3"]) if (existsSync(path.join(job, f))) return path.join(job, f);
+  for (const f of ["narration-shaped.wav", "narration-shaped.mp3", "narration.wav", "narration.mp3"]) if (existsSync(path.join(job, f))) return path.join(job, f);
   return null;
 }
 
