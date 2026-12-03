@@ -6,6 +6,9 @@ the way the reference would?" — the measures said how theirs look, not how the
   python -I tools/thumb/recipes.py build <part.json> …      descriptions → data/referee/magnates-media-thumb-recipes.json
   python -I tools/thumb/recipes.py summary                  what the channel does, recipe by recipe, with performance
   python -I tools/thumb/recipes.py nearest "<story, angle>" [--n 5]   the channel's recipes nearest a story (the twin)
+  python -I tools/thumb/recipes.py prior <concepts.json>   each concept's recipe choices scored by how the channel's own
+                                                           films with the same choices performed (judges cannot rank by
+                                                           click: tools/thumb/click_validate.py) — a prior, not a gate
 
 Descriptions are made by vision describers from the pictures (scratchpad brief; a sample is checked by eye before use).
 Performance = views over what the channel's films of the same age get (log views against log age, the residual), long
@@ -63,6 +66,28 @@ def summary():
         print(f"  {r['performance']:+.2f}  {r['title'][:50]:50s}  {r['idea_in_one_line'][:110]}")
 
 
+FACETS = {"idea type": lambda r: r["idea_type"], "hero": lambda r: r["hero"]["kind"], "hero size": lambda r: r["hero"]["share_of_frame"],
+          "logo": lambda r: r["logo"]["treatment"] if r["logo"]["present"] else "no logo"}
+
+
+def prior(cf):
+    """mean over facets of the channel's median performance for the concept's choice (shrunk toward 0 by n/(n+3))"""
+    R = [r for r in json.load(open(OUT))["recipes"] if r["performance"] is not None]
+    groups = {f: {} for f in FACETS}
+    for r in R:
+        for f, k in FACETS.items(): groups[f].setdefault(k(r), []).append(r["performance"])
+    rows = []
+    for c in json.load(open(cf)):
+        parts = []
+        for f, k in FACETS.items():
+            v = groups[f].get(k(c), []); m = float(np.median(v)) * len(v) / (len(v) + 3) if v else 0.0
+            parts.append((f, k(c), len(v), m))
+        rows.append((float(np.mean([p[3] for p in parts])), c["name"], parts))
+    for s_, n, parts in sorted(rows, key=lambda x: -x[0]):
+        print(f"{s_:+.2f}  {n:24s}  " + "; ".join(f"{f}={k} ({m:+.2f}, n={c})" for f, k, c, m in parts))
+    return rows
+
+
 def nearest(q, n):
     from sklearn.feature_extraction.text import TfidfVectorizer
     R = json.load(open(OUT))["recipes"]
@@ -80,4 +105,5 @@ if __name__ == "__main__":
     a = sys.argv
     if a[1] == "build": build(a[2:])
     elif a[1] == "summary": summary()
+    elif a[1] == "prior": prior(a[2])
     else: nearest(a[2], int(a[a.index("--n") + 1]) if "--n" in a else 5)
