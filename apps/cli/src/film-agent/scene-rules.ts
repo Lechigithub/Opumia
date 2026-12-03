@@ -16,7 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { captionRules } from "./craft-predict.js";
 
-export type RuleId = "channel_split" | "brightness_multiply" | "footage_fit" | "black_open" | "transition_length" | "sample_time" | "mix_beds" | "cue_in_word" | "caption_sync" | "caption_late" | "caption_overlap";
+export type RuleId = "channel_split" | "brightness_multiply" | "footage_fit" | "black_open" | "transition_length" | "sample_time" | "mix_beds" | "cue_in_word" | "caption_sync" | "caption_late" | "caption_overlap" | "system_font";
 export type Violation = { rule: RuleId; level: "fail" | "warn"; scene: string; t?: number; at: string; why: string };
 export type RulesResult = { pass: boolean; kind: "hand" | "agent" | "none"; scenes: number; violations: Violation[]; ms: number };
 
@@ -33,6 +33,7 @@ export const RULES: Record<RuleId, string> = {
   caption_sync: "an on-screen word that is also spoken appearing more than 4 s from when it is said — the channel's words sit within 4 s of their line (crafts.py words_synced: channel 0.25–0.72 of on-screen words)",
   caption_late: "a caption appearing after the sentence that says it has ended",
   caption_overlap: "two captions on screen at once in one place (same height, near the same x) from different components",
+  system_font: "a font family that is not loaded by the film (a system or generic family first: monospace, serif, Arial, Helvetica, Impact…) — it renders in another typeface on Modal's Linux than on the Mac, so a cloud-drawn chunk would not match (2026-12-02: the proof film's \"monospace\" counter, 30–35 dB); load it (Google Fonts, a font file)",
 };
 
 const FPS = 24;
@@ -494,10 +495,23 @@ function mixRules(film: Film): Violation[] {
 }
 
 // ---- all rules
+const SYSTEM_FONT = /fontFamily\s*[:=]\s*\{?\s*["'`]\s*["']?(monospace|serif|sans-serif|system-ui|ui-sans-serif|ui-serif|ui-monospace|cursive|fantasy|-apple-system|BlinkMacSystemFont|Arial|Helvetica|Helvetica Neue|Impact|Georgia|Times|Times New Roman|Courier|Courier New|Verdana|Tahoma|Trebuchet MS|Menlo|Monaco|SF Pro[^"'`]*|Avenir[^"'`]*|Futura)\b/i;
+function systemFont(film: Film): Violation[] {
+  const out: Violation[] = [];
+  for (const src of film.srcs) {
+    if (src.external) continue;
+    src.lines.forEach((l, i) => {
+      const m = SYSTEM_FONT.exec(l);
+      if (m) out.push({ rule: "system_font", level: "fail", scene: sceneOfLine(film, src, i)?.id ?? "film", at: where(src, i), why: `"${m[1]}" is a system font: it renders differently on Modal's Linux than on the Mac — load the face the film uses` });
+    });
+  }
+  return out;
+}
+
 const ALL: Array<[RuleId[], (f: Film) => Violation[]]> = [
   [["channel_split"], channelSplit], [["brightness_multiply"], brightnessMultiply], [["footage_fit"], footageFit],
   [["black_open"], blackOpen], [["transition_length", "sample_time"], transitionRules], [["mix_beds", "cue_in_word"], mixRules],
-  [["caption_sync", "caption_late", "caption_overlap"], captionRules],
+  [["caption_sync", "caption_late", "caption_overlap"], captionRules], [["system_font"], systemFont],
 ];
 
 /** Every rule on the film, or on one scene (`scene`: an agent scene id, or a hand shot's start time / `@<start>`). */

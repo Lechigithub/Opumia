@@ -107,6 +107,9 @@ export const sceneRuleCases: Case[] = [
     if (!note) console.log("  ! scene-rules brightness: a comment was read as code");
     return lit && prop && note;
   } },
+  { id: "scene-rules-system-font", defect: `cloud proof (2026-12-02): ${RULES.system_font}`, run: async () => {
+    return say("system-font", fails("system_font", { film: withShot(0, `<S a={0} b={4}><div style={{ fontFamily: "monospace" }}>96</div></S>`) }), fails("system_font", { film: withShot(0, `<S a={0} b={4}><div style={{ fontFamily: FIG }}>96</div></S>`) }));
+  } },
   { id: "scene-rules-footage-fit", defect: `hand Uber (2026-12-01/02): ${RULES.footage_fit}`, run: async () => {
     const short = say("footage/hand-short", fails("footage_fit", { film: clean, durs: { "v/a.mp4": 2, "v/b.mp4": 10, "v/c.mp4": 10 } }), fails("footage_fit", { film: clean }));
     const replay = say("footage/hand-replay", fails("footage_fit", { film: withShot(2, `<S a={8} b={12}>{V("a", { trim: 1 })}</S>`) }), fails("footage_fit", { film: withShot(2, `<S a={8} b={12}>{V("a", { trim: 5.5 })}</S>`) }));
