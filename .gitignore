@@ -33,3 +33,4 @@ data/models/
 data/reference-index/
 
 __pycache__/
+.playwright-mcp/

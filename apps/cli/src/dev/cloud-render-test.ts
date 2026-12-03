@@ -34,6 +34,18 @@ export function cloudKeyCases(): string[] {
   const py = `import sys; sys.path.insert(0, "tools/cloud"); import modal_render as M; print(M.changed({"a": "1|1", "b": "2|2", "c": "3|3"}, {"a": "1|1", "b": "2|9"}))`;
   const r = spawnSync(MODAL_PY, ["-I", "-c", py], { cwd: ROOT, encoding: "utf8" });
   if ((r.stdout ?? "").trim() !== "['b', 'c']") fails.push(`upload diff: ${(r.stdout || r.stderr || "").trim().slice(-200)} (want ['b', 'c'])`);
+  // the spend guard (owner, 2026-12-02: the account's free $30 a month, never exceeded): a run over its cap and a run
+  // that would pass the month's ceiling are refused before anything is sent; a small run is allowed
+  const led = path.join(mkdtempSync(path.join(tmpdir(), "modal-spend-")), "spend.json");
+  const g = `import sys, json, time; sys.path.insert(0, "tools/cloud"); import modal_render as M; M.LEDGER = ${JSON.stringify(led)}
+small = {"chunks": [{"from": 0, "to": 144, "key": "a"}], "scale": 1/3}
+big = {"chunks": [{"from": 0, "to": 15373, "key": "a"}], "scale": 2}
+a = M.preflight_cost(small)[2] is None; b = M.preflight_cost(big)[2] is not None
+json.dump({"runs": [{"month": time.strftime("%Y-%m"), "usd": 29.995}]}, open(M.LEDGER, "w"))
+c = M.preflight_cost(small)[2] is not None
+print(a, b, c)`;
+  const gr = spawnSync(MODAL_PY, ["-I", "-c", g], { cwd: ROOT, encoding: "utf8" });
+  if ((gr.stdout ?? "").trim() !== "True True True") fails.push(`spend guard: ${(gr.stdout || gr.stderr || "").trim().slice(-200)} (want a small run allowed, an over-cap run refused, a run past the month's ceiling refused)`);
   return fails;
 }
 
