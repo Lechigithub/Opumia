@@ -8,7 +8,7 @@
  *  skill    packages/agents/skills/packaging.md
  *  tools    view_reference_thumbnails, list_pictures, find_picture, film_footage, use_film_frame, cut_out,
  *           search_library, add_library, test_titles, render_thumbnail, generate_thumbnail (thumb-generate.ts:
- *           paid, inside the film's spend limit; a real person's likeness ≥ 0.85), inspect_full_size (slop),
+ *           paid, inside the film's spend limit; a real person's likeness ≥ 0.75), inspect_full_size (slop),
  *           imposter_test, submit_package, note_lesson
  *  memory   <memoryDir>/<channel>.md (its lessons + a log of every package), owner-notes.md
  *  band     data/thumbnail-profile/<channel>.json (thumbnail-measure.ts)
@@ -813,7 +813,7 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
     } as AgentTool] : []),
     ...(o.generate ? [{
       name: "generate_thumbnail",
-      description: `GENERATE the thumbnail${o.cover ? " or the 9:16 cover" : ""} with ${o.generate.model} (paid: it counts against the film's approved spend limit; at most ${MAX_GENERATIONS} images per package). Send the real pictures it must follow as references (the subject's real frames, the real logo, the product). A real person is generated only from their real frames (person.slots: verified pictures of them with their face), and their likeness is measured (face match ≥ 0.85, or it cannot be submitted). The prompt is the channel's kind of idea: the thing everyone recognises fused with ONE symbol of the story's turn, in a world of its own colours — never a layout of parts. Returns each image measured like a render; then inspect_full_size.`,
+      description: `GENERATE the thumbnail${o.cover ? " or the 9:16 cover" : ""} with ${o.generate.model} (paid: it counts against the film's approved spend limit; at most ${MAX_GENERATIONS} images per package). Send the real pictures it must follow as references (the subject's real frames, the real logo, the product). A real person is generated only from their real frames (person.slots: verified pictures of them with their face), and their likeness is measured (face match ≥ 0.75, or it cannot be submitted). The prompt is the channel's kind of idea: the thing everyone recognises fused with ONE symbol of the story's turn, in a world of its own colours — never a layout of parts. Returns each image measured like a render; then inspect_full_size.`,
       schema: z.object({
         conceptId: z.string().describe("the critiqued concept this builds (propose_concepts)"),
         concept: z.string().describe("one sentence: the idea"),
@@ -886,7 +886,7 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
           const pic = o.pictures.addGenerated ? await o.pictures.addGenerated({ file: src, depicts: i.concept.slice(0, 80), face: Boolean(i.person), named: false, provider: gen.provider, model: res.result.model }).catch(() => null) : null;
           if (pic) genBySlot.set(pic.slot, info);
           log(`    ${id} (generated${cover ? " cover" : ""}): "${i.concept.slice(0, 60)}"${score !== undefined ? ` likeness ${score === null ? "unmeasured" : score.toFixed(2)}` : ""} — ${issues.length ? issues.map((x) => x.kind).join(", ") : "inside the band"}`);
-          out.push({ type: "text", text: `${id} (generated with ${res.result.model}${pic ? `; also picture ${pic.slot}, to composite real pixels onto it with render_${cover ? "cover" : "thumbnail"}` : ""}): ${summary}${score !== undefined ? ` Likeness of ${i.person!.name}: ${score === null ? "could not be measured" : score.toFixed(2)} (needs 0.85).` : ""}\n${issues.length ? `TO FIX:\n${issues.map((x) => `- [${x.kind}] ${x.detail}`).join("\n")}` : "Inside the channel's band."}\nNext: inspect_full_size ${id} — nothing generated is submitted before it is inspected.` }, await img(file), { type: "text", text: "At feed size:" }, await img(phone));
+          out.push({ type: "text", text: `${id} (generated with ${res.result.model}${pic ? `; also picture ${pic.slot}, to composite real pixels onto it with render_${cover ? "cover" : "thumbnail"}` : ""}): ${summary}${score !== undefined ? ` Likeness of ${i.person!.name}: ${score === null ? "could not be measured" : score.toFixed(2)} (needs 0.75).` : ""}\n${issues.length ? `TO FIX:\n${issues.map((x) => `- [${x.kind}] ${x.detail}`).join("\n")}` : "Inside the channel's band."}\nNext: inspect_full_size ${id} — nothing generated is submitted before it is inspected.` }, await img(file), { type: "text", text: "At feed size:" }, await img(phone));
         }
         return out.length ? out : "the render limit is reached; submit the best one";
       },

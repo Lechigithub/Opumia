@@ -1,6 +1,6 @@
 # Likeness check for generated packaging (owner, 2026-11-29): is the largest face in each test image the same person
 # as the reference frames? FaceNet (InceptionResnetV1, VGGFace2) embeddings; cosine similarity to the mean of the
-# reference faces. The bar is 0.85 (packages/agents/src/thumb-generate.ts). From the owner's test
+# reference faces. The bar is 0.75 (packages/agents/src/thumb-generate.ts). From the owner's test
 # (out/ai-thumb-test/likeness.py): the person's own frames 0.87-0.95, other women -0.02-0.16.
 #   likeness.py [--json] --ref a.png b.png ... --test x.jpg y.jpg ...
 # Needs facenet-pytorch (and torchvision). It pins its own torch version, so it lives in its own venv

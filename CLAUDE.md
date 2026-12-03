@@ -24,7 +24,7 @@ retired the old pipeline is `docs/PLATFORM-AUDIT.md`. History is never instructi
   - **No AI slop is acceptable.** Every image is inspected at full size (faces, eyes, teeth, hands, lettering, logos,
     crowds); a faked logo is replaced with the real one; anything off-brief is regenerated, never shipped.
   - **A real person** is generated only from their real frame as the reference, keeps their likeness (face match
-    ≥ 0.85 to their real frames) and is generated with their own skin tone, features and hair. The channel's thumbnail
+    ≥ 0.75 to their real frames: the channel's own score 0.64–0.88; quality and style come first, owner 2026-12-03) and is generated with their own skin tone, features and hair. The channel's thumbnail
     finish may then restyle the whole picture, the face included, as the channel does: painterly retouch, colour grade,
     rim light (owner, 2026-12-02, after hand Uber's photoreal thumbnail was picked out by 3 of 3 blind judges). The
     finish never changes features or hair, and the likeness must still hold after it.
@@ -167,7 +167,7 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
    three rounds), fixes seams, mixes, answers every FIX in `FIXES.md`, runs the gate.
 7. **Fresh eyes** (`after.ts`, in parallel): the viewer QA agent (`qa.md`), the picture referee, the packaging agent
    (`packaging.md`: title, thumbnail composited from real pictures or generated with GPT Image 2.6 via Higgsfield
-   (`agents/thumb-generate.ts`: inside the film's spend limit, a real person's likeness ≥ 0.85 by FaceNet
+   (`agents/thumb-generate.ts`: inside the film's spend limit, a real person's likeness ≥ 0.75 by FaceNet
    `tools/thumb/likeness.py`, every image inspected full size for slop, credited in our own files; no AI line in the YouTube description), description, tags,
    pinned comment). Their issues go back to
    the finisher once (`TELLS.md`). Every thumbnail render is **taste-polished** (`thumb-polish.ts`, no model): hero
@@ -274,8 +274,9 @@ master −12.5 LUFS, limiter, and up to three oversampled (4×) limiter passes a
   count** (`tools/referee/clean-judge.json`, `clean.py`, `clean-judge.ts`): earlier judges were subagents that had read this file, so every
   verdict before 2026-12-03 is void (films: `PACKET` 3). Judges are agent type `Explore`, one packet each; a judge must say what it was
   given, and each picture carries its letter. The gate needs both, on the exact file: `thumb_blind.py` (six judges: small in a feed and large) and
-  `thumb_pair.py` (as well made, no defect). Hand Uber's two thumbnails pass small and fail large: the generated monster is "one seamless
-  render", the real-photo composite "a flat cut-out"; the channel paints the portrait and composites the rest. The blind test asks "could it pass as
+  `thumb_pair.py` (as well made, no defect). Hand Uber's generated monster ("one seamless render") and its real-photo composite ("a flat cut-out") pass small and fail large; a painted scene from real
+  photos with the real name and a second picture set in (`tools/thumb/assemble.py`, free) passes both (`thumb/v20.jpg`). The whole layout is
+  planned before the one paid image (packaging skill). The blind test asks "could it pass as
   theirs?"; the quality judge asks "is it as well made?" — ours among the channel's nearest thumbnails, rated craft by
   craft; pass = overall within 0.5 and no craft 2+ under by a majority (hand Uber's composite passed blind at 22 % and
   was still well below the channel's craft).

@@ -6,7 +6,7 @@
  *               (a real person is generated only from their real frames).
  *  spend        every generation is estimated before it is sent and refused when the film's approved spend limit
  *               (llm.ts setBudget) cannot carry it; what it cost goes in the same ledger (recordExternal).
- *  likeness     a real person's generated face must match their real frames (FaceNet cosine ≥ 0.85,
+ *  likeness     a real person's generated face must match their real frames (FaceNet cosine ≥ 0.75,
  *               tools/thumb/likeness.py). A face that cannot be checked fails.
  *  inspection   every image is looked at full size (quadrants at source resolution) by a judge with the slop
  *               checklist: faces, eyes, teeth, hands, lettering, logos, crowds, skin tone, off-brief additions.
@@ -30,9 +30,11 @@ export const GEN_MODEL_NAME = "GPT Image 2.6";
 /** Higgsfield's catalog id for GPT Image 2.6 (its MCP catalog, 2026-11-29). The REST path is not in Higgsfield's public
  *  docs; OPUMIA_HIGGSFIELD_MODEL overrides it if the first approved run is answered 404. */
 export const HIGGSFIELD_MODEL = () => process.env.OPUMIA_HIGGSFIELD_MODEL ?? "gpt_image_2_6";
-export const LIKENESS_BAR = 0.85;
+/** Clearly the same person; quality and style come first (owner, 2026-12-03). The channel's own thumbnails score 0.64–0.88 on this
+ *  measure against real footage in its films; at 0.85 we paid for retries and softened a face that had passed everything else. */
+export const LIKENESS_BAR = 0.75;
 /** At most this many generated images per packaging run (each is paid). */
-export const MAX_GENERATIONS = 8;
+export const MAX_GENERATIONS = 4;
 
 export interface GenerateRequest { prompt: string; refs: string[]; aspect: "16:9" | "9:16"; variants: number; outDir: string; id: string }
 export interface GenerateResult { files: string[]; usd: number; model: string; requestId?: string }

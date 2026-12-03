@@ -62,8 +62,8 @@ check("inside the limit → generated and booked in the film's ledger", ok.ok &&
 const pr = generationPrompt({ prompt: "her face sealed in toy packaging", person: "Emma", words: ["EMMA"], aspect: "16:9" });
 check("prompt keeps a real person's skin tone, features and hair, and forbids other words", /skin tone/.test(pr) && /recolour/.test(pr) && /"EMMA"/.test(pr) && /No other words/.test(pr));
 
-// 3. likeness: 0.85 or it cannot be shipped; an unmeasured face fails
-check("likeness bar", likenessIssue("Emma", 0.84)?.kind === "likeness_low" && likenessIssue("Emma", null)?.kind === "likeness_unchecked" && likenessIssue("Emma", 0.86) === null);
+// 3. likeness: 0.75 or it cannot be shipped; an unmeasured face fails
+check("likeness bar", likenessIssue("Emma", 0.74)?.kind === "likeness_low" && likenessIssue("Emma", null)?.kind === "likeness_unchecked" && likenessIssue("Emma", 0.76) === null);
 const ref = await picture(path.join(dir, "ref.png"), "testsrc", "640x480");
 process.env.OPUMIA_FACE_PY = "/nonexistent/python";
 const fl = await faceLikeness(process.cwd())([ref], [ref]);
@@ -161,7 +161,7 @@ check("description line, and no altered/synthetic label for packaging (it covers
   check("clean and likeness 0.93 → only the title and blind test remain", /CLEAN/.test(out.inspect_clean ?? "") && !/likeness|inspect/i.test(out.submit_clean ?? "") && /imposter_test/.test(out.submit_clean ?? ""), (out.submit_clean ?? "").replace(/\n/g, " ").slice(0, 160));
   check("the generated image is a picture too (to composite the real logo over it)", pics.some((p) => /^GENERATED|toy packaging/.test(p.depicts) && p.slot >= 2));
   const kept = report.thumbnail;
-  check("an unsubmitted package never keeps an uninspected or unlike generated render", !kept || (kept.generated?.likeness ?? 1) >= 0.85, kept ? kept.id : "none kept");
+  check("an unsubmitted package never keeps an uninspected or unlike generated render", !kept || (kept.generated?.likeness ?? 1) >= 0.75, kept ? kept.id : "none kept");
 }
 
 console.log(`\n${failed ? `${failed} FAILED` : "all pass"}`);

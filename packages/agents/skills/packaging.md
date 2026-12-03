@@ -30,7 +30,7 @@ Whichever way:
   logos, crowds. A faked logo or emblem is replaced with the real one. Anything off-brief is regenerated, never
   shipped.
 - **A real person** is generated only from their real frame as the reference image. Their likeness must hold (face
-  match ≥ 0.85 to their real frames). Generate them with their own skin tone, features and hair, and say so in the
+  match ≥ 0.75 to their real frames). Generate them with their own skin tone, features and hair, and say so in the
   prompt. The channel's finish (painterly retouch, colour grade, rim light) is applied to the whole picture afterwards,
   the face included, exactly as the channel's own thumbnails are finished (owner, 2026-12-02: a smooth photoreal face
   was the first tell all three blind judges named). The finish never changes features or hair; re-check the likeness
@@ -67,8 +67,26 @@ only current thumbnails; their numbers are the truth.
   instead of banded cash, a thin wordmark laid on top.
 - **Plain photo composite** (real face, split logo, cash, fire): passed small (0 of 3), picked out large (2 of 3): a flat cut-out with a glow
   outline, a stock sunburst and flames, an ordinary smile, no object telling the story.
-- So: **the composite's layout with a painted portrait in it.** Generate the hero from the real photograph, already holding the story's
-  object and lit by the scene; then set the real logo, real money and the finish around it. No glow outline, no stock sunburst.
+- **What passed both tests** (1 of 6 judges picked it, quality 7 against the channel's 6): a painted hero generated from the real
+  photographs, holding the story's object, with the real name and the story's second picture set in afterwards for free.
+
+## One generation, planned whole
+
+Four rounds went into that picture; the first one's scene was already right. The rest were lost because the name's place was decided after
+the picture existed, and to a likeness stricter than the channel's. So before any paid image, write down:
+1. **The blunt action that IS the twist**, done by the hero: the boss crushing a small car in his fist, cash bursting out (drivers earn less).
+2. **Where everything goes**: face at 0.4–0.6 of the width, eyes on the viewer, cold or intense, never a friendly smile; the hand with the
+   object on one side; **an empty wall above the hand wide enough for the whole name** (half the frame) and one behind the other shoulder.
+3. **The name**: short (up to 6 letters) stands whole with its own letter spacing, beside the hero (adidas, PUMA, Cane's). Only a long one
+   may run behind the head (Nintendo, WeWork). Never pull a short name apart: "U | ber" failed all three quality judges.
+4. **The second picture** for the other side, tinted into the wall: who pays for it (the driver at the wheel; PayPal's gangsters).
+Then generate ONE image (GPT Image 2.6, high, 2k) with the real photos as references. Cash seen from the side with plain bands, no badge, no
+plate, so nothing can be garbled. Style line that worked: "digital photo collage heavily painted over by a thumbnail artist: every pore and
+wrinkle drawn hard, crunchy HDR local contrast, over-sharpened, glossy; not a smooth cinematic render, not a film poster".
+`tools/thumb/assemble.py` sets the real name and the second picture in: no credits. Look at the result at full size and list every fault
+before anything else; fix it there. A second generation needs a fault assembling cannot fix. At most four images in all.
+**Likeness: clearly the same person (0.75).** The channel's own score 0.64–0.88. Never trade sharpness, expression or style for more.
+
 - A test small in a feed says nothing about full size. Both are required.
 - Clever metaphors read as "designed to a brief". The idea is blunt: brand, person, the one object of the twist.
 
@@ -151,10 +169,10 @@ explains it.
    **before** the pictures and words that must stay on top of it (polish never enlarges it over anything drawn
    earlier), and design your next render from the polished one.
    **Or generate it** (`generate_thumbnail`, GPT Image 2.6, when it is offered) — when the channel's idea for this
-   film is a scene no real picture shows. It is paid and counts against the film's spend limit (at most eight images):
+   film is a scene no real picture shows. It is paid and counts against the film's spend limit (at most four images):
    write one prompt for the one fused idea, list the exact words (or none), send the real pictures it must follow as
    references (the real logo, the product), and for a real person send their verified frames as `person.slots`. Each
-   image comes back measured like a render, with the person's likeness (≥ 0.85 or it cannot be submitted), and it is
+   image comes back measured like a render, with the person's likeness (≥ 0.75 or it cannot be submitted), and it is
    also a picture: if it faked a logo or emblem, composite the real one over it with `render_thumbnail`.
    **When the hero is a real person, generate the whole picture from their real photo — never paste cut-outs on a
    generated plate** (hand Uber, 2026-11-30, after four rejected rounds). Composites of real cut-outs on a generated
@@ -190,8 +208,8 @@ explains it.
      local contrast on every pore and hair, glossy highlights, a thin coloured rim light, saturated complementary colours edge to edge,
      the face about half the height, centred, eyes on the viewer, one strong expression.
    - **Keep hands simple:** one clear grip each, holding a large flat object, few fingers crossing.
-   - **Generate two variants at high quality**, then inspect both at full size zoomed on face, eyes, teeth, hands and
-     every surface that could hold marks, and lay the chosen one beside at least six real channel thumbnails at 400 px
+   - **Generate one picture at high quality**, then inspect it at full size zoomed on face, eyes, teeth, hands and
+     every surface that could hold marks, and lay it beside at least six real channel thumbnails at 400 px
      before anything else. Taste scores come last, as a floor.
 6. **Compare and fix** (`critique_thumbnail`): it is set next to the three real thumbnails whose ideas are nearest;
    apply its fixes, most important first.
