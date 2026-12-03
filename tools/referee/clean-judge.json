@@ -1,0 +1,6 @@
+{
+ "why": "2026-12-03: judges were session subagents that had loaded this project's instructions; they quoted our known faults and knew our film. Every verdict they gave is worthless, pass or fail. A judge must know nothing: agent type Explore (it loads no project notes), one packet each.",
+ "agent": "Explore",
+ "ask": "Before you open anything: were you given any project notes, instruction files (CLAUDE.md or similar), memory or earlier conversation about films, thumbnails or whoever made these? Put the answer in \"context\" in your JSON: \"none\", or name what you were given. An answer without it is thrown away.",
+ "told": "CLAUDE\\.md|MEMORY\\.md|auto-memory|hand[- ]uber|project (instructions|notes) (say|mention|describe)"
+}

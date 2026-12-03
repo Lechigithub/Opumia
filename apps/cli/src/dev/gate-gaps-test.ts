@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileId, pictureStamp } from "../../../../packages/motion-engine/src/hand/stamp.js";
 import { blindVerdict } from "../film-agent/blind.js";
 import { verdictOf } from "../film-agent/compare-check.js";
+import { CLEAN_ASK, judgeProblem } from "../film-agent/clean-judge.js";
 import { aiInFilm, foreignExcused, GATE_REQUIRED, thumbnailCheck, unledgeredClips } from "../film-agent/gate.js";
 import { parsePictures, picturesCheck, scorePictures } from "../film-agent/pictures.js";
 import { contentId, gatedProblem, missingAnswers, provenanceProblems, recordGate, stampFilm } from "../film-agent/provenance.js";
@@ -55,8 +56,13 @@ export function gateGaps(): string[] {
     want(!/add\("[a-z_]+", true, "[^"]*not (checked|built)/.test(src("gate.ts")), "a gate check passes when it could not run");
     // 4 a thumbnail without its own passing blind test
     want(thumbnailCheck(root, job) === null, "no thumbnail yet is not a fault"); w("thumbnail_16x9.jpg", "thumb");
-    const v = (passed: boolean) => { mkdirSync(path.join(root, "data", "thumbs"), { recursive: true }); writeFileSync(path.join(root, "data/thumbs/verdicts.jsonl"), JSON.stringify({ gate: "blind", sha: contentId(path.join(job, "thumbnail_16x9.jpg")), passed }) + "\n"); };
+    const v = (passed: boolean, clean = true, gates = ["blind", "quality"]) => { mkdirSync(path.join(root, "data", "thumbs"), { recursive: true }); writeFileSync(path.join(root, "data/thumbs/verdicts.jsonl"), gates.map((gate) => JSON.stringify({ gate, sha: contentId(path.join(job, "thumbnail_16x9.jpg")), passed, numbers: { clean } }) + "\n").join("")); };
     want(thumbnailCheck(root, job)?.pass === false, "an untested thumbnail passed"); v(false); want(thumbnailCheck(root, job)?.pass === false, "a thumbnail picked out blind passed"); v(true); want(thumbnailCheck(root, job)?.pass === true, "a thumbnail that passed was refused");
+    v(true, false); want(thumbnailCheck(root, job)?.pass === false, "a verdict from judges who knew the project counted"); v(true, true, ["blind"]); want(thumbnailCheck(root, job)?.pass === false, "a thumbnail with no quality test passed");
+    // judges who were given project notes, or never said, are refused (2026-12-03: every earlier judge had read ours)
+    want(judgeProblem('{"context": "none", "pick": "A"}') === null && judgeProblem('{"context": "none (no CLAUDE.md, no memory)"}') === null && judgeProblem(`${CLEAN_ASK} {"context":"none"}`) === null, "a clean judge was refused");
+    want(Boolean(judgeProblem('{"pick": "A"}')) && Boolean(judgeProblem('{"context": "CLAUDE.md of a film project"}')) && Boolean(judgeProblem('The project notes say hand Uber. {"context": "none"}')), "a judge who knew the project was counted");
+    want(/CLEAN_ASK/.test(src("blind.ts")) && /judgeProblem/.test(src("tools.ts")) && /"label", out/.test(src("blind.ts")), "the film's judges are not asked, checked or shown lettered sheets");
     want(/thumbnail\.rejected\.jpg/.test(readFileSync("apps/cli/src/publish.ts", "utf8")), "a rejected render is still saved as the thumbnail");
     // 7 blind: three answers, the newest verdict, on the film itself
     const J = { pick: "A", p: { A: 90, C: 10 }, tells: {} };

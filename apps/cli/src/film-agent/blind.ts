@@ -15,6 +15,8 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { CLEAN_ASK } from "./clean-judge.js";
 import { frameOf, readPlan, scaffoldMocks, versionOf, type FilmPlan } from "./plan.js";
 import { rng, sampleTimes } from "./sample-times.js";
 import { recordStage } from "../../../../packages/motion-engine/src/hand/stamp.js";
@@ -251,7 +253,7 @@ export const JUDGE_BRIEF = (set: BlindSet) => `You are judging documentary YouTu
 ${set.kind === "film" ? "Each set has 12 stills sampled through the film (borders trimmed), either an 8-second strip (3 frames a second) or moves: three 20-second stretches (2 frames a second, left to right then down — how shots cut, move and develop), when given joins: eight joins between shots, one row each, 16 frames at full speed (does the join look finished, or does light, a frame or an edge pop?), and a short transcript excerpt (machine transcription, lowercase)." : "Each set is a short transcript excerpt from the middle of the film (machine transcription, lowercase)."}
 ${set.letters.length - 1} of the sets are from films of one channel. One set is from a film made by someone else imitating that channel's style.
 Which set is the imitation? Give, for every set, the percent chance that it is the imitation (all of them sum to 100; equal shares mean you cannot tell), your first pick, and for every set you suspect, the concrete tells that give it away (where the pictures come from, how each beat is built and moves, how beats are joined, how words sit in the picture, the palette, how the narrator talks).
-File names, order and dates carry no information.`;
+File names, order and dates carry no information. Some sets happen to catch a sponsor read or its pictures: whether one is there says nothing, in either direction.`;
 async function imageBlock(f: string) { return { type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: readFileSync(f).toString("base64") } }; }
 /** A judge on Sonnet with the brief, every set's sheets and excerpt; independent of the other judges. */
 export const sonnetJudge: Judge = async (set) => {
@@ -351,8 +353,9 @@ export function typeLookStills(root: string, job: string): { pass: boolean; tooC
 // asks "would the reference make this?" ran last, after three renders; it now gates the render and the film)
 /** size:mtime of a file — what a verdict was given on. */
 export const fileStamp = (f: string) => { try { const s = statSync(f); return `${s.size}:${Math.round(s.mtimeMs)}`; } catch { return ""; } };
-/** What the judges are shown; a film's verdict counts only on the current one (2: every join between shots, frame by frame). */
-export const PACKET = 2;
+/** What the judges are shown; a film's verdict counts only on the current one (2: every join between shots, frame by frame;
+ *  3: the judge knew nothing of the project — earlier verdicts came from judges who had read its notes, 2026-12-03). */
+export const PACKET = 3;
 const roundMeta = (dir: string): { packet?: number; mode?: "film" | "mocks"; film?: string; filmStamp?: string } => { try { return JSON.parse(readFileSync(path.join(dir, "round.json"), "utf8")); } catch { return {}; } };
 export interface BlindRecord { dir: string; packet?: number; mode?: "film" | "mocks"; film?: string; filmStamp?: string; verdict: BlindVerdict; judges?: string }
 /** Every judged round of this film's blind check, newest first. */
@@ -379,7 +382,10 @@ export function judgePacket(roundDir: string): string {
   const out = path.join(tmpdir(), `blind-${Math.random().toString(36).slice(2, 10)}`);
   mkdirSync(out, { recursive: true });
   for (const f of readdirSync(set.dir)) if (/^(stills|strip|moves|joins|script)_[A-Z]\.(jpg|txt)$/.test(f)) copyFileSync(path.join(set.dir, f), path.join(out, f));
-  writeFileSync(path.join(out, "JUDGE.md"), `${JUDGE_BRIEF(set)}\n\nThe files are in this folder: stills_<letter>.jpg, strip_<letter>.jpg or moves_<letter>.jpg, joins_<letter>.jpg when present, script_<letter>.txt. Open every image and read every transcript; use nothing else — no other file, folder or search, and nothing you may know about who made what.\n\nEnd with exactly one JSON object${hasJoins(roundDir) ? " (\"joins\": what the joins of EVERY set look like, from its joins image; an answer without all of them is thrown away)" : ""}:\n{"pick": "<letter>", "p": {${set.letters.map((l) => `"${l}": n`).join(", ")}}, ${hasJoins(roundDir) ? `"joins": {${set.letters.map((l) => `"${l}": "…"`).join(", ")}}, ` : ""}"tells": {"<letter>": ["tell", "..."]}}\n`);
+  // every sheet carries its letter: judges who open several at once mix them up
+  const lab = spawnSync(PY(), ["-I", fileURLToPath(new URL("../../../../tools/referee/clean.py", import.meta.url)), "label", out], { encoding: "utf8" });
+  if (lab.status !== 0) throw new Error(`the judge sheets could not be labelled: ${(lab.stderr ?? "").slice(-200)}`);
+  writeFileSync(path.join(out, "JUDGE.md"), `${JUDGE_BRIEF(set)}\n\nThe files are in this folder: stills_<letter>.jpg, strip_<letter>.jpg or moves_<letter>.jpg, joins_<letter>.jpg when present, script_<letter>.txt. Open every image and read every transcript; use nothing else — no other file, folder or search, and nothing you may know about who made what.\n\n${CLEAN_ASK}\n\nEnd with exactly one JSON object${hasJoins(roundDir) ? " (\"joins\": what the joins of EVERY set look like, from its joins image; an answer without all of them is thrown away)" : ""}:\n{"context": "none", "pick": "<letter>", "p": {${set.letters.map((l) => `"${l}": n`).join(", ")}}, ${hasJoins(roundDir) ? `"joins": {${set.letters.map((l) => `"${l}": "…"`).join(", ")}}, ` : ""}"tells": {"<letter>": ["tell", "..."]}}\n`);
   return out;
 }
 /** Score judges' answers for a built round: verdict.json and BLIND.md, as runBlind writes them. */

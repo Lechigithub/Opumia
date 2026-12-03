@@ -268,7 +268,11 @@ def measure(paths):
     return out
 
 
-def films(channel): return sorted(glob.glob(os.path.join(ROOT, "Reference", channel, "*", "thumbnail.jpg")))
+def films(channel):
+    if channel == CHANNEL:   # how it makes them now (2026-12-03): its reference films stop in mid-2023 and the look has moved on
+        sys.path.insert(0, os.path.join(ROOT, "tools", "thumb")); import refs
+        return refs.current()
+    return sorted(glob.glob(os.path.join(ROOT, "Reference", channel, "*", "thumbnail.jpg")))
 
 
 def band(vals):
@@ -303,7 +307,10 @@ def check(p, as_json):
     rep = json.load(open(OUT)); B = rep["band"]
     r = measure([p])[p]; m = r["m"]
     out = outside(m, B); extreme = [k for k in KEYS if m[k] < B[k]["min"] - 1e-9 or m[k] > B[k]["max"] + 1e-9]
-    ok = len(out) <= rep["allowedOutside"] and not extreme
+    # an unpainted photo pasted into a scene: both under the channel's lowest tenth (6 % of its own, leave one out; 2026-12-03: a real-photo
+    # composite passed every band and was picked out at full size as "a flat cut-out")
+    pasted = all(m[k] < B[k]["p10"] for k in ("painted", "seamless"))
+    ok = len(out) <= rep["allowedOutside"] and not extreme and not pasted
     # made like the channel (tools/thumb/made_like.py): a learned measure validated on generation batches it never saw
     ML = os.path.join(ROOT, "data", "referee", "magnates-media-made-like.json")
     made = json.load(open(ML)) if os.path.exists(ML) else None
@@ -319,8 +326,8 @@ def check(p, as_json):
         pulls = [comp["features"][i] for i in np.argsort(z)[:4] if z[i] < -0.15]
         ok = ok and like >= comp["bar"]
     sys.path.insert(0, os.path.join(ROOT, "tools", "thumb")); import verdicts
-    verdicts.record("crafts", ok, {"outside": out, "extreme": extreme, "channelLikeness": like, "bar": comp["bar"] if comp else None, "madeLike": m.get("made_like")}, file=p, tells=[f"{k} outside the channel's band" for k in out])
-    res = {"pass": ok, "madeLike": m.get("made_like"), "madeLikeBar": made["bar"] if made else None, "channelLikeness": like, "likenessBar": comp["bar"] if comp else None, "pulledDownBy": pulls, "outside": out, "extreme": extreme, "allowed": rep["allowedOutside"], "measures": m, "where": r["where"],
+    verdicts.record("crafts", ok, {"outside": out, "extreme": extreme, "pasted": pasted, "channelLikeness": like, "bar": comp["bar"] if comp else None, "madeLike": m.get("made_like")}, file=p, tells=[f"{k} outside the channel's band" for k in out])
+    res = {"pass": ok, "pasted": pasted, "madeLike": m.get("made_like"), "madeLikeBar": made["bar"] if made else None, "channelLikeness": like, "likenessBar": comp["bar"] if comp else None, "pulledDownBy": pulls, "outside": out, "extreme": extreme, "allowed": rep["allowedOutside"], "measures": m, "where": r["where"],
            "gaps": [{"measure": k, "why": WHY[k], "ours": m[k], "channel": B[k], "otherMedian": rep["otherMedian"][k], "where": r["where"].get(k, [])} for k in out]}
     if as_json: print(json.dumps(res, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
     else:
@@ -328,9 +335,8 @@ def check(p, as_json):
             if k not in B: continue
             flag = "OUT " if k in out else ("adv " if k in ADVISORY else "    ")
             print(f"{flag}{k:14s} ours {m[k]:<8} channel {B[k]['p10']:.3f}–{B[k]['p90']:.3f} (median {B[k]['p50']:.3f}){'  ← ' + WHY[k] if k in out else ''}{'  at ' + str(r['where'].get(k)) if k in out and r['where'].get(k) else ''}")
-        if made and m.get("made_like") is not None: print(f"made like the channel {m['made_like']:.2f} (bar {made['bar']:.2f}; leave-one-batch-out AUC {made['leaveOneBatchOutAuc']:.2f}){'' if made_ok else '  ← under its bar'} — ADVISORY: it learned the Uber topic, not the making (diagnosis 2026-12-02)")
         if comp: print(f"channel-likeness {like:.2f} (bar {comp['bar']:.2f}, the channel's lower quarter; its median {np.median(comp['channelLoo']):.2f}; leave-one-film-out AUC {comp['looAuc']:.2f}){'  — pulled down by ' + ', '.join(pulls) if pulls else ''}")
-        print(f"{'PASS' if ok else 'FAIL'} thumbnail crafts: {len(out)} outside the channel's 10–90 % band (its own thumbnails: at most {rep['allowedOutside']}){'; beyond its whole range: ' + ', '.join(extreme) if extreme else ''}")
+        print(f"{'PASS' if ok else 'FAIL'} thumbnail crafts: {len(out)} outside the channel's 10–90 % band (its own thumbnails: at most {rep['allowedOutside']}){'; beyond its whole range: ' + ', '.join(extreme) if extreme else ''}{'; an unpainted photo pasted into the scene' if pasted else ''}")
     sys.exit(0 if ok else 2)
 
 

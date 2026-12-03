@@ -12,6 +12,7 @@ thumbnails in the set minus 0.5, and no craft of ours is rated 2 or more points 
 """
 import glob, json, os, random, re, sys
 import numpy as np
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "referee")); import clean
 from PIL import Image
 
 ROOT = os.getcwd()
@@ -26,10 +27,15 @@ Rate how WELL MADE each one is, as a thumbnail, from 1 (amateur) to 10 (best in 
   finish     — overall polish: edges, glow, depth, nothing cheap or unfinished
   overall    — the thumbnail as a whole
 Look at each picture full size ({files} in this folder) and imagine it small in a feed. Judge only what you see.
+Then look closely at each one again for a DEFECT: a wrong hand, eye or mouth, garbled or misspelt letters, a wrong logo, an object
+that could not exist, a smeared, blurred or badly cut-out part. Say exactly where. An exaggerated, painted or monstrous look is
+a style, not a defect.
 Use nothing else — no other file, folder or search.
 
+{ask}
+
 End with exactly one JSON object:
-{{"scores": {{"<letter>": {{"idea": n, "hero": n, "retouch": n, "lettering": n, "colour": n, "finish": n, "overall": n}}, ...}}, "notes": {{"<letter>": ["what makes it weaker or stronger", "..."]}}}}
+{{"context": "none", "defects": {{"<letter>": ["what, where", "..."]}}, "scores": {{"<letter>": {{"idea": n, "hero": n, "retouch": n, "lettering": n, "colour": n, "finish": n, "overall": n}}, ...}}, "notes": {{"<letter>": ["what makes it weaker or stronger", "..."]}}}}
 """
 
 
@@ -38,11 +44,8 @@ def nearest(ours, n):
     import thumb_crafts as T
     rep = json.load(open(T.OUT)); B = rep["band"]
     ch = T.films(T.CHANNEL)
-    cache = os.path.join(ROOT, "data", ".cache", "thumb-crafts", "channel.json")
-    M = json.load(open(cache)) if os.path.exists(cache) else None
-    if not M:
-        M = {p: v["m"] for p, v in T.measure(ch).items()}
-        os.makedirs(os.path.dirname(cache), exist_ok=True); json.dump(M, open(cache, "w"))
+    C = json.load(open(os.path.join(ROOT, "data", ".cache", "thumb-crafts", "measures.json")))   # thumb_crafts.py build
+    M = {p: C[p] for p in ch if p in C}
     o = T.measure([ours])[ours]["m"]
     keys = [k for k in ["face_h", "face_x", "text_h", "text_area", "sat", "luma", "colourfulness", "warm_share", "faces", "words"] if k in B]
     sd = {k: max(1e-6, (B[k]["p90"] - B[k]["p10"]) / 2.56) for k in keys}
@@ -57,9 +60,9 @@ def build(ours, out, n, seed):
     os.makedirs(out, exist_ok=True)
     letters = "ABCDEFG"[:len(items)]; key = {}
     for L, (kind, p) in zip(letters, items):
-        Image.open(p).convert("RGB").resize((1280, 720)).save(os.path.join(out, f"{L}.jpg"), quality=90)
+        clean.labelled(Image.open(p).convert("RGB").resize((1280, 720), Image.LANCZOS), L).save(os.path.join(out, f"{L}.jpg"), quality=90)
         key[L] = {"kind": kind, "file": os.path.relpath(p, ROOT)}
-    open(os.path.join(out, "JUDGE.md"), "w").write(BRIEF.format(n=len(items), letters=", ".join(letters), files=", ".join(f"{L}.jpg" for L in letters)))
+    open(os.path.join(out, "JUDGE.md"), "w").write(BRIEF.format(ask=clean.ASK, n=len(items), letters=", ".join(letters), files=", ".join(f"{L}.jpg" for L in letters)))
     kf = out.rstrip("/") + ".key.json"
     json.dump({"ours": next(L for L, v in key.items() if v["kind"] == "ours"), "set": key}, open(kf, "w"), indent=1)
     print(f"packet {out} ({len(items)} thumbnails: ours + {n} nearest of the channel's); key {kf}")
@@ -68,19 +71,24 @@ def build(ours, out, n, seed):
 def score(kf, answers):
     key = json.load(open(kf)); ours = key["ours"]; theirs = [L for L in key["set"] if L != ours]
     per = {c: {"ours": [], "theirs": []} for c in CRAFTS}; notes = []
-    for a in answers:
-        j = json.loads(re.findall(r"\{.*\}", open(a).read(), re.S)[-1]); s = j["scores"]
+    defects, theirs_d = [], []
+    for t in clean.answers(answers):
+        j = clean.last_json(t); s = j["scores"]; d = j.get("defects", {}); defects.append(d.get(ours) or []); theirs_d += [len(d.get(L) or []) for L in theirs]
         for c in CRAFTS:
             per[c]["ours"].append(float(s[ours][c])); per[c]["theirs"].append(float(np.median([s[L][c] for L in theirs])))
         notes += j.get("notes", {}).get(ours, [])
     gaps = {c: float(np.median(per[c]["theirs"]) - np.median(per[c]["ours"])) for c in CRAFTS}
     weak = [c for c in CRAFTS if sum(t - o >= 2 for o, t in zip(per[c]["ours"], per[c]["theirs"])) * 2 > len(answers)]
-    ok = gaps["overall"] <= 0.5 and not weak
+    # a defect counts when most judges find one and the channel's own pictures in the set have fewer
+    broken = float(np.median([len(d) for d in defects])) > float(np.median(theirs_d))
+    ok = gaps["overall"] <= 0.5 and not weak and not broken
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import verdicts
-    verdicts.record("quality", ok, {"gaps": gaps, "weak": weak, "ours": float(np.median(per["overall"]["ours"])), "theirs": float(np.median(per["overall"]["theirs"]))},
+    verdicts.record("quality", ok, {"clean": True, "defects": [x for d in defects for x in d], "broken": broken, "gaps": gaps, "weak": weak, "ours": float(np.median(per["overall"]["ours"])), "theirs": float(np.median(per["overall"]["theirs"]))},
                     file=os.path.join(ROOT, key["set"][ours]["file"]) if key["set"][ours].get("file") else None, tells=notes, packet=kf)
     print(f"{'QUALITY PASSED' if ok else 'QUALITY BELOW THE CHANNEL'} (thumbnail): overall ours {np.median(per['overall']['ours']):.1f} vs the channel's nearest {np.median(per['overall']['theirs']):.1f}")
     for c in CRAFTS: print(f"  {c:10s} ours {np.median(per[c]['ours']):4.1f}  channel {np.median(per[c]['theirs']):4.1f}  gap {gaps[c]:+.1f}{'  ← a majority rate ours 2+ under' if c in weak else ''}")
+    for i, d in enumerate(defects):
+        for x in d: print(f"  {'DEFECT' if broken else 'defect'} (judge {i + 1}): {x}")
     for t in notes: print(f"  - {t}")
     sys.exit(0 if ok else 2)
 

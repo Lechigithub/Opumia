@@ -45,48 +45,32 @@ Whichever way:
   a thumbnail, so it stays off when the film has no AI. The thumbnail must never mislead about what the film delivers
   (YouTube's spam and clickbait policy).
 
-## What the channel's thumbnails do (measured — the numbers you are given are the truth)
+## How the channel makes them now (its newest 47, late 2022 to 2025)
 
-- **One hero, big.** A person, a product, a logo or an object covering 30–60 % of the frame, almost always cut out
-  of its own background. Crop it with the frame edge rather than shrink it.
-- **Half of them put a real photo behind the hero** (a place, a scene, a building, a crowd), graded and darkened so
-  the cut-out pops. The rest use a coloured gradient, a two-colour split, a pattern of repeated objects or a texture.
-  A flat colour field is rare.
-- **A coloured glow or rim light** around the hero on about half of them. Fire and money each appear on more than a
-  quarter. Arrows and circles are rare.
-- **Text is drawn the channel's way** — you are given how its letters look (style, colour, typeface, box colour). A
-  word in the wrong lettering is the quickest giveaway in the blind test. `box` puts the letters on a solid colour.
-- **Words: usually one, never more than six — and words are the rule, not the exception.** About three in five of the
-  channel's thumbnails carry words (median one, up to four). Yours carries words unless our recent films are still
-  within the channel's share of wordless thumbnails AND you state why the idea needs none (`noWordsBecause`) — a
-  wordless render is otherwise refused. The biggest text is big (median 17 % of the frame height). The words are never
-  the title repeated: they add the twist the title does not say.
-- **Colour is loud.** The channel's thumbnails are far more colourful than its films. Every film has its own palette,
-  taken from the subject's own colours (the brand colour, the product, the place).
-- **About two faces in five show a strong expression** — shock, anger, laughter. A calm conference portrait is weak.
+Its look changed in 2023. Earlier notes and films of ours copied the old one (boxed titles, plain logos): ignore it. You are shown
+only current thumbnails; their numbers are the truth.
 
-## What hand Uber taught (2026-12-02, eleven judged versions) — read before anything
+- **One hero, huge.** Three in four fill more than a third of the frame with one thing; nearly half of those heroes are a real person,
+  a third a character or mascot. The face is centred, cut off by the frame, **looking straight at you**, with one strong expression.
+- **The face is an airbrushed portrait**: real likeness, every pore and wrinkle drawn hard, glossy light, a thin coloured rim, sometimes
+  red or green eyes on a character (never on a real person's: their features stay theirs).
+- **The brand's real logo or sign is big behind the head**, split or partly covered by it, solid and lit like an object in the scene.
+- **The story's object is in the hero's hand or under their chin**: a bleeding card, a banana, a pill, a shoe, a light bulb.
+- **Green banded cash** piled along the bottom, fire or an explosion behind, blood on an object. Two or three of these, not all.
+- **Loud, bright, several colours**: complementary colours edge to edge, hard local contrast over everything. Never one dark tone.
+- **Six in ten carry no words** beyond the logo. The rest have one to three ("DARK TRUTH", "THE TRUTH"), big and solid.
+- The film's twin: `recipes.py nearest "<story turn>"`. Copy how it is built, never its picture.
 
-- **Two failures, opposite directions.** A composite of real pictures passed blind once (22 %) yet the quality judge
-  rated it 5 against the channel's 7 (flat sticker caption, unpainted press photo, pasted parts). A generated, painted
-  scene was rated *better made* than the channel's nearest (8 against 6) and was still picked out 3 of 3 (55–64 %):
-  "photoreal, AI-smooth", "clean cinematic poster finish", "a glowing wordmark that looks typed on", "the burning money
-  reads as an add-on". The channel's look is neither: a **painted graphic comp** — a real person's likeness with visible
-  retouch, grain and HDR crunch, one blunt fused symbol, lettering built into the scene.
-- **The idea is judged before any pixels** and it decides more than the finish. The channel's ideas are blunt (brand +
-  symbol + spectacle); clever metaphors (puppet strings, a piggy-bank car, a dashcam scene) were picked out as "designed
-  to a brief". The boss-over-the-burning-logo idea passed (0 of 3, 8 %).
-- **Judges cannot tell what will be clicked.** On the channel's own 36 films their click ratings did not track real
-  performance (Spearman +0.10 on recipe cards, +0.04 on the pictures). Never rank by a judge's click rating; pass the
-  blind idea check, then choose by the channel's recipes and its films' real performance (`recipes.py summary`).
-- **Never "photographic"** in a generation prompt (it was the platform's default line; it made the smooth AI face).
-- A blind packet never holds the channel's own thumbnail of the same subject; one judge reads one packet.
-- **The channel's thumbnails are real cut-outs, layered, then painted over.** Both halves, every time: our real-photo
-  composites without the paint were "pasted" and "flat"; our fully generated pictures — photoreal (v8) or painted (the
-  app-monster drafts) — were "fully generated, no real-picture cut-outs" (3 of 3, 62 %); a real-cut-out monster with no
-  person was "no human hero, a lone app icon" (3 of 3, 57 %). No automated check predicts this yet — the blind test
-  decides. Generate only the part no real picture can give (a monster's eyes
-  and teeth) and composite it with real pictures (the real icon, a real wallet, real banknotes, real smoke).
+## Both ways of failing (hand Uber, judged by people who knew nothing, 2026-12-03)
+
+- **Fully generated monster**: passed small, picked out large by every judge: one seamless dark red render, no human hero, loose notes
+  instead of banded cash, a thin wordmark laid on top.
+- **Plain photo composite** (real face, split logo, cash, fire): passed small (0 of 3), picked out large (2 of 3): a flat cut-out with a glow
+  outline, a stock sunburst and flames, an ordinary smile, no object telling the story.
+- So: **the composite's layout with a painted portrait in it.** Generate the hero from the real photograph, already holding the story's
+  object and lit by the scene; then set the real logo, real money and the finish around it. No glow outline, no stock sunburst.
+- A test small in a feed says nothing about full size. Both are required.
+- Clever metaphors read as "designed to a brief". The idea is blunt: brand, person, the one object of the twist.
 
 ## The idea comes first
 
@@ -202,15 +186,9 @@ explains it.
      where the words will go), CONCEPT (the one fused idea: what everyone recognises + one symbol of the twist),
      SUBJECT (who, the one emotion, eye contact, pose, what each hand holds), SCENE (the world behind, in concrete
      colour, light and scale, not mood words), STYLE, CONSTRAINTS.
-   - **Name the reference's look in its own concrete terms, not "cinematic"**: a hyper-detailed painted
-     photo-illustration — every wrinkle, pore and hair strand drawn out in hard local contrast (an HDR "crunch" over
-     the whole picture, the face included), a hard coloured rim light and crisp cut-out edges; saturated complementary
-     colours filling the frame edge to edge (purple against orange, red against blue, green against red, fire); the
-     hero face large (about 40 % of the height) with one strong emotion — anger, a scream, a sneer, rarely a smile;
-     the brand's lettering built into the scene (chrome, gold, the product's own logo), never a flat sticker caption.
-     (2026-12-02: this line used to ask for "smooth, airbrushed, glossy, never HDR-crunchy" faces; hand Uber's
-     thumbnail came out that way and all three blind judges picked it out at 55–84 %, naming the smooth photoreal
-     face first. The channel's own thumbnails — DMC, Gucci, the money films — are the opposite.)
+   - **Name the look in its own terms, not "cinematic" or "photographic"**: an airbrushed, hyper-detailed portrait illustration, hard
+     local contrast on every pore and hair, glossy highlights, a thin coloured rim light, saturated complementary colours edge to edge,
+     the face about half the height, centred, eyes on the viewer, one strong expression.
    - **Keep hands simple:** one clear grip each, holding a large flat object, few fingers crossing.
    - **Generate two variants at high quality**, then inspect both at full size zoomed on face, eyes, teeth, hands and
      every surface that could hold marks, and lay the chosen one beside at least six real channel thumbnails at 400 px

@@ -75,11 +75,11 @@ if not (a > 0.9 and b < 0.4): fail.append(f"text_flat: flat {a} chrome {b}")
 # the quality judge: ours rated level with the channel passes; 2+ under on a craft by a majority fails
 d = tempfile.mkdtemp(); kf = os.path.join(d, "k.json")
 json.dump({"ours": "B", "set": {"A": {"kind": "real"}, "B": {"kind": "ours"}, "C": {"kind": "real"}}}, open(kf, "w"))
-def answers(ours_retouch, ours_overall):
+def answers(ours_retouch, ours_overall, defects=()):
     fs = []
     for i in range(3):
         s = {L: {c: 7 for c in P.CRAFTS} for L in "ABC"}; s["B"].update(retouch=ours_retouch, overall=ours_overall)
-        f = os.path.join(d, f"a{i}{ours_retouch}{ours_overall}.md"); open(f, "w").write("notes\n" + json.dumps({"scores": s, "notes": {"B": ["x"]}})); fs.append(f)
+        f = os.path.join(d, f"a{i}{ours_retouch}{ours_overall}{len(defects)}.md"); open(f, "w").write("notes\n" + json.dumps({"context": "none", "defects": {"B": list(defects)}, "scores": s, "notes": {"B": ["x"]}})); fs.append(f)
     return fs
 import contextlib, io
 def verdict(fs):
@@ -89,6 +89,7 @@ def verdict(fs):
 if verdict(answers(7, 7)) != 0: fail.append("pair: ours level with the channel did not pass")
 if verdict(answers(4, 7)) != 2: fail.append("pair: retouch 3 under by every judge passed")
 if verdict(answers(7, 6)) != 2: fail.append("pair: overall 1 under passed")
+if verdict(answers(7, 7, ["six fingers on the left hand"])) != 2: fail.append("pair: a defect every judge found passed")
 
 # ---- the subject-mask, mouth, text and segment measures (tools/referee/thumb_more.py)
 import thumb_more as Mo

@@ -131,18 +131,8 @@ export async function buildExemplars(ctx: Ctx, channel: string, maxFilms = 99): 
     if (k % 60 === 59) ctx.log(`    ${k + 1}/${rows.length}`);
   }
 
-  // --- Thumbnails.
-  const thumbs: ExemplarIndex["thumbs"] = [];
-  for (const v of vids) {
-    const src = path.join(v.dir, "thumbnail.jpg");
-    if (!existsSync(src)) continue;
-    const rel = `thumbs/${v.ytId}.jpg`;
-    const file = path.join(out, rel);
-    if (!existsSync(file)) await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", src, "-frames:v", "1", "-update", "1", "-vf", "scale=960:-2", "-q:v", "3", file]).catch(() => {});
-    if (!existsSync(file)) continue;
-    const l = await measureLook(file, { fps: 1 }).catch(() => null);
-    if (l) thumbs.push({ film: v.title, title: v.title, views: v.views, file: rel, look: { luma: l.luma, colourfulness: l.colourfulness, saturation: l.saturation, palette: l.palette, hueSpread: l.hueSpread } });
-  }
+  // --- Thumbnails: the channel's current ones when they are here (tools/thumb/refs.py), else its reference films'.
+  const thumbs = await channelThumbs(ctx.root, out, channel, vids.map((v) => ({ id: v.ytId, title: v.title, views: v.views, file: path.join(v.dir, "thumbnail.jpg") })));
 
   // --- Packaging: title, views, the description's story paragraph (promo/link lines removed), tags.
   const packaging: NonNullable<ExemplarIndex["packaging"]> = [];
@@ -179,6 +169,22 @@ export async function buildExemplars(ctx: Ctx, channel: string, maxFilms = 99): 
   ctx.log(`  narrator: ${index.narrator.wpm.p50} wpm (sentence spread ${index.narrator.sentenceWpmStd}), pitch travel ${index.narrator.prosody.f0RangeSt.p50} st, pauses ${index.narrator.pausesPerMin.p50}/min (median ${index.narrator.pauseMedianS} s)`);
   void std;
   return index;
+}
+
+/** The thumbnails the packaging agent learns from and is judged against: how the channel makes them NOW (2026-12-03: the reference
+ *  films stop in mid-2023, and every thumbnail of ours was made to a look the channel had left). */
+export async function channelThumbs(root: string, out: string, channel: string, old: Array<{ id: string; title: string; views: number | null; file: string }>): Promise<ExemplarIndex["thumbs"]> {
+  const list = channel === "magnates-media" ? path.join(root, "data", "reference-thumbs", "MagnatesMedia", "current.json") : "";
+  const now = existsSync(list) ? (JSON.parse(await readFile(list, "utf8")) as typeof old).map((x) => ({ ...x, file: path.join(root, x.file) })) : old;
+  const thumbs: ExemplarIndex["thumbs"] = [];
+  for (const v of now) {
+    if (!existsSync(v.file)) continue;
+    const rel = `thumbs/${v.id}.jpg`, file = path.join(out, rel);
+    if (!existsSync(file)) await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", v.file, "-frames:v", "1", "-update", "1", "-vf", "scale=960:-2", "-q:v", "3", file]).catch(() => {});
+    const l = existsSync(file) ? await measureLook(file, { fps: 1 }).catch(() => null) : null;
+    if (l) thumbs.push({ film: v.title, title: v.title, views: v.views, file: rel, look: { luma: l.luma, colourfulness: l.colourfulness, saturation: l.saturation, palette: l.palette, hueSpread: l.hueSpread } });
+  }
+  return thumbs;
 }
 
 export async function loadExemplars(data: string, channel: string): Promise<ExemplarIndex | null> {

@@ -13,11 +13,28 @@ quiet = lambda f, *a: (contextlib.redirect_stdout(io.StringIO()).__enter__(), f(
 
 # 1. a blind packet never holds the channel's thumbnail of the same subject
 ours = os.path.join(tmp, "ours.jpg"); Image.new("RGB", (1280, 720), (90, 40, 20)).save(ours)
-for seed in range(6):
-    B.EXCLUDE = "uber"
-    with contextlib.redirect_stdout(io.StringIO()): B.build(ours, os.path.join(tmp, f"b{seed}"), seed)
-    key = json.load(open(os.path.join(tmp, f"b{seed}.key.json")))
-    if any("uber" in v["file"].lower() for v in key["set"].values() if v["kind"] == "real"): fail.append(f"blind packet {seed} holds the channel's Uber thumbnail")
+import refs
+for seed in range(3):
+    with contextlib.redirect_stdout(io.StringIO()): B.build(ours, os.path.join(tmp, f"b{seed}"), seed, ["openai"])
+    key = json.load(open(os.path.join(tmp, f"b{seed}.key.json")))["packets"]; real = [v for k in key.values() for L, v in k["set"].items() if L != k["ours"]]
+    if any("openai" in v.lower() for v in real): fail.append(f"blind packet {seed} holds the channel's thumbnail of the same subject")
+    if any(not v.startswith("data/reference-thumbs/") for v in real): fail.append("a blind packet holds the channel's outdated thumbnails")
+    if len(set(real)) < 25: fail.append("two judges are shown the same channel thumbnails")
+    # every picture goes through one pipe, with its letter drawn on it: size cannot give ours away
+    if len({Image.open(os.path.join(tmp, f"b{seed}", "feed1", f"{L}.jpg")).size for L in "ABCDEF"}) != 1: fail.append("ours differs in size")
+# a judge who was given project notes, or did not say, is refused; ours picked by most judges at one size fails
+key = json.load(open(os.path.join(tmp, "b0.key.json")))["packets"]
+def judged(pick_full, context="none"):
+    fs = []
+    for n, k in key.items():
+        L = k["ours"] if n.startswith("full") and pick_full else next(x for x in "ABCDEF" if x != k["ours"]); f = os.path.join(tmp, f"{n}.md"); fs.append(f)
+        open(f, "w").write("I think " + json.dumps({**({"context": context} if context else {}), "pick": L, "p": {x: 70 if x == L else 6 for x in "ABCDEF"}, "tells": {}}))
+    with contextlib.redirect_stdout(io.StringIO()):
+        try: B.score(os.path.join(tmp, "b0.key.json"), fs)
+        except SystemExit as e: return e.code
+for want, got, why in ((0, judged(False), "an unpicked thumbnail failed"), (2, judged(True), "a thumbnail picked out at full size passed")):
+    if got != want: fail.append(f"{why} ({got})")
+if not isinstance(judged(False, None), str) or not isinstance(judged(False, "CLAUDE.md of this project"), str): fail.append("a judge who knew the project was counted")
 
 # 2. the idea check takes one judge per packet: answers are keyed by their file's packet name; a combined file is refused
 kf = os.path.join(tmp, "ideas.key.json")
@@ -25,7 +42,7 @@ json.dump({"concept1": {"name": "x", "film": "f", "ours": "B", "set": {L: {"kind
 ans = []
 for j in range(3):
     a = os.path.join(tmp, f"concept1_judge{j}.md"); ans.append(a)
-    json.dump({"pick": "A", "p": {L: 100 / 6 for L in "ABCDEF"}, "click": {L: 6 for L in "ABCDEF"}, "why": {}}, open(a, "w"))
+    json.dump({"context": "none", "pick": "A", "p": {L: 100 / 6 for L in "ABCDEF"}, "click": {L: 6 for L in "ABCDEF"}, "why": {}}, open(a, "w"))
 with contextlib.redirect_stdout(io.StringIO()):
     try: I.score(kf, ans); code = 0
     except SystemExit as e: code = e.code
@@ -37,7 +54,7 @@ with contextlib.redirect_stdout(io.StringIO()):
 
 # 3. the verdict store: a picture that passed every automated check and failed blind is a miss until explained
 pic = os.path.join(tmp, "v.jpg"); Image.new("RGB", (64, 36), (1, 2, 3)).save(pic)
-V.record("crafts", True, {}, file=pic); V.record("likeness", True, {}, file=pic); V.record("blind", False, {"median": 60}, file=pic, tells=["photoreal AI-smooth face"])
+V.record("crafts", True, {}, file=pic); V.record("likeness", True, {}, file=pic); V.record("blind", False, {"median": 60, "clean": True}, file=pic, tells=["photoreal AI-smooth face"])
 m, _ = V.misses()
 if len(m) != 1 or m[0][2]: fail.append(f"misses: {m}")
 with contextlib.redirect_stdout(io.StringIO()):

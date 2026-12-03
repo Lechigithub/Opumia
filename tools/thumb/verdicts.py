@@ -71,11 +71,11 @@ def misses():
     for s, rs in by.items():
         last = {}
         for r in rs: last[r["gate"]] = r
-        # crafts must have run and passed; likeness only where it applies (a picture with no real person has none)
+        # only judges who knew nothing count (2026-12-03); crafts must have run and passed; likeness only where it applies (a picture with no real person has none)
         # one pass of the crafts check is enough: a later refit fails the pictures it was trained on, which explains nothing
         # (hand Uber's v8: 0.28 under the bar in-sample, 0.81 far over it with the film held out)
         crafts = any(r["gate"] == "crafts" and r["passed"] for r in rs)
-        if "blind" in last and not last["blind"]["passed"] and crafts and ("likeness" not in last or last["likeness"]["passed"]):
+        if "blind" in last and last["blind"]["numbers"].get("clean") and not last["blind"]["passed"] and crafts and ("likeness" not in last or last["likeness"]["passed"]):
             out.append((s, last["blind"]["file"], s in explained))
     return out, explained
 

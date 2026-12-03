@@ -18,6 +18,7 @@ judges' median click-want for it at least the median of the channel's cards in i
 """
 import json, os, random, re, sys
 import numpy as np
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "referee")); import clean
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 ROOT = os.getcwd()
@@ -30,8 +31,10 @@ from one channel, described from the finished pictures. One is a new concept wri
 2. For every card: how much would you want to click this video in a feed, from 1 (scroll past) to 10 (must click)?
 Use nothing else — no other file, folder or search. All the cards are in CARDS.md in this folder.
 
+{ask}
+
 End with exactly one JSON object:
-{{"pick": "<letter>", "p": {{{pfmt}}}, "click": {{{cfmt}}}, "why": {{"<letter>": ["reason", "..."]}}}}
+{{"context": "none", "pick": "<letter>", "p": {{{pfmt}}}, "click": {{{cfmt}}}, "why": {{"<letter>": ["reason", "..."]}}}}
 (p: percentages summing to 100; equal shares mean you cannot tell)
 """
 
@@ -73,7 +76,7 @@ def build(cf, out, n, seed):
         os.makedirs(d, exist_ok=True)
         letters = "ABCDEFGH"[:len(items)]
         open(os.path.join(d, "CARDS.md"), "w").write("\n\n".join(f"## {L}\n{card(x, t)}" for L, (_, x, t) in zip(letters, items)) + "\n")
-        open(os.path.join(d, "JUDGE.md"), "w").write(BRIEF.format(k=len(items), m=n, letters=", ".join(letters),
+        open(os.path.join(d, "JUDGE.md"), "w").write(BRIEF.format(ask=clean.ASK, k=len(items), m=n, letters=", ".join(letters),
             pfmt=", ".join(f'"{L}": n' for L in letters), cfmt=", ".join(f'"{L}": n' for L in letters)))
         keys[f"concept{ci + 1}"] = {"name": c.get("name", f"concept {ci + 1}"), "film": c.get("film"), "ours": letters[[k for k, _, _ in items].index("ours")],
                                     "set": {L: {"kind": k, "title": t} for L, (k, _, t) in zip(letters, items)}}
@@ -86,7 +89,7 @@ def score(kf, answers):
     keys = json.load(open(kf)); A = []
     for a in answers:
         pk = re.search(r"(concept\d+)", os.path.basename(a)).group(1)
-        A.append({pk: json.loads(re.findall(r"\{.*\}", open(a).read(), re.S)[-1])})
+        A.append({pk: clean.last_json(clean.answers([a])[0])})
     best = []
     for pk, k in keys.items():
         o = k["ours"]; theirs = [L for L in k["set"] if L != o]

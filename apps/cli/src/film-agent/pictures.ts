@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { CLEAN_ASK } from "./clean-judge.js";
 import { beatsOf } from "./plan.js";
 import { fileId } from "../../../../packages/motion-engine/src/hand/stamp.js";
 
@@ -40,7 +41,7 @@ export function picturePacket(job: string, film = path.join(job, "picture.mp4"))
   const words = (() => { try { return (JSON.parse(readFileSync(path.join(job, "timed-script.json"), "utf8")) as { segments: Array<{ words: Array<{ word: string; startS: number }> }> }).segments.flatMap((s) => s.words); } catch { return []; } })();
   writeFileSync(path.join(dir, "lines.txt"), at.map((t, i) => `sheet ${Math.floor(i / (COLS * ROWS)) + 1}, row ${Math.floor((i % (COLS * ROWS)) / COLS) + 1}, frame ${(i % COLS) + 1} — ${t.toFixed(1)} s: ${words.filter((w) => w.startS >= t - 4 && w.startS < t + 2).map((w) => w.word).join(" ")}`).join("\n") + "\n");
   const sheets = readdirSync(dir).filter((f) => f.startsWith("sheet_")).length;
-  writeFileSync(path.join(dir, "CHECK.md"), `${PICTURE_BRIEF}\n\nThe files are in this folder: sheet_01.jpg … sheet_${String(sheets).padStart(2, "0")}.jpg and lines.txt. Open every sheet; use nothing else.\n\nEnd with exactly one JSON object ("sheets": one sentence on what each sheet shows; an answer without all of them is thrown away):\n{"sheets": {"1": "…"}, "problems": [{"t": seconds, "kind": "figure|period|stranger|line", "why": "…"}]}\n`);
+  writeFileSync(path.join(dir, "CHECK.md"), `${PICTURE_BRIEF}\n\nThe files are in this folder: sheet_01.jpg … sheet_${String(sheets).padStart(2, "0")}.jpg and lines.txt. Open every sheet; use nothing else.\n\n${CLEAN_ASK}\n\nEnd with exactly one JSON object ("context" as asked above; "sheets": one sentence on what each sheet shows; an answer without all of them is thrown away):\n{"sheets": {"1": "…"}, "problems": [{"t": seconds, "kind": "figure|period|stranger|line", "why": "…"}]}\n`);
   return { dir, sheets };
 }
 export function parsePictures(text: string): PictureAnswer | null {

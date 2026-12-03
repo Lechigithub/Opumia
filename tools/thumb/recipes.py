@@ -11,36 +11,36 @@ the way the reference would?" — the measures said how theirs look, not how the
                                                            click: tools/thumb/click_validate.py) — a prior, not a gate
 
 Descriptions are made by vision describers from the pictures (scratchpad brief; a sample is checked by eye before use).
-Performance = views over what the channel's films of the same age get (log views against log age, the residual), long
-films only (a short's views are not comparable). It guides choices; 36 films are too few and too noisy to gate on.
+Only today's look (refs.py). Performance = views over the uploads around it; it guides choices, 50 films are too few to gate on.
 """
 import glob, json, os, re, sys
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import refs
 
 ROOT = os.getcwd()
 OUT = os.path.join(ROOT, "data", "referee", "magnates-media-thumb-recipes.json")
 
 
 def films():
-    rows = {}
-    for t in sorted(glob.glob(os.path.join(ROOT, "Reference", "MagnatesMedia", "*", "thumbnail.jpg"))):
-        d = os.path.dirname(t); j = json.load(open(glob.glob(os.path.join(d, "*.info.json"))[0]))
-        rows[os.path.basename(d)[:8]] = {"file": os.path.relpath(t, ROOT), "title": j["title"], "views": j.get("view_count"),
-                                         "ageDays": (j["epoch"] - j["timestamp"]) / 86400, "seconds": j.get("duration")}
+    """the channel's current thumbnails (refs.py), each with how it did against the uploads around it (log views minus the
+    median of the 10 nearest in upload order: views keep growing with age)"""
+    ix = refs.index(); v = np.log([max(1, x["views"]) for x in ix]); rows = {}
+    for i, x in enumerate(ix):
+        if x["order"] >= refs.OLD_LOOK: continue
+        near = [j for j in range(max(0, i - 5), min(len(ix), i + 6)) if j != i]
+        rows[x["id"]] = {"file": x["file"], "title": x["title"], "views": x["views"], "performance": round(float(v[i] - np.median(v[near])), 3)}
     return rows
 
 
 def build(parts):
-    F = films(); R = []
-    for p in parts: R += json.load(open(p))
-    long_ = [i for i, v in F.items() if (v["seconds"] or 0) >= 300 and v["views"]]
-    x = np.log([F[i]["ageDays"] for i in long_]); y = np.log([F[i]["views"] for i in long_])
-    b, a = np.polyfit(x, y, 1)
-    for r in R:
-        f = F.get(r["id"], {}); r.update({k: f.get(k) for k in ("file", "title", "views", "seconds")})
-        r["performance"] = round(float(np.log(f["views"]) - (a + b * np.log(f["ageDays"]))), 3) if r["id"] in long_ else None
-    missing = sorted(set(F) - {r["id"] for r in R})
-    rep = {"channel": "MagnatesMedia", "recipes": R, "performanceFit": {"slope": round(b, 3), "intercept": round(a, 3)}, "missing": missing}
+    F = films(); key = lambda t: re.sub(r"[^a-z0-9]", "", t.lower())[:22]; by = {key(f["title"]): i for i, f in F.items()}; R = {}
+    for p in parts:
+        j = json.load(open(p))
+        for r in (j["recipes"] if isinstance(j, dict) else j):
+            i = r["id"] if r["id"] in F else by.get(key(r.get("title") or ""))
+            if i: R[i] = {**r, **F[i], "id": i, "seconds": 1500}
+    missing = sorted(F[i]["title"] for i in set(F) - set(R))
+    rep = {"channel": "MagnatesMedia", "recipes": [R[i] for i in F if i in R], "missing": missing}
     tmp = OUT + ".tmp"; json.dump(rep, open(tmp, "w"), indent=1); os.replace(tmp, OUT)
     print(f"{len(R)} recipes ({len(missing)} thumbnails not described: {missing}) → {os.path.relpath(OUT, ROOT)}")
 

@@ -233,7 +233,7 @@ master −12.5 LUFS, limiter, and up to three oversampled (4×) limiter passes a
   weak-stretch bar 4.57; 8 channel films held back. It rewards a family of dark cinematic documentaries, not fit to
   the line — a floor, not the goal. Build/prove: `npx tsx apps/cli/src/dev/referee-build.ts`.
 - **Thumbnail taste** (`agents/taste.ts`, `data/taste/<channel>-thumb.json`, `film-tools taste`): pro head (real vs ours
-  and degraded) × channel head (this channel vs the other four), on 154 real thumbnails. Both heads are fitted with
+  and degraded) × channel head (this channel vs the other four), on 154 real thumbnails (it still reads the channel's 2023–25 ones, unseen, at a median 6.3). Both heads are fitted with
   who is pictured projected out (gender, skin tone, age and a bank of people attributes); the channel head also with
   what it is about (topics, objects, places), since from 37 thumbnails it read topic as channel. Proof: the same
   layout with 11 faces pasted in (`dev/taste-swaps.ts`, `dev/taste-fair.ts`). Never compare against a channel
@@ -269,8 +269,13 @@ master −12.5 LUFS, limiter, and up to three oversampled (4×) limiter passes a
   Rebuilt (v2) against the other channels and all our films: AUC 0.73 vs ours, and 68 % of ours still pass its bar —
   it gates only when retraining meets its own rule (AUC ≥ 0.85, < 30 % of ours and of other channels pass).
   No automated check yet predicts the blind test; three Uber thumbnails that passed every check failed it (open misses).
-  What the judges said, every round: the channel's thumbnails are **real-picture cut-outs layered and then painted
-  over**, with a human hero; our composites without paint read "pasted", our generations read "fully generated". The blind test asks "could it pass as
+  **The reference is the channel's current thumbnails** (`tools/thumb/refs.py`, its newest 47; `Reference/` stops in mid-2023 and its
+  look has changed): crafts, recipes, blind and quality tests and the packaging agent all read that one list. **Only judges who know nothing
+  count** (`tools/referee/clean-judge.json`, `clean.py`, `clean-judge.ts`): earlier judges were subagents that had read this file, so every
+  verdict before 2026-12-03 is void (films: `PACKET` 3). Judges are agent type `Explore`, one packet each; a judge must say what it was
+  given, and each picture carries its letter. The gate needs both, on the exact file: `thumb_blind.py` (six judges: small in a feed and large) and
+  `thumb_pair.py` (as well made, no defect). Hand Uber's two thumbnails pass small and fail large: the generated monster is "one seamless
+  render", the real-photo composite "a flat cut-out"; the channel paints the portrait and composites the rest. The blind test asks "could it pass as
   theirs?"; the quality judge asks "is it as well made?" — ours among the channel's nearest thumbnails, rated craft by
   craft; pass = overall within 0.5 and no craft 2+ under by a majority (hand Uber's composite passed blind at 22 % and
   was still well below the channel's craft).

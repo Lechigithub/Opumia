@@ -66,8 +66,8 @@ Eight of the channel's films are held back for the referee and never shown here.
   (chance is 1 in 6). Writes `BLIND.md` (the verdict and every tell the judges named on ours) and
   `blind/film/round-N/` (the set; `key.json` says which letter is ours — the set itself never does). The type look
   also runs on the same stills. The plan goes to the builders only when this passes. `--no-judges` builds the set only
-  and writes a judge packet outside the project (frames, strips, transcripts and the brief — no key), for judges that
-  need no API key; `film-tools blind-score <answer1> <answer2> <answer3>` then scores their answers. **Preflight needs
+  and writes a judge packet outside the project (frames, strips, transcripts and the brief — no key), for judges who
+  know nothing of the project (agent type Explore); `film-tools blind-score <answer1> <answer2> <answer3>` then scores their answers. **Preflight needs
   a passing blind verdict (mocks or stills) and the gate one on the current `picture.mp4`** (`--film picture.mp4`).
   `--source` (a hand film): the film's own source rendered as stills at exactly the times the channel's films are
   sampled at — the mocks before any full render.

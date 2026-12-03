@@ -436,7 +436,7 @@ async function main() {
       if (r.typeLook) console.log(`type look on these stills: ${r.typeLook.pass ? "PASS" : `TOO CLOSE to ${r.typeLook.tooClose.map((x) => x.film).join(", ")}`}`);
       if (flag("--no-judges") && existsSync(path.join(r.dir, "key.json"))) {
         const { judgePacket } = await import("./blind.js");
-        console.log(`judge packet (frames, strips, transcripts and the brief only — no key): ${judgePacket(r.dir)}\nGive JUDGE.md to three independent judges, save each answer, then: film-tools blind-score <answer1> <answer2> <answer3>`);
+        console.log(`judge packet (frames, strips, transcripts and the brief only — no key): ${judgePacket(r.dir)}\nGive JUDGE.md to three independent judges who know nothing of this project (agent type Explore), save each answer, then: film-tools blind-score <answer1> <answer2> <answer3>`);
         process.exitCode = 0;
       } else process.exitCode = r.pass ? 0 : 2;
       return;
@@ -448,6 +448,9 @@ async function main() {
       const round = opt("--round") ?? (existsSync(base) ? readdirSync(base).filter((d) => /^round-\d+$/.test(d)).sort((a, b) => Number(b.slice(6)) - Number(a.slice(6)))[0] : undefined);
       if (!round) { console.log("no blind round built yet — film-tools blind [--film picture.mp4] --no-judges"); process.exitCode = 1; return; }
       const files = args.filter((a, i) => !a.startsWith("--") && !(i > 0 && args[i - 1]!.startsWith("--")));
+      const { judgeProblem, JUDGE_AGENT } = await import("./clean-judge.js");
+      const known = files.map((f) => [f, judgeProblem(readFileSync(path.resolve(JOB, f), "utf8"))] as const).filter((x) => x[1]);
+      if (known.length) { console.log(`${known.map(([f, w]) => `${path.basename(f)} is not counted: it ${w}`).join("\n")}\nask fresh judges (agent type ${JUDGE_AGENT}, one packet each)`); process.exitCode = 1; return; }
       const js = files.map((f) => parseJudgement(readFileSync(path.resolve(JOB, f), "utf8"))).filter((j): j is NonNullable<typeof j> => Boolean(j));
       const blindTo = js.filter((j) => !lookedAtAll(path.join(base, path.basename(round)), j)).length;
       if (blindTo) { console.log(`${blindTo} judge(s) did not describe every set's joins — they judged on stills; ask them again`); process.exitCode = 1; return; }
@@ -497,13 +500,15 @@ async function main() {
       const { picturePacket } = await import("./pictures.js");
       if (!existsSync(path.join(JOB, "picture.mp4"))) { console.log("no picture.mp4 — film-tools render"); process.exitCode = 1; return; }
       const p = picturePacket(JOB);
-      console.log(`packet (${p.sheets} sheets, the lines and the brief only): ${p.dir}\nGive CHECK.md to an independent judge, save the answer, then: film-tools pictures-score <answer> --sheets ${p.sheets}`);
+      console.log(`packet (${p.sheets} sheets, the lines and the brief only): ${p.dir}\nGive CHECK.md to an independent judge who knows nothing of this project (agent type Explore), save the answer, then: film-tools pictures-score <answer> --sheets ${p.sheets}`);
       return;
     }
     case "pictures-score": {
       const { parsePictures, scorePictures, picturesCheck } = await import("./pictures.js");
       const f = args.find((a, i) => !a.startsWith("--") && !(i > 0 && args[i - 1]!.startsWith("--"))), a = f ? parsePictures(readFileSync(path.resolve(JOB, f), "utf8")) : null, n = Number(opt("--sheets") ?? 0);
       if (!a || !n) { console.log("film-tools pictures-score <answer file> --sheets N"); process.exitCode = 1; return; }
+      const known = (await import("./clean-judge.js")).judgeProblem(readFileSync(path.resolve(JOB, f!), "utf8"));
+      if (known) { console.log(`not counted: the judge ${known} — ask a fresh one (agent type Explore)`); process.exitCode = 1; return; }
       const r = scorePictures(JOB, a, n, opt("--judge") ?? "session subagent (no API key)");
       console.log(r.ok ? picturesCheck(JOB).detail : r.why);
       process.exitCode = r.ok && picturesCheck(JOB).pass ? 0 : 2;
