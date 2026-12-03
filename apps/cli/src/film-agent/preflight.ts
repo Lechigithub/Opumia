@@ -17,6 +17,7 @@ import { ocrBinary } from "@opumia/senses";
 import { sourceChecks, type GateCheck } from "./gate.js";
 import { burntShare, darkBar, litShare } from "./scene-check.js";
 import { gateTimes, typeLookFrames } from "./blind.js";
+import { sampleTimes } from "./sample-times.js";
 import { versionOf } from "./plan.js";
 import { recordStage, sourceStamp } from "../../../../packages/motion-engine/src/hand/stamp.js";
 
@@ -30,10 +31,7 @@ export function plannedLength(job: string): number {
 }
 
 /** The times type_check.py samples a film at (its default: 60 frames over the first 600 s), so preflight sees those frames. */
-export function gateTypeTimes(lengthS: number, n = 60): number[] {
-  const D = Math.min(lengthS, 600);
-  return Array.from({ length: n }, (_, i) => Number((D * (0.02 + (0.96 * i) / (n - 1))).toFixed(2)));
-}
+export const gateTypeTimes = (lengthS: number, n = 60, seed?: string): number[] => sampleTimes(Math.min(lengthS, 600), n, seed);
 
 
 /** A share of dark frames the channel's own films show: by definition 5 % of its frames sit under its dark bar. */
@@ -63,7 +61,8 @@ export async function preflight(o: { root: string; job: string; channel: string;
 
   // 2. stills at the gate's sample times, full size (the gate's OCR reads 1920-wide frames)
   // type_check samples 60 times over the first 600 s; type_look 60 over the whole film (2–98 %): both sets, as the gate
-  const typeT = gateTypeTimes(d), picT = gateTimes(d).filter((t) => !gateTypeTimes(d).includes(t));
+  // new moments every run (sample-times.ts): the gate will look at others, so only a film that is right everywhere passes
+  const seed = `${Date.now()}`, typeT = gateTypeTimes(d, 60, `${seed}t`), lookT = gateTimes(d, 60, `${seed}l`), picT = lookT.filter((t) => !typeT.includes(t));
   const dir = path.join(o.job, "preflight_stills");
   rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
   log(`  rendering ${typeT.length + picT.length} stills…`);
@@ -122,7 +121,7 @@ export async function preflight(o: { root: string; job: string; channel: string;
   {
     // rendered stills read a little differently from frames seeked out of the encoded film (hand Uber, 2026-11-30:
     // ≥ 1.906 on stills, 1.898 at the gate), so preflight asks for a margin over the bar before a 35-minute render
-    const tl = typeLookFrames(o.root, path.basename(o.job), gateTimes(d).map(still), true, versionOf(o.job));
+    const tl = typeLookFrames(o.root, path.basename(o.job), lookT.map(still), true, versionOf(o.job));
     const near = tl?.nearest?.[0];
     const ok = Boolean(tl && near ? near.distance >= tl.bar + TYPE_LOOK_MARGIN : tl?.pass);
     add("type_look", ok, !tl ? "the type look could not be measured" : `nearest of ours ${near ? `${near.film} at ${near.distance}` : "—"} — needs ≥ ${tl.bar} at the gate, ≥ ${(tl.bar + TYPE_LOOK_MARGIN).toFixed(3)} on stills (they read slightly unlike the encoded film)${ok ? "" : "; set each kind of line the way the channel does, in this film's own world"}`);
@@ -194,7 +193,10 @@ export async function preflight(o: { root: string; job: string; channel: string;
   // 5c. the cut, the camera and the sound against the channel (film-tools compare on a draft): what the stills cannot
   //     show (hand Uber: a still camera, a quiet constant bed — 14 measures outside the channel's range)
   {
-    const { craftsVerdict } = await import("./compare-check.js");
+    const { craftsVerdict, seenInMotion } = await import("./compare-check.js");
+    const dr = path.join(o.job, "draft.mp4");
+    if (existsSync(dr)) for (const c of seenInMotion(o.root, dr)) add(c.id, c.pass, c.detail);
+    else add("transition_pops", false, "no draft to watch the transitions and repeated pictures on — film-tools render --draft");
     const v = craftsVerdict(o.job);
     add("crafts", v.pass, v.detail);
   }

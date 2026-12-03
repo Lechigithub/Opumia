@@ -86,7 +86,7 @@ export async function blindTest(): Promise<string[]> {
   const caught = await runBlind({ root, job, film, refs, judge: sharp });
   const set = path.join(caught.dir, "set");
   const files = readdirSync(set);
-  ok("set: stills, strip and script for each of six films", ["stills", "strip", "script"].every((k) => files.filter((f) => f.startsWith(`${k}_`)).length === 6), files.join(","));
+  ok("set: stills, moves, joins and script for each of six films", ["stills", "moves", "joins", "script"].every((k) => files.filter((f) => f.startsWith(`${k}_`)).length === 6), files.join(","));
   ok("set: every file has the same timestamp", new Set(files.map((f) => statSync(path.join(set, f)).mtimeMs)).size === 1);
   ok("set: the key is kept out of the set", !files.some((f) => /key|ours/i.test(f)) && JSON.parse(readFileSync(path.join(caught.dir, "key.json"), "utf8")).ours.length === 1);
   ok("set: the excerpts are ASR-style and the same length", files.filter((f) => f.startsWith("script_")).every((f) => { const t = readFileSync(path.join(set, f), "utf8").trim(); return t === t.toLowerCase() && !/[.,]/.test(t); }));

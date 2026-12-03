@@ -15,6 +15,7 @@ import { voiceDeliveryTest } from "./voice-delivery-test.js";
 import { blindTest } from "./blind-test.js";
 import { masterTest } from "./master-test.js";
 import { renderCacheTest } from "./render-cache-test.js";
+import { uberLessons } from "./uber-lessons-test.js";
 import { sceneRuleCases } from "./scene-rules-test.js";
 import { spawnSync } from "node:child_process";
 const script = (f: string, ...args: string[]) => spawnSync("npx", ["tsx", `apps/cli/src/dev/${f}`, ...args], { stdio: "ignore" }).status === 0;
@@ -470,7 +471,7 @@ const cases: Case[] = [
   { id: "whole-film-judge", defect: "owner (2026-12-01): the blind judges never saw motion — 12 stills and an 8 s strip; the set now carries three 20 s stretches at 2 fps from every film, and the crafts verdict is calibrated on the channel's own films (a 10–90 % band leaves a fifth of the channel outside on every measure)", run: async () => {
     const b = readFileSync("apps/cli/src/film-agent/blind.ts", "utf8"), cc = await import("../film-agent/compare-check.js");
     const g = (outside: boolean, extreme = false, bar = false) => ({ craft: "x", measure: "m", ours: 1, channel: bar ? { p10: 0.5, p50: null, p90: null } : { p10: 0, p50: 1, p90: 2 }, outside, extreme });
-    const ok = b.includes("longTimes") && /long\\d\|script/.test(b) && cc.verdictOf([g(true), g(true)], 2).pass && !cc.verdictOf([g(true), g(true), g(true)], 2).pass && !cc.verdictOf([g(true, true)], 5).pass && !cc.verdictOf([g(true, false, true)], 5).pass;
+    const ok = /LONG = \[0\.25, 0\.5, 0\.75\], LONG_N = 40/.test(b) && /moves\|joins\|script/.test(b) && b.includes("await imageBlock(f)") && cc.verdictOf([g(true), g(true)], 2).pass && !cc.verdictOf([g(true), g(true), g(true)], 2).pass && !cc.verdictOf([g(true, true)], 5).pass && !cc.verdictOf([g(true, false, true)], 5).pass;
     if (!ok) console.log("  ! long sequences or the calibrated verdict are missing");
     return ok;
   } },
@@ -632,6 +633,21 @@ const cases: Case[] = [
     const open = unexplainedMisses(readPredictions(process.cwd()));
     for (const m of open) console.log(`  ! passed preflight, failed the gate, no reason: ${m} — film-tools predict-miss <check> --why "…"`);
     return okLogic && open.length === 0 && readFileSync("apps/cli/src/film-agent/gate.ts", "utf8").includes("recordPrediction(");
+  } },
+  { id: "uber-lessons", defect: "owner (2026-12-03), hand Uber as posted: the music too loud, one metal hit loud and repeated all through, tears whose light snapped off in one frame, checks built around, counts chased", run: async () => {
+    const bad = uberLessons();
+    for (const b of bad) console.log(`  ! ${b}`);
+    return bad.length === 0;
+  } },
+  { id: "repeated-pictures", defect: "hand Uber (2026-12-03): 20 % of its frames repeated an earlier picture (the same stock drivers, one dashcam clip) where the channel's films hold 0–12 % — each file was credited and each moment new", run: async () => {
+    // 60 different pictures, then 12 of them coming back much later; the pictures next to each other never count
+    const py = `import sys, numpy as np; sys.path.insert(0, "tools/referee"); import repeats as R
+r = np.random.default_rng(1); e = r.normal(size=(72, 200)); e[60:] = e[:12] + 0.1 * r.normal(size=(12, 200)); e /= np.linalg.norm(e, axis=1, keepdims=True)
+a = R.share(e)[0]; s = np.repeat(e[:20], 3, axis=0); print(0.17 < a < 0.19, R.share(s)[0] == 0)`;
+    const r = spawnSync(process.env.OPUMIA_PY ?? `${process.env.HOME}/lechi_tts/venv/bin/python`, ["-I", "-c", py], { encoding: "utf8" });
+    const ok = (r.stdout ?? "").trim() === "True True" && /seenInMotion/.test(readFileSync("apps/cli/src/film-agent/gate.ts", "utf8")) && /seenInMotion/.test(readFileSync("apps/cli/src/film-agent/preflight.ts", "utf8"));
+    if (!ok) console.log(`  ! repeats: ${(r.stdout || r.stderr || "").slice(-200)}`);
+    return ok;
   } },
   ...sceneRuleCases,  // the scene rules: a synthetic scene breaking each rule fails, the clean one passes (scene-rules-test.ts)
 ];

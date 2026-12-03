@@ -15,8 +15,9 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { captionRules } from "./craft-predict.js";
+import { HITS_PER_MIN, isHit } from "./levels.js";
 
-export type RuleId = "channel_split" | "brightness_multiply" | "footage_fit" | "black_open" | "transition_length" | "sample_time" | "mix_beds" | "cue_in_word" | "caption_sync" | "caption_late" | "caption_overlap" | "system_font";
+export type RuleId = "channel_split" | "brightness_multiply" | "footage_fit" | "black_open" | "transition_length" | "formula_transition" | "effects" | "mix_beds" | "cue_in_word" | "caption_sync" | "caption_late" | "caption_overlap" | "system_font";
 export type Violation = { rule: RuleId; level: "fail" | "warn"; scene: string; t?: number; at: string; why: string };
 export type RulesResult = { pass: boolean; kind: "hand" | "agent" | "none"; scenes: number; violations: Violation[]; ms: number };
 
@@ -27,7 +28,8 @@ export const RULES: Record<RuleId, string> = {
   footage_fit: "a clip used longer than it lasts at 0.85× speed, a moment replayed within 60 s, back-to-back shots of one clip skipping ahead, a looping clip — hand Uber's 25 clips slowed to 0.3–0.8× (the owner saw it \"jump\"), the dashcam jumping back 1.2 s, and the 0.2 s skip at 543.9 s",
   black_open: "a shot opening on black for more than 0.3 s that is not a marked dip (a gap between shots, a fade up from black, words entering late on an empty ground) — hand Uber's dark shots opening on near-black read as dips",
   transition_length: "a transition longer than a shot it joins (it would start before the previous shot or run past the next cut)",
-  sample_time: "a transition landing on one of the gate's sample times, where the film marks them (a shot marked `hard` for that) — a whip or tear on a sampled frame is judged as the film's picture",
+  formula_transition: "a transition chosen by arithmetic on the shot's time (or at random) instead of for the story — hand Uber's tears and whips fell on every third shot by `Math.round(a * 10) % 3`: 35 of its 37 tears were picked that way. Give the shot its own transition where the story turns, and cut the rest",
+  effects: "effects the way the channel uses them: each says what on screen it lands with (why), no more hits a minute than its films carry, and no single effect played over and over — hand Uber played one metal hit 52 times in 10 minutes, on figures and cut-outs alike",
   mix_beds: "music that stops where nothing marks it: a gap between beds, beds that only touch (the mix's fades dip them to silence), a bed longer than its file, no bed at the start or end — hand Uber's music gaps at chapter breaks; a silence in the music is a drop in mix.json",
   cue_in_word: "a music edge (a drop starting or ending) inside a spoken word rather than at its onset or in a pause — heard as an edit through the word; effects inside a word are listed, not failed (they ride the cuts, as the channel's do)",
   caption_sync: "an on-screen word that is also spoken appearing more than 4 s from when it is said — the channel's words sit within 4 s of their line (crafts.py words_synced: channel 0.25–0.72 of on-screen words)",
@@ -41,11 +43,6 @@ const DARK_MAX_S = 0.3;
 const jread = <T>(f: string, d: T): T => { try { return JSON.parse(readFileSync(f, "utf8")) as T; } catch { return d; } };
 const num = (s: string | undefined): number | null => { if (s === undefined) return null; const v = Number(s.trim()); return Number.isFinite(v) ? v : null; };
 const r2 = (x: number) => Math.round(x * 100) / 100;
-
-// ---- the gate's sample times (copies of blind.ts:gateTimes and preflight.ts:gateTypeTimes, kept equal by the
-//      regression case `scene-rules-sample-times`; imported here they would pull the gate's whole module graph in)
-export const gateTimesCopy = (L: number, n = 60) => Array.from({ length: n }, (_, i) => Math.round(L * (0.02 + (0.96 * i) / (n - 1)) * 100) / 100);
-export const gateTypeTimesCopy = (L: number, n = 60) => { const D = Math.min(L, 600); return Array.from({ length: n }, (_, i) => Number((D * (0.02 + (0.96 * i) / (n - 1))).toFixed(2))); };
 
 // ---- the film's sources
 export type Src = { file: string; rel: string; lines: string[]; text: string; external: boolean; raw: string[] };
@@ -383,7 +380,7 @@ function blackOpen(film: Film): Violation[] {
   return out;
 }
 
-// ---- rule: transition length (and the gate's sample times)
+// ---- rule: transition length
 export type Seq = { name: string; from: number; dur: number; line: number };
 export function sequencesOf(film: Film): Seq[] & { src?: Src } {
   const src = film.srcs.find((s) => s.rel === path.join("src", "Film.tsx"));
@@ -416,12 +413,8 @@ export function handTransitions(film: Film) {
 
 function transitionRules(film: Film): Violation[] {
   const out: Violation[] = [];
-  const job = jread<{ guardSampleTimes?: boolean }>(path.join(film.job, "job.json"), {});
-  const L = film.length;
-  const times = L ? [...new Set([...gateTimesCopy(L), ...gateTypeTimesCopy(L)])].sort((x, y) => x - y) : [];
-  const hits = (a: number, b: number) => times.filter((t) => t > a + 1 / (2 * FPS) && t < b - 1 / (2 * FPS));
   if (film.kind === "hand") {
-    const { of, hardMarks } = handTransitions(film);
+    const { of } = handTransitions(film);
     const sorted = [...film.scenes].sort((x, y) => x.a - y.a);
     sorted.forEach((sc, k) => {
       const prev = sorted[k - 1], next = sorted[k + 1], at = where(sc.src, sc.line);
@@ -431,10 +424,6 @@ function transitionRules(film: Film): Violation[] {
       if (prev && tr.pre > Math.round(prev.b * FPS) - Math.round(prev.a * FPS)) fail(`its way in starts ${tr.pre} frames early, longer than the shot before (${Math.round(prev.b * FPS) - Math.round(prev.a * FPS)})`);
       if (tr.outF > shotF) fail(`its way out runs ${tr.outF} frames, the shot only ${shotF}`);
       if (tr.inside + tr.outF > shotF) fail(`its ways in and out (${tr.inside} + ${tr.outF} frames) overlap inside a ${shotF}-frame shot`);
-      if (!hardMarks && !job.guardSampleTimes) return;
-      const win = [...hits(sc.a - tr.pre / FPS, sc.a), ...hits(sc.a, sc.a + tr.inside / FPS), ...hits(sc.b - tr.outF / FPS, sc.b)];
-      for (const t of win) out.push({ rule: "sample_time", level: "fail", scene: sc.id, t, at, why: `a transition covers the gate's sample time ${t} s — move the cut, or mark the shot \`hard\`` });
-      if ((tr.autoPre || tr.autoInside) && !tr.pre && !tr.inside) for (const t of [...hits(sc.a - tr.autoPre / FPS, sc.a), ...hits(sc.a, sc.a + tr.autoInside / FPS)]) out.push({ rule: "sample_time", level: "warn", scene: sc.id, t, at, why: `this plain shot may tear or whip in over the gate's sample time ${t} s (its own choice) — mark it \`hard\` if it does` });
     });
     return out;
   }
@@ -444,7 +433,6 @@ function transitionRules(film: Film): Violation[] {
     if (!prev) return;
     const ov = prev.from + prev.dur - q.from;
     if (ov > Math.min(prev.dur, q.dur)) out.push({ rule: "transition_length", level: "fail", scene: q.name, t: r2(q.from / FPS), at: where(seqs.src!, q.line), why: `${prev.name} and ${q.name} overlap ${ov} frames, longer than a shot they join (${Math.min(prev.dur, q.dur)})` });
-    if (job.guardSampleTimes && ov > 0) for (const t of hits(q.from / FPS, (prev.from + prev.dur) / FPS)) out.push({ rule: "sample_time", level: "fail", scene: q.name, t, at: where(seqs.src!, q.line), why: `the hand-over from ${prev.name} covers the gate's sample time ${t} s` });
   });
   for (const sc of film.scenes) {
     const p = film.plan?.scenes.find((x) => x.id === sc.id), d = num(/(?:dissolve|cross|fade|wipe|whip|push)\w*\s*([\d.]+)/i.exec(p?.enter ?? "")?.[1]);
@@ -454,7 +442,7 @@ function transitionRules(film: Film): Violation[] {
 }
 
 // ---- rules: the mix (beds, drops, cues)
-type Mix = { beds?: Array<{ file: string; from: number; to: number; inS?: number }>; cues?: Array<{ t: number; file: string }>; drops?: Array<{ from: number; to: number; why?: string }> };
+type Mix = { beds?: Array<{ file: string; from: number; to: number; inS?: number }>; cues?: Array<{ t: number; file: string; why?: string }>; drops?: Array<{ from: number; to: number; why?: string }> };
 function mixRules(film: Film): Violation[] {
   const f = path.join(film.job, "mix.json");
   if (!existsSync(f)) return [];
@@ -491,6 +479,42 @@ function mixRules(film: Film): Violation[] {
   const edges: Array<{ t: number; what: string }> = drops.flatMap((d) => [{ t: d.from, what: `the drop at ${d.from}–${d.to} s starts` }, { t: d.to, what: `the drop at ${d.from}–${d.to} s ends` }]);
   for (const e of edges) { const w = inWord(e.t); if (w) out.push({ rule: "cue_in_word", level: "fail", scene: "mix", t: r2(e.t), at: "mix.json", why: `${e.what} inside "${w.word}" (${r2(w.startS)}–${r2(w.endS)} s) — move it to the word's onset or the pause beside it` }); }
   for (const c of mix.cues ?? []) { const w = inWord(c.t); if (w) out.push({ rule: "cue_in_word", level: "warn", scene: "mix", t: c.t, at: "mix.json", why: `${path.basename(c.file)} at ${c.t} s sits inside "${w.word}" (${r2(w.startS)}–${r2(w.endS)} s): fine on a cut, masking if it is loud` }); }
+  out.push(...effectRules(mix.cues ?? [], L));
+  return out;
+}
+
+// ---- rule: effects (hand Uber: one metal hit 52 times, 7 hits a minute, none saying what it lands with)
+/** One effect may play this often a minute at most; a short film may play one twice. A judgement from the owner's ear, not a
+ *  channel measure: in the channel's finished sound its drums read like repeated effects, so it cannot be counted there. */
+export const ONE_EFFECT_PER_MIN = 0.5;
+export function effectRules(cues: Array<{ t: number; file: string; why?: string }>, lengthS: number): Violation[] {
+  const out: Violation[] = [], min = Math.max(lengthS, 1) / 60;
+  const fail = (t: number | undefined, why: string) => out.push({ rule: "effects", level: "fail", scene: "mix", t, at: "mix.json", why });
+  const hits = cues.filter((c) => isHit(c.file)), most = Math.max(3, Math.ceil(HITS_PER_MIN * min));
+  if (hits.length > most) fail(undefined, `${hits.length} hits, ${r2(hits.length / min)} a minute (the channel's films: median 3.1, at most ${HITS_PER_MIN} in nine of ten) — keep the ${most} that mark the story's turns`);
+  const by = new Map<string, number>();
+  for (const c of hits) by.set(c.file, (by.get(c.file) ?? 0) + 1);
+  const cap = Math.max(2, Math.ceil(ONE_EFFECT_PER_MIN * min));
+  for (const [f, n] of by) if (n > cap) fail(undefined, `${path.basename(f)} plays ${n} times (at most ${cap} in a film this long) — the ear learns it and hears only that; use different hits, or none`);
+  const bare = cues.filter((c) => !c.why?.trim());
+  if (bare.length) fail(bare[0]!.t, `${bare.length} effect(s) without "why" (first at ${bare[0]!.t} s) — say what on screen each lands with; an effect with nothing to land with comes out`);
+  return out;
+}
+
+// ---- rule: a transition chosen by arithmetic
+function formulaTransition(film: Film): Violation[] {
+  const out: Violation[] = [];
+  for (const c of film.comps.values()) {
+    if (c.src.external) continue;
+    const picked = new Set<string>();   // values that cycle with the time: const k = Math.round(a * 10) % 3
+    for (let i = c.start; i <= c.end; i++) {
+      const l = c.src.lines[i] ?? "", m = /\bconst\s+(\w+)\s*=\s*([^;]*)/.exec(l);
+      if (!m) continue;
+      const cyc = /[\w)\]]\s*%\s*\d|\brandom\(/.test(m[2]!) || [...picked].some((v) => new RegExp(`\\b${v}\\s*===?`).test(m[2]!));
+      if (/^(tr|\w*(tear|whip|wipe|transition|glitch|burn)\w*)$/i.test(m[1]!) && cyc) out.push({ rule: "formula_transition", level: "fail", scene: "film", at: where(c.src, i), why: `"${m[1]}" is chosen by a formula, not by the story` });
+      else if (/Math\.\w+\([^)]*\)\s*%\s*\d/.test(m[2]!)) picked.add(m[1]!);
+    }
+  }
   return out;
 }
 
@@ -510,7 +534,7 @@ function systemFont(film: Film): Violation[] {
 
 const ALL: Array<[RuleId[], (f: Film) => Violation[]]> = [
   [["channel_split"], channelSplit], [["brightness_multiply"], brightnessMultiply], [["footage_fit"], footageFit],
-  [["black_open"], blackOpen], [["transition_length", "sample_time"], transitionRules], [["mix_beds", "cue_in_word"], mixRules],
+  [["black_open"], blackOpen], [["transition_length"], transitionRules], [["formula_transition"], formulaTransition], [["mix_beds", "cue_in_word", "effects"], mixRules],
   [["caption_sync", "caption_late", "caption_overlap"], captionRules], [["system_font"], systemFont],
 ];
 

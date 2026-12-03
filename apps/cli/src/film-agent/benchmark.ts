@@ -143,8 +143,7 @@ export function checkIdsKnown(root: string): Set<string> {
     const p = path.join(root, "apps/cli/src/film-agent", f);
     if (existsSync(p)) for (const m of readFileSync(p, "utf8").matchAll(/(?:add|push)\(\s*"([a-z0-9_]+)"|check: "([a-z0-9_]+)"/g)) ids.add((m[1] ?? m[2])!);
   }
-  const reg = path.join(root, "apps/cli/src/dev/regressions.ts");
-  if (existsSync(reg)) for (const m of readFileSync(reg, "utf8").matchAll(/id: "([a-z0-9-]+)"/g)) ids.add(m[1]!);
+  for (const reg of ["regressions.ts", "scene-rules-test.ts"].map((x) => path.join(root, "apps/cli/src/dev", x))) if (existsSync(reg)) for (const m of readFileSync(reg, "utf8").matchAll(/id: "([a-z0-9-]+)"/g)) ids.add(m[1]!);
   return ids;
 }
 /** Lessons from this date on must carry [check: id] (a check the code runs) or [open: why]. */

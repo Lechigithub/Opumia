@@ -85,10 +85,16 @@ def frame_boxes(paths):
         if fs: out.append(fs)
     return out  # per frame with words: its boxes' features
 
+def moments(n):
+    """where in its step each moment sits: the middle, or (the gate) a place drawn from the finished film itself"""
+    import hashlib
+    s = os.environ.get("OPUMIA_SAMPLE_SEED")
+    return [0.02 + 0.96 / (n - 1) * (i + (int(hashlib.sha1(f"{s}|{i}".encode()).hexdigest()[:8], 16) / 2**32 - 0.5 if s else 0)) for i in range(n)]
+
 def film_boxes(film, t0=0.0, t1=None, n=60):
     tmp = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
     d = dur(film); t1 = min(d, t1 or d)
-    ts = [t0 + (t1 - t0) * (0.02 + 0.96 * i / (n - 1)) for i in range(n)]
+    ts = [t0 + (t1 - t0) * min(0.99, max(0.005, m)) for m in moments(n)]
     return frame_boxes(grab(film, ts, tmp))
 
 def norm(X, sd): return np.asarray(X, dtype=np.float32) / sd

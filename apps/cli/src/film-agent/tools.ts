@@ -443,12 +443,14 @@ async function main() {
     }
     case "blind-score": {
       // judges' answers for the newest built round (from `blind … --no-judges`): verdict.json and BLIND.md
-      const { parseJudgement, scoreRound } = await import("./blind.js");
+      const { parseJudgement, scoreRound, lookedAtAll } = await import("./blind.js");
       const base = path.join(JOB, "blind", "film");
       const round = opt("--round") ?? (existsSync(base) ? readdirSync(base).filter((d) => /^round-\d+$/.test(d)).sort((a, b) => Number(b.slice(6)) - Number(a.slice(6)))[0] : undefined);
       if (!round) { console.log("no blind round built yet — film-tools blind [--film picture.mp4] --no-judges"); process.exitCode = 1; return; }
       const files = args.filter((a, i) => !a.startsWith("--") && !(i > 0 && args[i - 1]!.startsWith("--")));
       const js = files.map((f) => parseJudgement(readFileSync(path.resolve(JOB, f), "utf8"))).filter((j): j is NonNullable<typeof j> => Boolean(j));
+      const blindTo = js.filter((j) => !lookedAtAll(path.join(base, path.basename(round)), j)).length;
+      if (blindTo) { console.log(`${blindTo} judge(s) did not describe every set's joins — they judged on stills; ask them again`); process.exitCode = 1; return; }
       if (js.length < 3) { console.log(`need three judges' answers with a JSON verdict; read ${js.length} of ${files.length}`); process.exitCode = 1; return; }
       const r = scoreRound(JOB, path.join(base, path.basename(round)), js, opt("--judges") ?? "session subagents (no API key)");
       console.log(r.report);

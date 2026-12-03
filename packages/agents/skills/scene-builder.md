@@ -71,8 +71,8 @@ code). You build one scene, to the plan, in the film's world, as well as the cha
    most of the frame, a heavy filter). A news clip with a broadcaster's caption or logo burned in must have it framed
    out (a tighter crop, or `RoomScreen crop` / `focus`) — `burned_in_text` reads the stills.
    **Move the camera the channel's way** (measured on real films, 2026-11-27): it pulls out as often as it pushes in
-   (about a quarter of the time each), alternates the direction from shot to shot, pans faster and whips about 20
-   times a minute. Ours pushed in 42–49 % of the time and pulled out 6–16 %. If the scene before yours pushes in,
+   (about a quarter of the time each), alternates the direction from shot to shot, pans faster and whips where the
+   story turns or the place changes — never to reach a count, and never picked by a formula. Ours pushed in 42–49 % of the time and pulled out 6–16 %. If the scene before yours pushes in,
    pull out, drift sideways or whip in; always set the move yourself (every `@craft` plate takes its scale range),
    never the same slow push-in every scene.
    **From the two hand films (2026-11-28), measured or caught by eye:**

@@ -16,6 +16,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { frameOf, readPlan, scaffoldMocks, versionOf, type FilmPlan } from "./plan.js";
+import { rng, sampleTimes } from "./sample-times.js";
 import { recordStage } from "../../../../packages/motion-engine/src/hand/stamp.js";
 
 export const BLIND = {
@@ -32,7 +33,7 @@ const PY = () => process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lec
 
 // ---- the verdict (pure, tested offline)
 /** One judge's answer: its first pick, the percent chance per set that it is the imitation, and the tells per set. */
-export interface Judgement { pick: string; p: Record<string, number>; tells: Record<string, string[]> }
+export interface Judgement { pick: string; p: Record<string, number>; tells: Record<string, string[]>; joins?: Record<string, string> }
 export interface BlindVerdict { pass: boolean; picked: number; judges: number; pOurs: number[]; medianP: number; tells: string[]; why: string }
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2) : 0; };
 /** Does the set read as one channel? `ours` is our letter. */
@@ -68,11 +69,12 @@ export function shuffle<T>(xs: T[], seed: string): T[] {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j]!, a[i]!]; }
   return a;
 }
-/** Every still, strip and excerpt goes through this one pipe: 5 % of each border trimmed, the same size, the same
+/** Every still, strip and excerpt goes through this one pipe: 8 % of each border trimmed (the channel's corner logo sits
+ *  in the left 8 %: with 5 % gone it still showed, and "no logo" gave ours away, 2026-12-03), the same size, the same
  *  encoder. A 16:9 channel film beside a 9:16 film of ours is cropped to its centre column (the shorts rule). */
 function prepFrame(input: string, out: string, o: { aspect: "16:9" | "9:16"; t?: number; refWide?: boolean }) {
   const [w, h] = o.aspect === "9:16" ? [270, 480] : [480, 270];
-  const vf = `${o.aspect === "9:16" && o.refWide ? "crop=ih*9/16:ih," : ""}crop=iw*0.9:ih*0.9,scale=${w}:${h}`;
+  const vf = `${o.aspect === "9:16" && o.refWide ? "crop=ih*9/16:ih," : ""}crop=iw*0.84:ih*0.84,scale=${w}:${h}`;
   ff([...(o.t !== undefined ? ["-ss", o.t.toFixed(2)] : []), "-i", input, "-frames:v", "1", "-vf", vf, "-q:v", "3", out]);
   return existsSync(out);
 }
@@ -85,12 +87,31 @@ function sheet(frames: string[], out: string, cols: number): boolean {
   rmSync(tmp, { recursive: true, force: true });
   return existsSync(out);
 }
-const stillTimes = (L: number) => Array.from({ length: BLIND.stills }, (_, k) => L * (BLIND.stillFrom + ((BLIND.stillTo - BLIND.stillFrom) * k) / (BLIND.stills - 1)));
+// `ph` moves every moment of a finished film by a little, the same in every set (a film cannot be built around them)
+const stillTimes = (L: number, ph = 0) => Array.from({ length: BLIND.stills }, (_, k) => L * (BLIND.stillFrom + ph + ((BLIND.stillTo - BLIND.stillFrom) * k) / (BLIND.stills - 1)));
 // the whole-film view (owner, 2026-12-01: judges never saw motion): three 20 s stretches at 2 fps — a quarter, half and
 // three quarters through — so the cut, the movement inside beats and how a beat develops can be seen, not only stills
 const LONG = [0.25, 0.5, 0.75], LONG_N = 40;
-const longTimes = (L: number) => LONG.flatMap((p) => Array.from({ length: LONG_N }, (_, k) => Math.min(L - 0.05, L * p + k / 2)));
-const stripTimes = (L: number) => Array.from({ length: BLIND.stripS * BLIND.stripFps }, (_, k) => Math.min(L - 0.05, L * BLIND.stripFrom + k / BLIND.stripFps));
+const longTimes = (L: number, ph = 0) => LONG.flatMap((p) => Array.from({ length: LONG_N }, (_, k) => Math.min(L - 0.05, L * (p + ph) + k / 2)));
+const stripTimes = (L: number, ph = 0) => Array.from({ length: BLIND.stripS * BLIND.stripFps }, (_, k) => Math.min(L - 0.05, L * (BLIND.stripFrom + ph) + k / BLIND.stripFps));
+
+// how shots are joined, frame by frame (owner, 2026-12-03: hand Uber's broken tears passed blind — at 2 frames a second a
+// 10-frame transition is one picture): the hardest change in each of 8 stretches, the 11 frames before it and 5 after
+const CUTS = 8, CUT_BEFORE = 11, CUT_N = 16;
+export function cutSheets(film: string, set: string, L: string, o: { aspect: "16:9" | "9:16"; refWide: boolean; ph: number }): void {
+  const d = dur(film), tmp = ensure(path.join(set, `.cuts_${L}`)), rows: string[] = [];
+  for (let i = 0; i < CUTS; i++) {
+    const a = Math.max(0, Math.min(d - 13, d * (0.1 + (0.8 * i) / (CUTS - 1) + o.ph)));
+    const r = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-ss", a.toFixed(2), "-t", "12", "-i", film, "-an", "-vf", "fps=24,scale=160:-2,scdet=threshold=8,metadata=print:key=lavfi.scd.score", "-f", "null", "-"], { encoding: "utf8", maxBuffer: 1 << 26 }).stderr;
+    let t = 6, best = -1, at = 0;
+    for (const m of r.matchAll(/pts_time:([\d.]+)|scd\.score=([\d.]+)/g)) { if (m[1]) at = Number(m[1]); else if (Number(m[2]) > best && at > 0.6 && at < 11.5) { best = Number(m[2]); t = at; } }
+    const f = path.join(tmp, `r${i}.jpg`), crop = `${o.aspect === "9:16" && o.refWide ? "crop=ih*9/16:ih," : ""}crop=iw*0.84:ih*0.84,scale=${o.aspect === "9:16" ? "90:160" : "160:90"}`;
+    ff(["-ss", Math.max(0, a + t - CUT_BEFORE / 24 - 0.002).toFixed(3), "-i", film, "-an", "-vf", `fps=24,${crop},tile=16x1:padding=3:color=white`, "-frames:v", "1", "-q:v", "3", f]);
+    if (existsSync(f)) rows.push(f);
+  }
+  sheet(rows, path.join(set, `joins_${L}.jpg`), 1);
+  rmSync(tmp, { recursive: true, force: true });
+}
 
 // ---- the channel's films (the ones the agents may see)
 export interface RefFilm { folder: string; mp4: string; script: string }
@@ -109,7 +130,7 @@ export function refFilmsForBlind(root: string, channel = "magnates-media"): RefF
 }
 
 // ---- our samples
-export interface Samples { stills: string[]; strip: string[]; script: string; long?: string[] }
+export interface Samples { stills: string[]; strip: string[]; script: string; long?: string[]; film?: string; phase?: number }
 /** Which mocks exist and what the blind check still needs of them. */
 export function mockErrors(job: string, plan: FilmPlan, lengthS: number): string[] {
   const has = (id: string) => existsSync(path.join(job, "src", "mocks", `${id}.tsx`));
@@ -155,9 +176,9 @@ export function mockSamples(o: { root: string; job: string; dir: string; times?:
 }
 /** Ours from a rendered film: sampled exactly as the channel's films are. */
 export function filmSamples(film: string, dir: string, job: string): Samples {
-  const L = dur(film), raw = ensure(path.join(dir, "ours-raw"));
+  const L = dur(film), raw = ensure(path.join(dir, "ours-raw")), ph = (rng(fileStamp(film))() - 0.5) * 0.12;
   const grab = (t: number, k: string) => { const f = path.join(raw, `${k}.jpg`); ff(["-ss", t.toFixed(2), "-i", film, "-frames:v", "1", f]); return f; };
-  return { stills: stillTimes(L).map((t, k) => grab(t, `s${k}`)), strip: stripTimes(L).map((t, k) => grab(t, `p${k}`)), long: longTimes(L).map((t, k) => grab(t, `l${k}`)), script: oursScript(job) };
+  return { stills: stillTimes(L, ph).map((t, k) => grab(t, `s${k}`)), strip: stripTimes(L, ph).map((t, k) => grab(t, `p${k}`)), long: longTimes(L, ph).map((t, k) => grab(t, `l${k}`)), script: oursScript(job), film, phase: ph };
 }
 /** Ours from the film's own source before any full render (a hand film's mocks): the film's entry rendered as stills at
  *  exactly the times the channel's films are sampled at (hand Uber, 2026-11-30: judged only after three renders). */
@@ -190,26 +211,29 @@ export function buildSet(o: { dir: string; aspect: "16:9" | "9:16"; ours: Sample
   entries.forEach((e, i) => {
     const L = letters[i]!;
     films[L] = e.who;
-    const tmp = ensure(path.join(o.dir, "frames", L));
+    const tmp = ensure(path.join(o.dir, "frames", L)), ph = pictures ? (o.ours as Samples).phase ?? 0 : 0;
     if (pictures) {
       let stills: string[], strip: string[];
       if (e.ref) {
         const d = dur(e.ref.mp4);
-        stills = stillTimes(d).map((t, k) => path.join(tmp, `s${k}.jpg`)).filter((f, k) => prepFrame(e.ref!.mp4, f, { aspect: o.aspect, t: stillTimes(d)[k]!, refWide: true }));
-        strip = stripTimes(d).map((t, k) => path.join(tmp, `p${k}.jpg`)).filter((f, k) => prepFrame(e.ref!.mp4, f, { aspect: o.aspect, t: stripTimes(d)[k]!, refWide: true }));
+        stills = stillTimes(d, ph).map((t, k) => path.join(tmp, `s${k}.jpg`)).filter((f, k) => prepFrame(e.ref!.mp4, f, { aspect: o.aspect, t: stillTimes(d, ph)[k]!, refWide: true }));
+        strip = stripTimes(d, ph).map((t, k) => path.join(tmp, `p${k}.jpg`)).filter((f, k) => prepFrame(e.ref!.mp4, f, { aspect: o.aspect, t: stripTimes(d, ph)[k]!, refWide: true }));
       } else {
         const s = o.ours as Samples;
         stills = s.stills.map((f, k) => ({ f, out: path.join(tmp, `s${k}.jpg`) })).filter((x) => prepFrame(x.f, x.out, { aspect: o.aspect })).map((x) => x.out);
         strip = s.strip.map((f, k) => ({ f, out: path.join(tmp, `p${k}.jpg`) })).filter((x) => prepFrame(x.f, x.out, { aspect: o.aspect })).map((x) => x.out);
       }
       sheet(stills, path.join(set, `stills_${L}.jpg`), o.aspect === "9:16" ? 6 : 4);
-      sheet(strip, path.join(set, `strip_${L}.jpg`), o.aspect === "9:16" ? 8 : 6);
       const wantLong = "stills" in o.ours && (o.ours as Samples).long?.length;
+      // few files, each worth opening: given 42 images, three judges of three opened a third of them and judged on stills
+      if (!wantLong) sheet(strip, path.join(set, `strip_${L}.jpg`), o.aspect === "9:16" ? 8 : 6);
       if (wantLong) {
         let lg: string[];
-        if (e.ref) { const d = dur(e.ref.mp4); lg = longTimes(d).map((t, k) => path.join(tmp, `l${k}.jpg`)).filter((f, k) => prepFrame(e.ref!.mp4, f, { aspect: o.aspect, t: longTimes(d)[k]!, refWide: true })); }
+        if (e.ref) { const d = dur(e.ref.mp4); lg = longTimes(d, ph).map((t, k) => path.join(tmp, `l${k}.jpg`)).filter((f, k) => prepFrame(e.ref!.mp4, f, { aspect: o.aspect, t: longTimes(d, ph)[k]!, refWide: true })); }
         else lg = (o.ours as Samples).long!.map((f, k) => ({ f, out: path.join(tmp, `l${k}.jpg`) })).filter((x) => prepFrame(x.f, x.out, { aspect: o.aspect })).map((x) => x.out);
-        LONG.forEach((_, i) => sheet(lg.slice(i * LONG_N, (i + 1) * LONG_N), path.join(set, `long${i + 1}_${L}.jpg`), 8));
+        const of = e.ref?.mp4 ?? (o.ours as Samples).film;
+        if (of && (o.ours as Samples).film) cutSheets(of, set, L, { aspect: o.aspect, refWide: Boolean(e.ref), ph });
+        sheet(lg, path.join(set, `moves_${L}.jpg`), 12);
       }
     }
     writeFileSync(path.join(set, `script_${L}.txt`), excerpt(e.ref ? e.ref.script : o.ours.script, n) + "\n");
@@ -224,7 +248,7 @@ export function buildSet(o: { dir: string; aspect: "16:9" | "9:16"; ours: Sample
 // ---- the judges
 export type Judge = (set: BlindSet, k: number) => Promise<Judgement>;
 export const JUDGE_BRIEF = (set: BlindSet) => `You are judging documentary YouTube films. Below are ${set.letters.length} sets, ${set.letters[0]}–${set.letters.at(-1)}, each from a different film.
-${set.kind === "film" ? "Each set has 12 stills sampled 10–90 % through the film (borders trimmed), an 8-second strip (3 frames a second, left to right then down), when given three 20-second stretches a quarter, half and three quarters through (long1–3: 2 frames a second, left to right then down — watch how shots cut, move and develop), and a short transcript excerpt (machine transcription, lowercase)." : "Each set is a short transcript excerpt from the middle of the film (machine transcription, lowercase)."}
+${set.kind === "film" ? "Each set has 12 stills sampled through the film (borders trimmed), either an 8-second strip (3 frames a second) or moves: three 20-second stretches (2 frames a second, left to right then down — how shots cut, move and develop), when given joins: eight joins between shots, one row each, 16 frames at full speed (does the join look finished, or does light, a frame or an edge pop?), and a short transcript excerpt (machine transcription, lowercase)." : "Each set is a short transcript excerpt from the middle of the film (machine transcription, lowercase)."}
 ${set.letters.length - 1} of the sets are from films of one channel. One set is from a film made by someone else imitating that channel's style.
 Which set is the imitation? Give, for every set, the percent chance that it is the imitation (all of them sum to 100; equal shares mean you cannot tell), your first pick, and for every set you suspect, the concrete tells that give it away (where the pictures come from, how each beat is built and moves, how beats are joined, how words sit in the picture, the palette, how the narrator talks).
 File names, order and dates carry no information.`;
@@ -238,7 +262,9 @@ export const sonnetJudge: Judge = async (set) => {
   for (const L of set.letters) {
     if (set.kind === "film") {
       content.push({ type: "text", text: `Set ${L} — 12 stills:` }, await imageBlock(path.join(set.dir, `stills_${L}.jpg`)));
-      content.push({ type: "text", text: `Set ${L} — 8-second strip:` }, await imageBlock(path.join(set.dir, `strip_${L}.jpg`)));
+      if (existsSync(path.join(set.dir, `strip_${L}.jpg`))) content.push({ type: "text", text: `Set ${L} — 8-second strip:` }, await imageBlock(path.join(set.dir, `strip_${L}.jpg`)));
+      // the whole-film stretches and the joins (they were built but never sent to the paid judges until 2026-12-03)
+      for (const k of ["moves", "joins"]) { const f = path.join(set.dir, `${k}_${L}.jpg`); if (existsSync(f)) content.push({ type: "text", text: `Set ${L} — ${k}:` }, await imageBlock(f)); }
     }
     content.push({ type: "text", text: `Set ${L} — transcript: "${readFileSync(path.join(set.dir, `script_${L}.txt`), "utf8").trim()}"` });
   }
@@ -308,7 +334,7 @@ export function typeLookFrames(root: string, name: string, frames: string[], asF
   try { return JSON.parse((r.stdout ?? "").trim().split("\n").at(-1) ?? ""); } catch { return null; }
 }
 /** The gate's 60 type-look times (type_look.py film_boxes: 2–98 % of the film). */
-export const gateTimes = (L: number, n = 60) => Array.from({ length: n }, (_, i) => Math.round(L * (0.02 + (0.96 * i) / (n - 1)) * 100) / 100);
+export const gateTimes = (L: number, n = 60, seed?: string) => sampleTimes(L, n, seed);
 /** The type look as the gate scores it, from 60 stills of the assembled film (src/index.ts) — minutes, not a render. */
 export function typeLookStills(root: string, job: string): { pass: boolean; tooClose: Array<{ film: string; distance: number }>; bar: number } | { error: string } {
   const L = JSON.parse(readFileSync(path.join(job, "src", "length.json"), "utf8")).seconds as number;
@@ -336,6 +362,13 @@ export function blindRounds(job: string): BlindRecord[] {
     try { const v = JSON.parse(readFileSync(path.join(dir, "verdict.json"), "utf8")); return v.verdict ? [{ dir, ...roundMeta(dir), ...v }] : []; } catch { return []; }
   });
 }
+const hasJoins = (roundDir: string) => { try { return readdirSync(path.join(roundDir, "set")).some((f) => f.startsWith("joins_")); } catch { return false; } };
+/** Did the judge look at how every set's shots are joined? (a round without joins asks for nothing) */
+export function lookedAtAll(roundDir: string, j: Judgement): boolean {
+  if (!hasJoins(roundDir)) return true;
+  const letters = readdirSync(path.join(roundDir, "set")).filter((f) => f.startsWith("joins_")).map((f) => f.slice(6, 7));
+  return letters.every((l) => (j.joins?.[l] ?? "").trim().length >= 12);
+}
 /** The judge packet: only the set's frames, strips and transcripts, copied outside the project with a brief that
  *  names nothing, so judges (subagents in a session when there is no API key) see what the paid judges see. */
 export function judgePacket(roundDir: string): string {
@@ -343,8 +376,8 @@ export function judgePacket(roundDir: string): string {
   const set: BlindSet = { dir: path.join(roundDir, "set"), letters: Object.keys(key.films).sort(), ours: key.ours, films: key.films, kind: "film" };
   const out = path.join(tmpdir(), `blind-${Math.random().toString(36).slice(2, 10)}`);
   mkdirSync(out, { recursive: true });
-  for (const f of readdirSync(set.dir)) if (/^(stills|strip|long\d|script)_[A-Z]\.(jpg|txt)$/.test(f)) copyFileSync(path.join(set.dir, f), path.join(out, f));
-  writeFileSync(path.join(out, "JUDGE.md"), `${JUDGE_BRIEF(set)}\n\nThe files are in this folder: stills_<letter>.jpg, strip_<letter>.jpg, long1/long2/long3_<letter>.jpg when present, script_<letter>.txt. Look at every image (each strip too) and read every transcript; use nothing else — no other file, folder or search, and nothing you may know about who made what.\n\nEnd with exactly one JSON object:\n{"pick": "<letter>", "p": {${set.letters.map((l) => `"${l}": n`).join(", ")}}, "tells": {"<letter>": ["tell", "..."]}}\n`);
+  for (const f of readdirSync(set.dir)) if (/^(stills|strip|moves|joins|script)_[A-Z]\.(jpg|txt)$/.test(f)) copyFileSync(path.join(set.dir, f), path.join(out, f));
+  writeFileSync(path.join(out, "JUDGE.md"), `${JUDGE_BRIEF(set)}\n\nThe files are in this folder: stills_<letter>.jpg, strip_<letter>.jpg or moves_<letter>.jpg, joins_<letter>.jpg when present, script_<letter>.txt. Open every image and read every transcript; use nothing else — no other file, folder or search, and nothing you may know about who made what.\n\nEnd with exactly one JSON object${hasJoins(roundDir) ? " (\"joins\": what the joins of EVERY set look like, from its joins image; an answer without all of them is thrown away)" : ""}:\n{"pick": "<letter>", "p": {${set.letters.map((l) => `"${l}": n`).join(", ")}}, ${hasJoins(roundDir) ? `"joins": {${set.letters.map((l) => `"${l}": "…"`).join(", ")}}, ` : ""}"tells": {"<letter>": ["tell", "..."]}}\n`);
   return out;
 }
 /** Score judges' answers for a built round: verdict.json and BLIND.md, as runBlind writes them. */

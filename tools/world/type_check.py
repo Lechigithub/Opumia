@@ -7,6 +7,13 @@
 # --clips: the judge's preview stretches ([{file, fromS, len}]); --frames: still previews (the scene designer's own).
 import argparse, json, os, subprocess, tempfile
 import numpy as np
+
+def moments(n):
+    """where in its step each moment sits: the middle, or (the gate) a place drawn from the finished film itself"""
+    import hashlib
+    s = os.environ.get("OPUMIA_SAMPLE_SEED")
+    return [0.02 + 0.96 / (n - 1) * (i + (int(hashlib.sha1(f"{s}|{i}".encode()).hexdigest()[:8], 16) / 2**32 - 0.5 if s else 0)) for i in range(n)]
+
 from PIL import Image
 
 ap = argparse.ArgumentParser()
@@ -39,7 +46,7 @@ elif a.clips:
         ps += grab(c["file"], [c["len"] * (0.03 + 0.94 * i / (m - 1)) for i in range(m)], tmp, f"c{k}_")
 else:
     d = min(dur(a.film), 600); span = d
-    ps = grab(a.film, [d * (0.02 + 0.96 * i / (a.n - 1)) for i in range(a.n)], tmp, "f")
+    ps = grab(a.film, [d * min(0.99, max(0.005, m)) for m in moments(a.n)], tmp, "f")
 
 def ocr(paths):
     rows = {}

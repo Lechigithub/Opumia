@@ -12,6 +12,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { coverPath } from "./plan.js";
+import { effectGain, effectKind, levels, MUSIC_UNDER_VOICE, speech, underVoice } from "./levels.js";
 
 const ROOT = process.env.OPUMIA_ROOT ?? process.cwd();
 const job = path.resolve(process.argv[2]!);
@@ -48,6 +49,7 @@ const chained = path.join(job, "voice-chain.wav");
 // ours 3.8 (crafts.py emphasis, hand Uber 2026-12-01) — evened by a slow-release compressor; timing and pace untouched
 execFileSync("ffmpeg", ["-v", "error", "-y", "-i", voice, "-af", "aresample=48000,aformat=channel_layouts=stereo,highpass=f=70,equalizer=f=160:t=q:w=1.0:g=2,equalizer=f=380:t=q:w=1.4:g=-2,equalizer=f=3200:t=q:w=1.2:g=1.5,deesser=i=0.35:m=0.5:f=0.5,acompressor=threshold=-24dB:ratio=2.2:attack=20:release=250:makeup=2,acompressor=threshold=-12dB:ratio=4:attack=3:release=60:makeup=1,acompressor=threshold=-30dB:ratio=3:attack=5:release=200:makeup=3,highshelf=f=11000:g=1,aecho=1:1:31|53:0.14|0.09,aecho=1:1:23|41:0.12|0.08", "-c:a", "pcm_s24le", chained]);
 const vGain = VOICE - lufs(chained);
+const report: { musicUnderVoice?: number; bedCorrectionDb?: number; effects: Record<string, { kind: string; gainDb: number; askedDb?: number; plays: number }> } = { effects: {} };
 // room tone: measured on five MagnatesMedia films, the quietest 1 % of the sound sits 21–33 dB under the speech; a dry
 // voice on digital silence reads as synthetic — filtered brown noise ≈ 27 dB under the voice across the whole film
 const voiceLen = Number(spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", chained], { encoding: "utf8" }).stdout.trim() || 60);
@@ -108,7 +110,21 @@ if (beds.length) {
     const sb = readFileSync(stem), sx = new Float32Array(sb.buffer, sb.byteOffset, Math.floor(sb.length / 4));
     const frames = sx.length / 2;
     for (let n = 0; n < frames; n++) { const e = env[Math.min(env.length - 1, Math.floor(n / 48))]!; sx[2 * n] = sx[2 * n]! * e; sx[2 * n + 1] = sx[2 * n + 1]! * e; }
-    writeFileSync(swelled, Buffer.from(sx.buffer, sx.byteOffset, sx.length * 4));
+    const write = () => writeFileSync(swelled, Buffer.from(sx.buffer, sx.byteOffset, sx.length * 4));
+    write();
+    // the music's level under the voice is measured and corrected to the channel's typical one (levels.ts): a film's
+    // gainDb balances its beds, it can never make the music louder under the narrator (hand Uber: every bed +4 dB)
+    {
+      const v = levels(chained, { highpass: true }).map((x) => x + vGain);
+      const bedIn = ["-f", "f32le", "-ar", "48000", "-ac", "2"], off = underVoice(v, levels(swelled, { in: bedIn, highpass: true })) - MUSIC_UNDER_VOICE;
+      if (!Number.isFinite(off)) throw new Error("mix: the music's level under the voice could not be measured — not mixing");
+      const g = 10 ** (off / 20);
+      for (let i = 0; i < sx.length; i++) sx[i] = sx[i]! * g;
+      write();
+      report.bedCorrectionDb = Math.round(off * 10) / 10;
+      report.musicUnderVoice = Math.round(underVoice(v, levels(swelled, { in: bedIn, highpass: true })) * 10) / 10;
+      console.log(`music ${report.musicUnderVoice} dB under the voice (the channel's typical level; corrected by ${report.bedCorrectionDb} dB)`);
+    }
     writeFileSync(path.join(job, "bed-swell.f32"), Buffer.from(env.buffer));
     ins.push("-f", "f32le", "-ar", "48000", "-ac", "2", "-i", swelled);
     swellIn = `[${ins.filter((t) => t === "-i").length - 1}:a]`;
@@ -142,10 +158,19 @@ if (beds.length) {
 }
 const cues: string[] = [];
 const base = ins.filter((t) => t === "-i").length;  // counted: the bed swell adds an input before the cues
+// each effect at the channel's level for its kind (levels.ts); a film's db moves it 3 dB at most
+const fam = (() => { try { const li = (JSON.parse(readFileSync(path.join(ROOT, "data/library-index.json"), "utf8")) as { assets: Array<{ id: string; relPath: string }> }).assets, sfx = (JSON.parse(readFileSync(path.join(ROOT, "data/audio-profile.json"), "utf8")) as { sfx: Record<string, { family: string }> }).sfx; return new Map(li.map((a) => [a.relPath, sfx[a.id]?.family])); } catch { return new Map<string, string | undefined>(); } })();
+const peaks = new Map<string, number>(), speechDb = speech(levels(chained)).db + vGain;
+const cueGain = (c: { file: string; db?: number }) => {
+  if (!peaks.has(c.file)) { const l = levels(abs(c.file), { hopS: 0.05 }); let m = -120; for (let i = 0; i < l.length; i++) m = Math.max(m, 10 * Math.log10((10 ** (l[i]! / 10) + 10 ** ((l[i + 1] ?? -120) / 10)) / 2)); peaks.set(c.file, m); }
+  const kind = effectKind(c.file, fam.get(c.file.replace(/^Library\//, ""))), g = effectGain({ kind, peakDb: peaks.get(c.file)!, speechDb, askedDb: c.db });
+  const e = (report.effects[path.basename(c.file)] ??= { kind, gainDb: g, askedDb: c.db, plays: 0 }); e.plays++;
+  return g;
+};
 for (const [i, c] of (spec.cues ?? []).entries()) {
   ins.push("-i", abs(c.file));
   const ms = Math.max(0, Math.round(c.t * 1000));  // a cue before 0 s (a whoosh leading the first shot) never breaks the mix
-  fl.push(`[${base + i}:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${c.db ?? -10}dB,adelay=${ms}|${ms}[s${i}]`);
+  fl.push(`[${base + i}:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${cueGain(c)}dB,adelay=${ms}|${ms}[s${i}]`);
   cues.push(`[s${i}]`);
 }
 // optional: the bed comes up where the voice stops (mix.json "duck": dB lift into the gaps). The channel's bed sits a
@@ -163,6 +188,7 @@ if (bedOut && duck > 0) {
   bedOut = "[bedduck]";
 }
 fl.push(`[v][tone]${bedOut}${cues.join("")}amix=inputs=${2 + (bedOut ? 1 : 0) + cues.length}:normalize=0:duration=longest[m]`);
+writeFileSync(path.join(job, "mix.report.json"), JSON.stringify(report, null, 1));
 const pre = path.join(job, "premix.wav");
 writeFileSync(path.join(job, "mix.graph.txt"), [...ins, "", ...fl].join("\n"));  // what was mixed, every run (to diff two mixes)
 execFileSync("ffmpeg", ["-v", "error", "-y", ...ins, "-filter_complex", fl.join(";"), "-map", "[m]", "-c:a", "pcm_s24le", pre], { maxBuffer: 1 << 26 });

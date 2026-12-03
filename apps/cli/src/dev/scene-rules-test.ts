@@ -5,7 +5,7 @@
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { sceneRules, RULES, gateTimesCopy, gateTypeTimesCopy, loadFilm, type RuleId } from "../film-agent/scene-rules.js";
+import { sceneRules, RULES, loadFilm, type RuleId } from "../film-agent/scene-rules.js";
 import { predict, craftVerdict, precheck, CALIBRATION, craftRows, dataRoot, type CraftRow } from "../film-agent/craft-predict.js";
 import { existsSync, readFileSync } from "node:fs";
 
@@ -139,16 +139,23 @@ export const sceneRuleCases: Case[] = [
     const agt = say("transition/agent", fails("transition_length", ag(15)), fails("transition_length", ag(140)));
     return hand && agt;
   } },
-  { id: "scene-rules-sample-time", defect: `hand Uber (2026-12-01): ${RULES.sample_time}`, run: async () => {
-    // a 60 s film: the gate samples 1.2 s, 2.18 s, … — a whip in from 2.1 s covers 2.18 s; from 2.3 s it covers none
-    const film = (a: number) => [`<S a={0} b={${a}} hard>{V("a")}</S>`, `<S a={${a}} b={60} wi={1}>{V("b")}</S>`];
-    const ok = say("sample_time", fails("sample_time", { film: film(2.1), length: 60, durs: { "v/a.mp4": 10, "v/b.mp4": 70 }, mix: { beds: [{ file: "x.mp3", from: 0, to: 60 }] } }), fails("sample_time", { film: film(2.3), length: 60, durs: { "v/a.mp4": 10, "v/b.mp4": 70 }, mix: { beds: [{ file: "x.mp3", from: 0, to: 60 }] } }));
-    // the copies of the gate's sample times stay equal to the gate's own
-    const { gateTimes } = await import("../film-agent/blind.js");
-    const { gateTypeTimes } = await import("../film-agent/preflight.js");
-    const same = [37, 642.5, 900].every((L) => JSON.stringify(gateTimes(L)) === JSON.stringify(gateTimesCopy(L)) && JSON.stringify(gateTypeTimes(L)) === JSON.stringify(gateTypeTimesCopy(L)));
-    if (!same) console.log("  ! scene-rules sample_time: the copied sample times differ from the gate's");
-    return ok && same;
+  { id: "scene-rules-formula-transition", defect: `owner (2026-12-03): ${RULES.formula_transition}`, run: async () => {
+    const u = (pick: string) => U + `export const Shot: React.FC<{ a: number; tear?: number; children: React.ReactNode }> = ({ a, tear, children }) => {
+  const k = Math.round(a * 10) % 3;
+  const tr = ${pick};
+  return <Cut g={tr}>{children}</Cut>;
+};
+`;
+    return say("formula_transition", fails("formula_transition", { film: clean, u: u("tear ?? (k === 0 ? 1 : 0)") }), fails("formula_transition", { film: clean, u: u("tear ?? 0") }));
+  } },
+  { id: "scene-rules-effects", defect: `owner (2026-12-03): ${RULES.effects}`, run: async () => {
+    const mix = (n: number, files: number, why?: string) => ({ beds: [{ file: "x.mp3", from: 0, to: 120 }], cues: Array.from({ length: n }, (_, i) => ({ t: 2 + i * 9, file: `Library/sfx/hit_${i % files}.mp3`, ...(why ? { why } : {}) })) });
+    const fx = (m: unknown): Fx => ({ film: clean, length: 120, mix: m });
+    const ok = !fails("effects", fx(mix(7, 7, "the price lands")));
+    const many = say("effects/density", fails("effects", fx(mix(12, 12, "x"))), !ok);
+    const one = say("effects/one-sound", fails("effects", fx(mix(6, 1, "x"))), !ok);
+    const bare = say("effects/no-reason", fails("effects", fx(mix(4, 4))), !ok);
+    return ok && many && one && bare;
   } },
   { id: "scene-rules-mix-beds", defect: `hand Uber (2026-12-02): ${RULES.mix_beds}`, run: async () => {
     const beds = [{ file: "Library/music/x.mp3", from: 0, to: 5 }, { file: "Library/music/y.mp3", from: 6, to: 12 }];

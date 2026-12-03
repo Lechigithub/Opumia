@@ -9,6 +9,9 @@ import { spawnSync } from "node:child_process";
  *  the narrator's intonation is the owner's chosen voice (Christopher on Eleven v4): its pitch spread across words is
  *  5.2–5.4 semitones whatever the stability and style (channel 3.5–4.6); the owner kept the voice, 2026-12-01. */
 export const CRAFT_EXEMPT = new Set(["share of time speaking", "narration words a minute", "typical pause (s)", "long pause (s)", "narrator emphasis: pitch spread across words (semitones)"]);
+/** Devices: having fewer than the channel is never a defect, only more. Hand Uber was pushed to fill these counts — one metal
+ *  hit 52 times because "hits a minute" read low, tears and whips on every third shot because "whips" did (2026-12-03). */
+export const DEVICE = /whip|wipe|flash|burn|leak|dips to black|\bhits\b|impacts|booms|whoosh|risers|drop-outs|words entering|animating|that move\b|layer moves|music changes|silences/i;
 type Gap = { craft: string; measure: string; ours: number; channel: { p10?: number | null; p50?: number | null; p90?: number | null }; outside: boolean; extreme?: boolean; why?: string; where?: unknown[] };
 const allowedOutside = (root: string) => { try { return (JSON.parse(readFileSync(path.join(root, "data", "referee", "magnates-media-crafts.json"), "utf8")) as { allowedOutside?: number }).allowedOutside ?? 0; } catch { return 0; } };
 
@@ -17,7 +20,7 @@ const allowedOutside = (root: string) => { try { return (JSON.parse(readFileSync
  *  allowedOutside) — a 10–90 % band leaves a fifth of the channel outside on every measure. Referee bars (a score
  *  against a bar) and the cut/camera/sound measures with no allowance count as hard. */
 export function verdictOf(gaps: Gap[], allowed = 0): { pass: boolean; out: Gap[] } {
-  const live = gaps.filter((g) => !CRAFT_EXEMPT.has(g.measure));
+  const live = gaps.filter((g) => !CRAFT_EXEMPT.has(g.measure) && !(DEVICE.test(g.measure) && g.channel.p10 != null && g.ours < g.channel.p10));
   const isBar = (g: Gap) => g.channel.p90 == null && g.channel.p10 != null;  // a referee score against its bar
   const hard = live.filter((g) => g.outside && (g.extreme || isBar(g)));
   const soft = live.filter((g) => g.outside && !g.extreme && !isBar(g));
@@ -53,4 +56,21 @@ export function integrityOfFilm(root: string, film: string): { pass: boolean; de
     const bad = rep.measures.filter((m) => m.broken);
     return { pass: rep.pass, detail: rep.pass ? `no hard mutes, freezes or stutters beyond the channel's own (${rep.measures.map((m) => `${m.measure} ${m.ours}`).join(", ")})` : `sounds or looks broken: ${bad.map((m) => `${m.measure} ${m.ours} (bar ${m.bar})`).join(", ")} — find them and listen; a hard mute in the music or a jump inside a shot reads as a faulty file` };
   } catch { return { pass: false, detail: `the integrity check could not run: ${(r.stderr ?? "").split("\n").slice(-2).join(" ").slice(0, 200)}` }; }
+}
+
+const PYBIN = () => process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts/venv/bin/python");
+const tool = (root: string, t: string, film: string) => {
+  const r = spawnSync(PYBIN(), ["-I", path.join(root, "tools/referee", t), film, "--json"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 24, timeout: 1_800_000 });
+  try { return JSON.parse((r.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; at: unknown[]; share?: number; bar: number | null; per_min?: number }; } catch { return { error: (r.stderr ?? "").split("\n").slice(-2).join(" ").slice(0, 200) }; }
+};
+/** Two defects no still, file or count shows (owner, 2026-12-03), on the draft before any full render and on the film:
+ *  transitions whose wash of light snaps off in one frame, and the same few pictures coming back. */
+export function seenInMotion(root: string, film: string): Array<{ id: string; pass: boolean; detail: string }> {
+  const w = tool(root, "wash_pop.py", film), p = tool(root, "repeats.py", film);
+  return [
+    "error" in w ? { id: "transition_pops", pass: false, detail: `could not be measured: ${w.error}` }
+      : { id: "transition_pops", pass: w.pass, detail: `${w.at.length} transition(s) snap off in one frame, ${w.per_min} a minute (channel ≤ ${w.bar})${w.pass ? "" : ` at ${w.at.slice(0, 10).join(", ")} s — watch the transition frame by frame and blend its last frame into the shot`}` },
+    "error" in p ? { id: "repeated_pictures", pass: false, detail: `could not be measured: ${p.error}` }
+      : { id: "repeated_pictures", pass: p.pass, detail: `${Math.round((p.share ?? 0) * 100)} % of frames repeat an earlier picture (channel films this long ≤ ${Math.round((p.bar ?? 0) * 100)} %)${p.pass ? "" : `: ${(p.at as Array<[number, number]>).slice(0, 8).map(([a, b]) => `${a} s like ${b} s`).join(", ")} — new pictures for those lines`}` },
+  ];
 }

@@ -35,6 +35,9 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
   const add = (id: string, pass: boolean, detail: string) => checks.push({ id, pass, detail });
   const t0 = Date.now();
   const fr = frameOf(o.job), film = filmPath(o.job);
+  // the moments every check looks at come from the finished film itself (sample-times.ts): unknown before its render
+  const { fileStamp } = await import("./blind.js"), { sampleTimes } = await import("./sample-times.js");
+  const seed = process.env.OPUMIA_SAMPLE_SEED = fileStamp(film) || "none";
   const timed = jread<{ durationS?: number }>(path.join(o.job, "timed-script.json"), {});
   if (!existsSync(film)) { add("film", false, `no ${fr.film} — render (film-tools render) and mix (film-tools mix)`); return { pass: false, checks }; }
   const probe = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=width,height,r_frame_rate,color_space", "-of", "json", film], { encoding: "utf8" }).stdout;
@@ -99,8 +102,8 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
   try {
     const { sourceMix, stockAtFor } = await import("./source-mix.js");
     const tmp = mkdtempSync(path.join(tmpdir(), "mix-")), frames: string[] = [];
-    const times = new Map<string, number>();
-    for (let i = 0; i < 60; i++) { const f = path.join(tmp, `f${i}.jpg`), t = d * (0.02 + (0.96 * i) / 59); spawnSync("ffmpeg", ["-v", "error", "-y", "-ss", t.toFixed(2), "-i", film, "-frames:v", "1", "-vf", "scale=960:-2", f]); if (existsSync(f)) { frames.push(f); times.set(f, t); } }
+    const times = new Map<string, number>(), mixT = sampleTimes(d, 60, `${seed}m`);
+    for (let i = 0; i < 60; i++) { const f = path.join(tmp, `f${i}.jpg`), t = mixT[i]!; spawnSync("ffmpeg", ["-v", "error", "-y", "-ss", t.toFixed(2), "-i", film, "-frames:v", "1", "-vf", "scale=960:-2", f]); if (existsSync(f)) { frames.push(f); times.set(f, t); } }
     const m = await sourceMix({ root: o.root, data: path.join(o.root, "data"), frames, isStock: stockAtFor(o.job, d, (f) => times.get(f) ?? 0) });
     rmSync(tmp, { recursive: true, force: true });
     if (m) add("source_mix", m.pass, `${Math.round(m.stockBroll * 100)} % of frames read as generic stock b-roll (the channel's films: median ${Math.round((await import("./source-mix.js")).SOURCE_MIX.channelMedian * 100)} %, at most ${Math.round(m.bar * 100)} %)${m.pass ? "" : " — build those beats from film, TV and press of the named people and events (within fair use) or the subject's own things; stock only where the channel's own shot is stock"}`);
@@ -145,7 +148,8 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
     const { craftsOfFilm } = await import("./compare-check.js");
     const c = craftsOfFilm(o.root, film);
     add("crafts", c.pass, c.detail);
-    const { integrityOfFilm } = await import("./compare-check.js");
+    const { integrityOfFilm, seenInMotion } = await import("./compare-check.js");
+    for (const c of seenInMotion(o.root, film)) add(c.id, c.pass, c.detail);
     const i = integrityOfFilm(o.root, film);
     add("integrity", i.pass, i.detail);
   }
