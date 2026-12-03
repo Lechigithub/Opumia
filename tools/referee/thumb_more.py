@@ -13,6 +13,7 @@ measure in the pass/fail bands only when it separates the channel's thumbnails f
   text_grad     brightness spread inside the biggest text's letters (chrome, 3D, gradient vs flat fill)
   text_stroke   contrast between the letters and a thin ring around them (an outline or shadow)
   text_glow     brightness of a wider ring round the letters against the box's surround (a glow)
+  face_grain    fine texture left in the flat skin of the face (AI-smooth faces have almost none)
   segments      distinct colour regions of 0.5 %+ of the frame (how many things are in the picture)
 """
 import numpy as np
@@ -90,6 +91,20 @@ def mouth_open(a, face):
     return round(float((region < ref * 0.45).mean()), 4) if region.size else 0.0
 
 
+def face_grain(a, face):
+    """fine texture left in the flat skin of the face (at 256 px face height): painted and sharpened faces keep grain and
+    strokes, an AI-smooth face has almost none (hand Uber v8 was picked out as 'photoreal AI-smooth', 2026-12-02)"""
+    if not face: return 0.0
+    x0, y0, x1, y1 = [int(v * s) for v, s in zip(face["box"], (W, H, W, H))]
+    L = _lum(a)[max(0, y0):y1, max(0, x0):x1]
+    if L.size < 400: return 0.0
+    L = np.asarray(Image.fromarray((L * 255).astype(np.uint8)).resize((max(8, int(L.shape[1] * 256 / L.shape[0])), 256), Image.LANCZOS)).astype(np.float32) / 255
+    hp = L - nd.gaussian_filter(L, 1.5)
+    g = nd.gaussian_magnitude(L, 3) if hasattr(nd, "gaussian_magnitude") else nd.gaussian_gradient_magnitude(L, 3)
+    flat = g < np.percentile(g, 40)
+    return round(float(hp[flat].std()), 5) if flat.any() else 0.0
+
+
 def text_measures(a, big):
     out = {"text_grad": 0.0, "text_stroke": 0.0, "text_glow": 0.0}
     if not big: return out
@@ -133,6 +148,7 @@ def more(im, mask, face, big):
     mk = np.asarray(mask.convert("L").resize((W, H))).astype(np.float32) / 255 if mask is not None else np.zeros((H, W), np.float32)
     out = subject_measures(a, mk, face["box"] if face else None)
     out["mouth_open"] = mouth_open(a, face)
+    out["face_grain"] = face_grain(a, face)
     out.update(text_measures(a, big))
     out["segments"] = segments(a)
     return out

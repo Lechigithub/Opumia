@@ -16,11 +16,13 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "referee"))
 import thumb_crafts as T
 
 OURS = sorted(set(p for p in glob.glob(os.path.join(ROOT, "out", "*", "thumbnail*.jpg")) + glob.glob(os.path.join(ROOT, "out", "hand-uber-2", "thumb", "v[4-7]*.jpg"))
-                  + glob.glob(os.path.join(ROOT, "out", "hand-uber-2", "thumb", "comp_v*.jpg"))))
+                  + glob.glob(os.path.join(ROOT, "out", "hand-uber-2", "thumb", "comp_v*.jpg"))
+                  + glob.glob(os.path.join(ROOT, "out", "hand-uber-2", "thumb", "thumbnail_16x9.generated*.jpg"))
+                  + glob.glob(os.path.join(ROOT, "out", "hand-uber-2", "thumb", "v8_*.jpg"))))
 
 
 HAS = {**{k: (lambda m: m["words"] > 0 and m["text_h"] > 0) for k in ("text_grad", "text_stroke", "text_glow", "text_flat")},
-       **{k: (lambda m: m["faces"] > 0) for k in ("mouth_open", "face_detail", "face_sharp", "depth", "rim")},
+       **{k: (lambda m: m["faces"] > 0) for k in ("mouth_open", "face_detail", "face_sharp", "depth", "rim", "face_grain")},
        **{k: (lambda m: m["edge_jump"] != 1.0) for k in ("edge_halo", "edge_fringe", "edge_jump", "light_match", "crop_side", "overlay_fire")}}
 
 

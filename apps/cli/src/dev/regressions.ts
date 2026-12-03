@@ -316,6 +316,25 @@ const cases: Case[] = [
     for (const x of f ?? [r.stderr.slice(-300)]) console.log(`  ! ${x}`);
     return Array.isArray(f) && f.length === 0;
   } },
+  { id: "thumb-gates", defect: "owner (2026-12-02): the thumbnail checks lived as hand-run tools — a blind packet held the channel's own Uber thumbnail beside ours, one judge given five idea packets found ours as 'the card that changes', judges' click ratings were trusted though they do not track the channel's real performance, and nothing recorded a verdict. Same-subject thumbnails never enter a blind packet (python and the packaging agent), one judge reads one packet, every verdict is stored and a picture that passed every automated check but failed blind is a miss until a check explains it, skin grain reads grain", run: async () => {
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const r = spawnSync(py, ["-I", "tools/thumb/gates_test.py"], { encoding: "utf8" });
+    const f = (JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "{}") as { failures?: string[] }).failures;
+    const { sameSubject, card } = await import("../../../../packages/agents/src/thumb-gates.js");
+    const ts: string[] = [];
+    if (!sameSubject("The Uber Story: Fraud, Betrayal, Death & Cars", ["The Dark Truth About Being an Uber Driver"])) ts.push("sameSubject missed the channel's Uber film");
+    if (sameSubject("Why Pepsi Went Bankrupt", ["The Dark Truth About Being an Uber Driver"])) ts.push("sameSubject excluded an unrelated film");
+    const c = card({ title: "T", recognisable: "r", twist_symbol: "t", idea_in_one_line: "i", title_vs_picture: "v", hero: { kind: "real_person", who_or_what: "h", expression: "e", share_of_frame: "huge", position: "centre" }, logo: { present: false, treatment: "none" }, lettering: { words: "none", treatment: "none" }, world: "w", palette: "p" });
+    if (!c.startsWith("VIDEO TITLE: T") || !c.includes("LOGO: none")) ts.push("card template");
+    for (const x of [...(f ?? [r.stderr.slice(-300)]), ...ts]) console.log(`  ! ${x}`);
+    return Array.isArray(f) && f.length === 0 && !ts.length;
+  } },
+  { id: "thumb-misses", defect: "owner (2026-12-02): hand Uber v8 passed likeness, the crafts and the channel-likeness and was still picked out 3 of 3 blind ('photoreal, AI-smooth') — a check that passes and then fails blind must be explained by the check that now catches it (as film-tools predict-miss does for films)", run: async () => {
+    const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
+    const r = spawnSync(py, ["-I", "tools/thumb/verdicts.py", "misses"], { encoding: "utf8" });
+    for (const l of (r.stdout ?? "").split("\n").filter((x) => x.startsWith("UNEXPLAINED"))) console.log(`  ! ${l}`);
+    return r.status === 0;
+  } },
   { id: "broken-signal", defect: "owner (2026-12-01): hand Uber's 22 glitch transitions (colour split, white bars, 3–5 frames) read as 'the film freezes and then jumps' — no check could see them. A picture with one colour channel pulled sideways against the others, more often than the channel's own films do it, is a broken signal: the scene check, the film's integrity and the fault injection catch it; real footage without it passes", run: async () => {
     const py = process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts", "venv", "bin", "python");
     const tmp = mkdtempSync(path.join(tmpdir(), "bs-")), clean = path.join(tmp, "clean.mp4"), bad = path.join(tmp, "glitch.mp4");

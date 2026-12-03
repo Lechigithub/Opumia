@@ -76,6 +76,9 @@ def score(kf, answers):
     gaps = {c: float(np.median(per[c]["theirs"]) - np.median(per[c]["ours"])) for c in CRAFTS}
     weak = [c for c in CRAFTS if sum(t - o >= 2 for o, t in zip(per[c]["ours"], per[c]["theirs"])) * 2 > len(answers)]
     ok = gaps["overall"] <= 0.5 and not weak
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import verdicts
+    verdicts.record("quality", ok, {"gaps": gaps, "weak": weak, "ours": float(np.median(per["overall"]["ours"])), "theirs": float(np.median(per["overall"]["theirs"]))},
+                    file=os.path.join(ROOT, key["set"][ours]["file"]) if key["set"][ours].get("file") else None, tells=notes, packet=kf)
     print(f"{'QUALITY PASSED' if ok else 'QUALITY BELOW THE CHANNEL'} (thumbnail): overall ours {np.median(per['overall']['ours']):.1f} vs the channel's nearest {np.median(per['overall']['theirs']):.1f}")
     for c in CRAFTS: print(f"  {c:10s} ours {np.median(per[c]['ours']):4.1f}  channel {np.median(per[c]['theirs']):4.1f}  gap {gaps[c]:+.1f}{'  ← a majority rate ours 2+ under' if c in weak else ''}")
     for t in notes: print(f"  - {t}")

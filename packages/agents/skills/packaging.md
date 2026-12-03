@@ -53,24 +53,22 @@ Whichever way:
   taken from the subject's own colours (the brand colour, the product, the place).
 - **About two faces in five show a strong expression** — shock, anger, laughter. A calm conference portrait is weak.
 
-## Two blind tests on one thumbnail (hand Uber, 2026-12-02) — read before generating anything
+## What hand Uber taught (2026-12-02, eleven judged versions) — read before anything
 
-- A smooth photoreal face, a calm smile, a pasted white sticker caption and a soft sunset: picked out 3/3 (median 60 %).
-- The same idea regenerated in the channel's finish (painted HDR crunch, a sneer, cyan against orange, chrome letters
-  in the scene): picked out 3/3 again (median 56 %) — now for HOW it was made: "one fused rendered scene instead of a
-  cut-out composite", glossy generated lettering, a too-clean hand, warped banknotes. Its taste score was 6.0 (above
-  the channel's median), so the taste score cannot see this either; only the blind test can.
-- So: **composite from real pictures first** — the person cut out of their real photo (likeness is then exact), a real
-  photo behind, real objects (banknotes are public domain), our own lettering — then the channel's finish over the
-  whole picture. Generate only a part no real picture can give, and composite it in. Some of the channel's thumbnails
-  carry a boxed two-line title in its lettering: that format is open to us in our own type; its "M" logo never is.
-- The third, composited from real pictures (the real photo cut out, a real traffic jam graded teal against orange, real
-  banknotes, the real wordmark, a boxed two-line title in our own type, the channel's finish): **passed** — 1 of 3 judges,
-  median 22 % — although its taste score was only 4.8. What the judges still named on it, for the next one: the hero is
-  a real photo with too little retouching (the channel paints its heroes), the caption box is plain, the logo sits flat
-  instead of built into the scene, and a low-resolution source shows.
-- Every thumbnail goes through `python -I tools/thumb/thumb_blind.py` (ours among five real ones, three judges) before
-  it is shipped; a pass is not a majority's first pick and a median under 50 %.
+- **Two failures, opposite directions.** A composite of real pictures passed blind once (22 %) yet the quality judge
+  rated it 5 against the channel's 7 (flat sticker caption, unpainted press photo, pasted parts). A generated, painted
+  scene was rated *better made* than the channel's nearest (8 against 6) and was still picked out 3 of 3 (55–64 %):
+  "photoreal, AI-smooth", "clean cinematic poster finish", "a glowing wordmark that looks typed on", "the burning money
+  reads as an add-on". The channel's look is neither: a **painted graphic comp** — a real person's likeness with visible
+  retouch, grain and HDR crunch, one blunt fused symbol, lettering built into the scene.
+- **The idea is judged before any pixels** and it decides more than the finish. The channel's ideas are blunt (brand +
+  symbol + spectacle); clever metaphors (puppet strings, a piggy-bank car, a dashcam scene) were picked out as "designed
+  to a brief". The boss-over-the-burning-logo idea passed (0 of 3, 8 %).
+- **Judges cannot tell what will be clicked.** On the channel's own 36 films their click ratings did not track real
+  performance (Spearman +0.10 on recipe cards, +0.04 on the pictures). Never rank by a judge's click rating; pass the
+  blind idea check, then choose by the channel's recipes and its films' real performance (`recipes.py summary`).
+- **Never "photographic"** in a generation prompt (it was the platform's default line; it made the smooth AI face).
+- A blind packet never holds the channel's own thumbnail of the same subject; one judge reads one packet.
 
 ## The idea comes first
 
@@ -103,6 +101,14 @@ the **same concept and the same pictures**, re-laid for a tall frame, not squeez
   concept id so it does.
 
 ## How to work
+
+**The order, enforced in code** (the agent refuses to render or submit out of it):
+recipes (`recipes.py nearest`, the twin recipes) → many concepts across the channel's recipe types (`propose_concepts`)
+→ **`idea_check`** (blind among the channel's real ideas; nothing is rendered from a concept that has not passed) →
+render or generate → inspect full size → likeness → **crafts and channel-likeness** (at submit) → critique → blind
+(`imposter_test`, never a same-subject thumbnail) → submit. Every verdict is stored (`data/thumbs/verdicts.jsonl`); a
+picture that passed every automated check and failed blind is a miss the regression suite refuses until a check
+explains it.
 
 0. **Ask first: how would the channel make this one?** It goes for the title as much as the thumbnail. Which of the
    channel's own titles has the nearest story turn, and how would the channel title this film the same way? Before any concept, find the channel's thumbnail twin: its

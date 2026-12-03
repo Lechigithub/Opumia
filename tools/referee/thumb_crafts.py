@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = os.getcwd()
-VERSION = 3   # bump when a measure changes, so cached measurements are retaken
+VERSION = 4   # bump when a measure changes, so cached measurements are retaken
 OUT = os.path.join(ROOT, "data", "referee", "magnates-media-thumb-crafts.json")
 OCR = os.path.join(ROOT, "data", ".cache", "ocr", "ocr")
 CROPS = os.path.join(ROOT, "data", ".cache", "thumb-crafts", "faces")
@@ -65,6 +65,8 @@ WHY = {
     "seamless": "SigLIP 2: one unified, polished scene minus a collage of pasted cut-outs (cosine difference)",
     "device": "SigLIP 2: red arrows or circles minus none (cosine difference)",
     "busy": "SigLIP 2: busy collage minus a simple composition (cosine difference)",
+    "face_grain": "fine texture in the flat skin of the face at 256 px face height (an AI-smooth face has almost none)",
+    "ai_smooth": "SigLIP 2: smooth AI render minus hand-retouched painting (cosine difference)",
     "expression": "SigLIP 2 probability that the biggest face is intense (screaming, furious, shocked, sneering) rather than calm (0.5 = no face)",
 }
 # measured and reported, never a pass/fail band: expression is unproven (2026-12-02, seven known faces: the shouting LeWeb
@@ -72,7 +74,7 @@ WHY = {
 # not the emotion). A measure joins the bands only once it separates known cases.
 # the measures added 2026-12-02 count only once craft_calibrate.py proves they separate the channel from ours
 NEW = ["edge_halo", "edge_fringe", "edge_jump", "light_match", "crop_side", "overlay_fire", "mouth_open", "text_grad",
-       "text_stroke", "text_glow", "segments", "painted", "seamless", "device", "busy"]
+       "text_stroke", "text_glow", "segments", "painted", "seamless", "device", "busy", "face_grain", "ai_smooth"]
 PROOF = os.path.join(ROOT, "data", "referee", "magnates-media-thumb-crafts-proof.json")
 _proven = set(json.load(open(PROOF)).get("proven", [])) if os.path.exists(PROOF) else set()
 ADVISORY = {"expression"} | {k for k in NEW if k not in _proven}
@@ -241,7 +243,7 @@ def measure(paths):
         }
         m.update(plus(im, f0, boxes, big, hist, bool(satm.any())))
         m.update(thumb_more.more(im, Image.open(Mk[p]) if p in Mk else None, fs[0] if fs else None, big))
-        m.update({k: Pr[p][k] for k in ("painted", "seamless", "device", "busy")})
+        m.update({k: Pr[p][k] for k in ("painted", "seamless", "device", "busy", "ai_smooth")})
         if f0:
             W_, H_ = im.size; pad = 0.25
             crop = im.crop((int(max(0, f0[0] - pad * (f0[2] - f0[0])) * W_), int(max(0, f0[1] - pad * (f0[3] - f0[1])) * H_), int(min(1, f0[2] + pad * (f0[2] - f0[0])) * W_), int(min(1, f0[3] + pad * (f0[3] - f0[1])) * H_)))
@@ -297,6 +299,8 @@ def check(p, as_json):
         z = x * np.array(comp["coef"]); like = float(1 / (1 + np.exp(-(z.sum() + comp["bias"]))))
         pulls = [comp["features"][i] for i in np.argsort(z)[:4] if z[i] < -0.15]
         ok = ok and like >= comp["bar"]
+    sys.path.insert(0, os.path.join(ROOT, "tools", "thumb")); import verdicts
+    verdicts.record("crafts", ok, {"outside": out, "extreme": extreme, "channelLikeness": like, "bar": comp["bar"] if comp else None}, file=p, tells=[f"{k} outside the channel's band" for k in out])
     res = {"pass": ok, "channelLikeness": like, "likenessBar": comp["bar"] if comp else None, "pulledDownBy": pulls, "outside": out, "extreme": extreme, "allowed": rep["allowedOutside"], "measures": m, "where": r["where"],
            "gaps": [{"measure": k, "why": WHY[k], "ours": m[k], "channel": B[k], "otherMedian": rep["otherMedian"][k], "where": r["where"].get(k, [])} for k in out]}
     if as_json: print(json.dumps(res, default=lambda o: o.item() if hasattr(o, "item") else str(o)))

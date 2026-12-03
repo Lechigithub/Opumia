@@ -18,6 +18,7 @@ judges' median click-want for it at least the median of the channel's cards in i
 """
 import json, os, random, re, sys
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 ROOT = os.getcwd()
 RECIPES = os.path.join(ROOT, "data", "referee", "magnates-media-thumb-recipes.json")
@@ -74,7 +75,7 @@ def build(cf, out, n, seed):
         open(os.path.join(d, "CARDS.md"), "w").write("\n\n".join(f"## {L}\n{card(x, t)}" for L, (_, x, t) in zip(letters, items)) + "\n")
         open(os.path.join(d, "JUDGE.md"), "w").write(BRIEF.format(k=len(items), m=n, letters=", ".join(letters),
             pfmt=", ".join(f'"{L}": n' for L in letters), cfmt=", ".join(f'"{L}": n' for L in letters)))
-        keys[f"concept{ci + 1}"] = {"name": c.get("name", f"concept {ci + 1}"), "ours": letters[[k for k, _, _ in items].index("ours")],
+        keys[f"concept{ci + 1}"] = {"name": c.get("name", f"concept {ci + 1}"), "film": c.get("film"), "ours": letters[[k for k, _, _ in items].index("ours")],
                                     "set": {L: {"kind": k, "title": t} for L, (k, _, t) in zip(letters, items)}}
     kf = out.rstrip("/") + ".key.json"; json.dump(keys, open(kf, "w"), indent=1)
     print(f"{len(concepts)} packets in {out} (each: one concept + {n} of the channel's); key {kf}")
@@ -94,6 +95,9 @@ def score(kf, answers):
         their_click = float(np.median([np.median([a[pk]["click"][L] for L in theirs]) for a in A if pk in a]))
         hit = sum(p == o for p in picks); ok = hit * 2 <= len(picks) and np.median(ps) < 50 and ours_click >= their_click
         best.append((ok, ours_click - their_click, -np.median(ps), pk))
+        import verdicts
+        verdicts.record("idea", ok, {"picked": hit, "judges": len(picks), "median": float(np.median(ps)), "click": ours_click, "theirClick": their_click},
+                        concept=k["name"], film=k.get("film"), tells=[t for a in A for t in (a.get(pk, {}).get("why", {}).get(o) or [])], packet=f"{kf}#{pk}")
         print(f"{'PASSED' if ok else 'FAILED'}  {pk} ({k['name']}): {hit} of {len(picks)} picked it, median {np.median(ps):.0f} % on it; click {ours_click:.1f} vs the channel's {their_click:.1f}")
         for a in A:
             for t in (a.get(pk, {}).get("why", {}).get(o) or [])[:3]: print(f"      - {t}")

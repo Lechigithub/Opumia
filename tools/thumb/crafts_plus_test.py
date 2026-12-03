@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 ROOT = os.getcwd()
+os.environ["OPUMIA_THUMBS_DIR"] = tempfile.mkdtemp()   # a test never writes the real verdict store
 sys.path.insert(0, os.path.join(ROOT, "tools", "referee")); sys.path.insert(0, os.path.join(ROOT, "tools", "thumb"))
 import thumb_crafts as T
 import thumb_pair as P

@@ -17,6 +17,8 @@ PROBES = {
                 ["a photograph of a person", "a press photo from a conference", "an unedited news photo"]),
     "seamless": (["a seamless, professionally composed digital illustration", "one unified scene with consistent lighting", "a polished movie poster"],
                  ["an amateur photo collage with pasted cut-out elements", "cut-out pictures pasted on top of each other", "a crude photo composite with mismatched lighting"]),
+    "ai_smooth": (["an AI-generated photorealistic image with smooth glossy skin", "a clean cinematic AI render", "a smooth, flawless computer-generated portrait"],
+                  ["a hand-retouched digital painting with visible brush texture", "a gritty, heavily sharpened photo edit", "a rough painterly illustration"]),
     "device": (["a red arrow pointing at something", "a red circle highlighting part of the picture", "a hand-drawn red arrow"],
                ["a picture with no arrows or circles", "a clean picture with no annotations", "a plain picture"]),
     "busy": (["a busy, cluttered picture with many objects", "a crowded collage of many things"],

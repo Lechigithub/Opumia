@@ -241,7 +241,15 @@ master −12.5 LUFS, limiter, and up to three oversampled (4×) limiter passes a
   with its film's age-adjusted views; `nearest "<story>"` gives the twin recipes. **Idea check before pixels**
   (`tools/thumb/idea_blind.py`): our concepts as text cards among the channel's, one judge per packet (a judge shown
   several packets finds ours as the card that changes). Hand Uber: the boss-over-burning-logo idea passed (0 of 3,
-  8 %); clever metaphors (puppet strings, piggy-bank car) failed as "designed to a brief" — the channel is blunt. The blind test asks "could it pass as
+  8 %); clever metaphors (puppet strings, piggy-bank car) failed as "designed to a brief" — the channel is blunt.
+  **Judges cannot predict clicks** (`tools/thumb/click_validate.py`): on the channel's 36 films their click ratings did
+  not track age-adjusted views (Spearman +0.10 cards, +0.04 pictures) — never rank by them. **Self-improvement**
+  (`tools/thumb/verdicts.py`, `data/thumbs/`): every blind, quality, idea, crafts and likeness verdict is stored with its
+  tells; a picture that passed every automated check and failed blind is a miss the suite refuses (`thumb-misses`)
+  until a check explains it; `tells` ranks what still needs a measure; `benchmark` per film; every generation is logged
+  with its prompt (`prompts.jsonl`). **In the packaging agent** (`packages/agents/src/thumb-gates.ts`): no render before
+  the concept passed `idea_check`; no submit unless the crafts and channel-likeness pass; its blind test never holds a
+  same-subject thumbnail. The generation prompt no longer says "photographic" (it made the AI-smooth face). The blind test asks "could it pass as
   theirs?"; the quality judge asks "is it as well made?" — ours among the channel's nearest thumbnails, rated craft by
   craft; pass = overall within 0.5 and no craft 2+ under by a majority (hand Uber's composite passed blind at 22 % and
   was still well below the channel's craft).

@@ -17,7 +17,7 @@
  * read from the environment at call time, sent only in the Authorization header, and never logged.
  */
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -131,7 +131,9 @@ export function generationPrompt(o: { prompt: string; person?: string; words: st
     o.person ? `The person is ${o.person}, exactly as in the reference images: keep their face, skin tone, features, hair and build unchanged. Do not lighten, darken or recolour their skin; do not change their hair.` : "",
     o.words.length ? `The only text in the image is: ${o.words.map((w) => `"${w}"`).join(", ")}, spelled exactly. No other words, letters, captions or titles.` : "No text, letters, captions or titles anywhere in the image.",
     "Real logos and emblems appear only as in the reference images; never invent a logo, emblem or brand mark.",
-    "Photographic, sharp, saturated, a YouTube business-documentary thumbnail.",
+    // not "photographic": hand Uber's generated thumbnail was picked out 3 of 3 as "photoreal, AI-smooth" (2026-12-02);
+    // the channel's heroes are painted — heavy retouch, visible texture and grain, HDR crunch, graphic contrast
+    "A painted, heavily retouched digital illustration in the style of a YouTube business-documentary thumbnail: visible skin texture and grain, crunchy HDR detail, graphic contrast and saturated colour; not a smooth, clean, photoreal render.",
     o.aspect === "9:16" ? "Vertical frame; keep every word in the top third, nothing important in the bottom fifth or the right tenth." : "Wide 16:9 frame.",
   ].filter(Boolean);
   return `${o.prompt.trim()}\n\n${rules.join(" ")}`;
@@ -189,6 +191,12 @@ export async function paidGeneration(gen: ImageGenerator, r: GenerateRequest, lo
     return { ok: false, why: `generation failed: ${String((e as Error).message ?? e).slice(0, 240)}` };
   }
   recordExternal("publish.generate", `${gen.provider.toLowerCase()}:${HIGGSFIELD_MODEL()}`, res.files.length, res.usd);
+  // the prompt library: every generation with its prompt and files; its outcomes join it by file in data/thumbs/verdicts.jsonl
+  try {
+    const dir = path.join(process.cwd(), "data", "thumbs");
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(path.join(dir, "prompts.jsonl"), JSON.stringify({ at: new Date().toISOString().slice(0, 19), provider: gen.provider, model: HIGGSFIELD_MODEL(), prompt: r.prompt, aspect: r.aspect, refs: r.refs, files: res.files, usd: res.usd }) + "\n");
+  } catch { /* the library is a record, never a reason to lose a paid generation */ }
   log(`    generated ${res.files.length} image(s) with ${gen.model} ($${res.usd.toFixed(2)})`);
   return { ok: true, result: res };
 }

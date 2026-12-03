@@ -2,7 +2,7 @@
 metadata, shuffled letters), for judges with no API key. The same rule as the film's blind check: ours passes when it is
 not the first pick of a majority of the judges and their median probability on it is below 50 % (chance 1 in 6).
 
-  python -I tools/thumb/thumb_blind.py build <ours.jpg> <out_dir> [--seed N]     → packet (JUDGE.md + A–F.jpg) + key.json beside it
+  python -I tools/thumb/thumb_blind.py build <ours.jpg> <out_dir> [--seed N] [--exclude uber,kalanick]     → packet (JUDGE.md + A–F.jpg) + key.json beside it
   python -I tools/thumb/thumb_blind.py score <key.json> <answer1> <answer2> <answer3>
 """
 import glob, json, os, random, re, sys
@@ -21,9 +21,16 @@ End with exactly one JSON object:
 """
 
 
+EXCLUDE = ""
+
+
 def build(ours, out, seed):
     rnd = random.Random(seed)
     real = sorted(glob.glob(os.path.join(ROOT, "Reference", "MagnatesMedia", "*", "thumbnail.jpg")))
+    # never the channel's own thumbnail of the same subject: judges then compare two Ubers and read ours as the remake
+    # (2026-12-02, hand Uber v8: the channel's Uber thumbnail sat beside ours). --exclude "uber,kalanick"
+    ex = [w.strip().lower() for w in (os.environ.get("THUMB_BLIND_EXCLUDE") or EXCLUDE).split(",") if w.strip()]
+    real = [p for p in real if not any(w in p.lower() for w in ex)]
     pick = rnd.sample(real, 5)
     items = [("ours", ours)] + [("real", p) for p in pick]
     rnd.shuffle(items)
@@ -46,6 +53,8 @@ def score(kf, answers):
         picks += j["pick"] == ours; ps.append(float(j["p"].get(ours, 0))); tells += j.get("tells", {}).get(ours, [])
     ps.sort(); med = ps[len(ps) // 2]
     ok = picks * 2 <= len(answers) and med < 50
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import verdicts
+    verdicts.record("blind", ok, {"picked": picks, "judges": len(answers), "median": med, "perJudge": ps}, file=os.path.join(ROOT, key["set"][ours]["file"]) if key["set"][ours].get("file") else None, tells=tells, packet=kf)
     print(f"{'BLIND PASSED' if ok else 'BLIND FAILED'} (thumbnail): {picks} of {len(answers)} judges picked ours first; median {med:.0f} % on ours (chance ≈ 17 %); on ours per judge {', '.join(f'{p:.0f} %' for p in ps)}")
     for t in tells: print(f"  - {t}")
     sys.exit(0 if ok else 2)
@@ -54,5 +63,6 @@ def score(kf, answers):
 if __name__ == "__main__":
     if sys.argv[1] == "build":
         seed = int(sys.argv[sys.argv.index("--seed") + 1]) if "--seed" in sys.argv else 7
+        if "--exclude" in sys.argv: EXCLUDE = sys.argv[sys.argv.index("--exclude") + 1]
         build(os.path.abspath(sys.argv[2]), sys.argv[3], seed)
     else: score(sys.argv[2], sys.argv[3:])

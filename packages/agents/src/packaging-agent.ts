@@ -20,6 +20,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { FactSheet, FilmDesignSystem, SceneElement, TimedScript } from "@opumia/contracts";
 import { craftIssues, designIssues, measureCraft, measureDesign, measureLook, run } from "@opumia/senses";
 import { loadTaste, scoreTaste } from "./taste.js";
+import { craftsCheck, ideaImposter, loadRecipes, recordVerdict, sameSubject, type RecipeCard } from "./thumb-gates.js";
 import { applyMoves, finishInPlace, polishThumbnail, type PolishMoves } from "./thumb-polish.js";
 import type { ChannelId } from "@opumia/contracts";
 import type { QualityBand } from "./quality-band.js";
@@ -398,6 +399,11 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
   let conceptRounds = 0;
   let studied = 0;
   const craft = o.craft ?? null;
+  // The channel's thumbnail recipes (tools/thumb/recipes.py): a concept is rendered only after it passed blind among them
+  const recipes = dataDir ? loadRecipes(dataDir, o.channel) : [];
+  const subject = [o.script.title];
+  const ideaChecks = new Map<string, { passed: boolean; spottedRuns: number; p: number; tells: string[] }>();
+  const film = path.basename(o.jobDir);
 
   const bandText = [
     `## This channel's thumbnails, measured on ${b.count} real ones`,
@@ -466,6 +472,9 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
   };
   /** The concept gates every render and generation passes: a critiqued concept, strong enough, telling the turn. */
   const conceptRefusal = (conceptId: string): string | null => {
+    // the blind idea check comes before the critic's score: a concept the channel's own ideas give away is never built
+    if (recipes.length && !ideaChecks.get(conceptId)?.passed)
+      return `NOT RENDERED: concept "${conceptId}" has not passed the blind idea check. Run idea_check on it (its recipe card among the channel's real ideas); ${[...ideaChecks.values()].filter((x) => x.passed).length} concept(s) passed so far.`;
     const best = Math.max(0, ...[...concepts.values()].map((c) => c.score?.total ?? 0));
     if (craft && best < 8 && conceptRounds < 3) return `NOT RENDERED: the best concept so far scores ${best}/10 (8 needed). Study more real ideas and propose better concepts first (round ${conceptRounds + 1} of 3) — fused, instant, surprising.`;
     if (craft && !concepts.has(conceptId)) return `NOT RENDERED: conceptId "${conceptId}" is not a critiqued concept. Propose concepts first (propose_concepts) and build one of the best.`;
@@ -531,6 +540,31 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
         for (const c of list) concepts.set(c.id, { ...c, score: r.scores.find((s) => s.id === c.id) });
         log(`    concepts round ${conceptRounds}: best ${r.best.join(", ")} (${r.scores.slice(0, 3).map((s) => `${s.id} ${s.total}`).join(", ")})`);
         return `SCORES (fused ×1.5, instant, surprise, tells the turn ×1.5, channel ×1.5, makeable → total of 10; a concept that tells only the topic (turn < 6) is not built):\n${r.scores.map((s) => `[${s.id}] ${s.total} — fused ${s.fused}, instant ${s.instant}, surprise ${s.surprise}, tells the turn ${s.story}, channel ${s.channel}, makeable ${s.makeable}; nearest: ${s.nearest}; to make it stronger: ${s.note}`).join("\n")}\nBUILD: ${r.best.join(", ")}. Gather the pictures these need, then render with conceptId.`;
+      },
+    },
+    {
+      name: "idea_check",
+      description: "The blind idea check, before any render: your concept written as a recipe card (the same form the channel's real thumbnails are described in) is hidden among the channel's real ideas, three times with different ones, never one about the same subject; a judge picks the imitation. Passed = picked out at most once and the median probability on it under 50 %. The channel's ideas are blunt (brand + symbol + spectacle); a clever metaphor reads as 'designed to a brief'.",
+      schema: z.object({
+        conceptId: z.string(),
+        card: z.object({
+          title: z.string().describe("the title it goes with"), recognisable: z.string(), twist_symbol: z.string(), idea_in_one_line: z.string(), title_vs_picture: z.string(),
+          hero: z.object({ kind: z.enum(["real_person", "character", "object", "logo", "none"]), who_or_what: z.string(), expression: z.string(), share_of_frame: z.enum(["small", "medium", "large", "huge"]), position: z.enum(["left", "centre", "right"]) }),
+          logo: z.object({ present: z.boolean(), treatment: z.string() }), lettering: z.object({ words: z.string(), treatment: z.string() }),
+          world: z.string(), props: z.array(z.string()), devices: z.array(z.string()), palette: z.string(),
+        }),
+      }),
+      run: async (i: { conceptId: string; card: RecipeCard }) => {
+        if (!recipes.length) return "no recipe book for this channel (tools/thumb/recipes.py) — the idea check cannot run";
+        const runs = await Promise.all([0, 1, 2].map((k) => ideaImposter({ channel: o.channel, ours: i.card, recipes, subject, seed: ideaChecks.size * 3 + k + 1 })));
+        const spotted = runs.filter((r) => r.spotted).length;
+        const ps = runs.map((r) => r.p).sort((a, b) => a - b), med = ps[1] ?? 0;
+        const passed = spotted <= 1 && med < 0.5;
+        const tells = [...new Set(runs.flatMap((r) => r.tells))].slice(0, 6);
+        ideaChecks.set(i.conceptId, { passed, spottedRuns: spotted, p: med, tells });
+        if (dataDir) recordVerdict(dataDir, { gate: "idea", passed, numbers: { picked: spotted, judges: 3, median: Math.round(med * 100) }, concept: i.conceptId, film, tells });
+        log(`    idea ${i.conceptId}: picked out ${spotted}/3 (median ${Math.round(med * 100)} %)`);
+        return `${passed ? "PASSED" : "PICKED OUT"} — ${spotted} of 3 judges picked it as the imitation (median ${Math.round(med * 100)} %).${tells.length ? `\nWhat gave it away:\n${tells.map((x) => `- ${x}`).join("\n")}` : ""}`;
       },
     },
     {
@@ -889,7 +923,8 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
         const r = renders.find((x) => x.id === i.id);
         if (!r) return `no render ${i.id}`;
         // Hidden among all the channel's thumbnails: since 2026-11-29 we may make every kind (generated or composited).
-        const pool = [...b.items].sort((x, y) => (y.views ?? 0) - (x.views ?? 0));
+        // never the channel's own thumbnail of the same subject (two Ubers side by side make ours read as the remake)
+        const pool = [...b.items].filter((x) => !sameSubject(x.title, subject)).sort((x, y) => (y.views ?? 0) - (x.views ?? 0));
         const runs = await Promise.all(
           [0, 1, 2].map(async (k) => {
             const round = imposterRound * 3 + k;
@@ -903,6 +938,7 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
         const conf = spotted.length ? spotted.reduce((t, x) => t + x.confidence, 0) / runs.length : 0;
         const tells = [...new Set(spotted.flatMap((t) => t.tells))].slice(0, 8);
         r.imposter = { spotted: spotted.length >= 2, confidence: Math.round(conf * 100) / 100, tells, runs: runs.length, spottedRuns: spotted.length };
+        if (dataDir) recordVerdict(dataDir, { gate: "blind", passed: spotted.length < 2, numbers: { picked: spotted.length, judges: runs.length, median: Math.round(conf * 100) }, file: r.file, film, tells });
         log(`    imposter ${r.id}: picked out ${spotted.length}/3 (avg ${conf.toFixed(2)})`);
         return `${spotted.length >= 2 ? "PICKED OUT" : "PASSED"} — picked out as the imitation in ${spotted.length} of 3 blind tests (average confidence ${conf.toFixed(2)}).${tells.length ? `\nWhat gave it away:\n${tells.map((x) => `- ${x}`).join("\n")}` : ""}`;
       },
@@ -951,6 +987,12 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
           const cw = content(texts);
           if (cw.length && cw.filter((w) => tw.has(w)).length / cw.length >= 0.6) refuse.push(`the thumbnail words "${texts}" repeat this title`);
           if (block.length) refuse.push(`blocking: ${block.map((x) => x.detail).join(" | ")}`);
+          // every measured craft and the calibrated channel-likeness, on the exact file submitted
+          if (dataDir) {
+            const cv = craftsCheck(r.file);
+            if ("error" in cv) refuse.push(`the crafts check could not run: ${cv.error}`);
+            else if (!cv.pass) refuse.push(`crafts: ${cv.channelLikeness !== null && cv.likenessBar !== null && cv.channelLikeness < cv.likenessBar ? `channel-likeness ${cv.channelLikeness.toFixed(2)} under the bar ${cv.likenessBar.toFixed(2)}${cv.pulledDownBy.length ? ` (pulled down by ${cv.pulledDownBy.join(", ")})` : ""}; ` : ""}${cv.extreme.length ? `beyond the channel's whole range: ${cv.extreme.join(", ")}; ` : ""}outside its band: ${cv.outside.join(", ") || "—"}`);
+          }
           const soft = r.issues.filter((x) => !BLOCKERS.has(x.kind));
           // Keep working while it is below the channel's level: at least seven renders and two different concepts
           // before a thumbnail that the critique scores under 7, calls a collage, or the blind test picks out may be submitted.
