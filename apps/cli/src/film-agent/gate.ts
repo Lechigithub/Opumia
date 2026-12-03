@@ -148,7 +148,8 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
     const { craftsOfFilm } = await import("./compare-check.js");
     const c = craftsOfFilm(o.root, film);
     add("crafts", c.pass, c.detail);
-    const { integrityOfFilm, seenInMotion } = await import("./compare-check.js");
+    const { integrityOfFilm, seenInMotion, musicLevelOfFilm } = await import("./compare-check.js");
+    { const m = musicLevelOfFilm(o.root, film); add("music_level", m.pass, m.detail); }
     for (const c of seenInMotion(o.root, film)) add(c.id, c.pass, c.detail);
     const i = integrityOfFilm(o.root, film);
     add("integrity", i.pass, i.detail);

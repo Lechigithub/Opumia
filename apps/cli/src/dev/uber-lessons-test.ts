@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { effectGain, effectKind, EFFECT_LEVEL, isHit, levels, MUSIC_UNDER_VOICE, underVoice } from "../film-agent/levels.js";
+import { bedOffsets, effectGain, effectKind, sectionRide, EFFECT_LEVEL, isHit, levels, MUSIC_UNDER_VOICE, underVoice } from "../film-agent/levels.js";
 import { verdictOf } from "../film-agent/compare-check.js";
 import { sampleTimes } from "../film-agent/sample-times.js";
 import { cutSheets, lookedAtAll } from "../film-agent/blind.js";
@@ -24,7 +24,21 @@ export function uberLessons(): string[] {
     want(Math.abs(u - 12) < 0.5, `music 12 dB under the voice read as ${u.toFixed(1)}`);
     want(MUSIC_UNDER_VOICE >= 19, "the music's target is louder than the channel's typical film");
     const mix = readFileSync("apps/cli/src/film-agent/mix.ts", "utf8");
-    want(/MUSIC_UNDER_VOICE/.test(mix) && /volume=\$\{cueGain\(c\)\}dB/.test(mix), "the mix does not set the music's and the effects' levels itself");
+    // one track 10 dB too loud, the rest right: that track alone is moved (the average over the film would have passed)
+    const voice = Array.from({ length: 1800 }, (_, i) => (i % 40 < 32 ? -16 : -70)), bed = voice.map((_, i) => (i >= 600 && i < 1200 ? -26 : -36));
+    const off = bedOffsets(voice, bed, [{ from: 0, to: 60, balance: 0 }, { from: 60, to: 120, balance: 0 }, { from: 120, to: 180, balance: 0 }]);
+    want(Math.abs(off[0]! - 0.1) < 0.2 && Math.abs(off[1]! + 9.9) < 0.2 && Math.abs(off[2]! - 0.1) < 0.2, `tracks moved by ${off.map((x) => x.toFixed(1)).join(", ")} dB (want 0, -10, 0)`);
+    want(Math.abs(bedOffsets(voice, bed, [{ from: 0, to: 60, balance: 2 }, { from: 120, to: 180, balance: 2 }])[0]! - 0.1) < 0.2, "asking every track for more made the whole film louder");
+    // a track under no speech at all is still set, and a loud passage inside a track is ridden down, a right one never
+    want(Math.abs(bedOffsets(voice.map((v, i) => (i < 600 ? -70 : v)), bed, [{ from: 0, to: 60, balance: 0 }])[0]! - 0.1) < 0.3, "a track with no speech over it was not measured");
+    const ride = sectionRide(voice, bed);
+    want(ride[900]! < -5 && Math.abs(ride[200]!) < 0.1, `a loud passage was ridden by ${ride[900]?.toFixed(1)} dB, a right one by ${ride[200]?.toFixed(1)}`);
+    const ml = spawnSync(PY, ["-I", "-c", `import sys; sys.path.insert(0, "tools/referee"); import music_level as M
+v = [-16 if i % 40 < 32 else -70 for i in range(3000)]
+print(M.verdict(v, [-36] * 3000)["pass"], M.verdict(v, [-31] * 3000)["pass"], M.verdict(v, [-26 if 900 <= i < 1500 else -38 for i in range(3000)])["pass"])`], { encoding: "utf8" });
+    want((ml.stdout ?? "").trim() === "True False False", `the finished film's music check: ${(ml.stdout || ml.stderr || "").trim().slice(-160)} (want right passes, 15 dB fails, one loud minute fails)`);
+    want(/musicLevelOfFilm/.test(readFileSync("apps/cli/src/film-agent/gate.ts", "utf8")) && !/\bduck\?:/.test(mix), "the gate does not measure the music, or the mix can still lift it");
+    want(/bedOffsets/.test(mix) && /volume=\$\{cueGain\(c\)\}dB/.test(mix), "the mix does not set the music's and the effects' levels itself");
     // a metal hit asked for at -6 dB plays at its kind's level, never 11 dB over it
     const g = effectGain({ kind: "texture", peakDb: -12, speechDb: -16, askedDb: -6 });
     want(g === Math.round((-16 + EFFECT_LEVEL.texture! + 12 + 3) * 10) / 10, `an effect asked too loud played at ${g} dB`);

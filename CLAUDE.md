@@ -208,7 +208,7 @@ never a guess of it (the first broken-signal detector, built to a guess, found 0
 
 ### The mix (`mix.ts`)
 Voice through the broadcast chain at −16 LUFS; room tone 27 dB under it; beds **not ducked** (the channels duck
-0.2 dB), **19.9 dB under the voice, measured and corrected by the mix itself** (`levels.ts`; a film's `gainDb` only balances its beds, hand Uber's +4 dB made the posted film's music too loud); every effect at the channel's level for its kind (± 3 dB); the bed **carries the narrator's pauses**:
+0.2 dB), **19.9 dB under the voice, each track measured and set by the mix itself** (`levels.ts`; a film's `gainDb` only balances its tracks ± 2 dB against each other, a passage closer than 4 dB over the level is ridden down; hand Uber's +4 dB on every bed made the posted film's music too loud), and the gate measures the finished film however its sound was made (`music_level.py`: ≥ 17.5 dB over the film, no 30 s under 12); every effect at the channel's level for its kind (± 3 dB); the bed **carries the narrator's pauses**:
 unchanged under speech, lifted 6 dB in every pause of 0.2 s or more (eased over 120 ms), applied sample by sample in
 code (ffmpeg's `amultiply` silenced the music in 3 runs of 5); **no automatic drop-outs** (only marked ones — dropping
 the bed in every pause made the film stop dead at each line); cues and drop-outs from `mix.json`; the mix measures

@@ -12,7 +12,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { coverPath } from "./plan.js";
-import { effectGain, effectKind, levels, MUSIC_UNDER_VOICE, speech, underVoice } from "./levels.js";
+import { BALANCE, bedOffsets, effectGain, effectKind, levels, sectionRide, speech, underVoice } from "./levels.js";
 
 const ROOT = process.env.OPUMIA_ROOT ?? process.cwd();
 const job = path.resolve(process.argv[2]!);
@@ -49,7 +49,7 @@ const chained = path.join(job, "voice-chain.wav");
 // ours 3.8 (crafts.py emphasis, hand Uber 2026-12-01) — evened by a slow-release compressor; timing and pace untouched
 execFileSync("ffmpeg", ["-v", "error", "-y", "-i", voice, "-af", "aresample=48000,aformat=channel_layouts=stereo,highpass=f=70,equalizer=f=160:t=q:w=1.0:g=2,equalizer=f=380:t=q:w=1.4:g=-2,equalizer=f=3200:t=q:w=1.2:g=1.5,deesser=i=0.35:m=0.5:f=0.5,acompressor=threshold=-24dB:ratio=2.2:attack=20:release=250:makeup=2,acompressor=threshold=-12dB:ratio=4:attack=3:release=60:makeup=1,acompressor=threshold=-30dB:ratio=3:attack=5:release=200:makeup=3,highshelf=f=11000:g=1,aecho=1:1:31|53:0.14|0.09,aecho=1:1:23|41:0.12|0.08", "-c:a", "pcm_s24le", chained]);
 const vGain = VOICE - lufs(chained);
-const report: { musicUnderVoice?: number; bedCorrectionDb?: number; effects: Record<string, { kind: string; gainDb: number; askedDb?: number; plays: number }> } = { effects: {} };
+const report: { musicUnderVoice?: number; tracks?: Array<{ from: number; correctedDb: number }>; effects: Record<string, { kind: string; gainDb: number; askedDb?: number; plays: number }> } = { effects: {} };
 // room tone: measured on five MagnatesMedia films, the quietest 1 % of the sound sits 21–33 dB under the speech; a dry
 // voice on digital silence reads as synthetic — filtered brown noise ≈ 27 dB under the voice across the whole film
 const voiceLen = Number(spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", chained], { encoding: "utf8" }).stdout.trim() || 60);
@@ -59,16 +59,17 @@ const tGain = VOICE - TONE_UNDER - lufs(tone);
 const ins: string[] = ["-i", chained, "-i", tone];
 const fl: string[] = [`[0:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${vGain.toFixed(2)}dB[v]`, `[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${tGain.toFixed(2)}dB,afade=t=in:d=0.4[tone]`];
 const beds: string[] = [];
-const bedIns: string[] = [], bedFl: string[] = [];
+const bedIns: string[] = [], bedSpec: Array<{ from: number; to: number; g: number; len: number; ms: number; balance: number }> = [];
+// every bed's own gain, plus what its measured level was off by (bedFix)
+const bedFix: number[] = [];
+const bedGraph = () => bedSpec.map((b, i) => `[${i}:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${(b.g + (bedFix[i] ?? 0)).toFixed(2)}dB,afade=t=in:d=0.8,afade=t=out:st=${Math.max(0, b.len - 1.2).toFixed(2)}:d=1.2,adelay=${b.ms}|${b.ms}[b${i}]`);
 for (const [i, b] of (spec.beds ?? []).entries()) {
   const f = abs(b.file);
   const len = Math.max(0.5, b.to - b.from);
   const bl = lufs(f, ["-ss", String(b.inS ?? 0), "-t", String(len)]);
   const target = VOICE - (b.from < COLD ? UNDER_COLD : UNDER_BODY);
-  const g = target - bl + (b.gainDb ?? 0);
   bedIns.push("-ss", String(b.inS ?? 0), "-t", String(len), "-i", f);
-  const ms = Math.round(b.from * 1000);
-  bedFl.push(`[${i}:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${g.toFixed(2)}dB,afade=t=in:d=0.8,afade=t=out:st=${Math.max(0, len - 1.2).toFixed(2)}:d=1.2,adelay=${ms}|${ms}[b${i}]`);
+  bedSpec.push({ from: b.from, to: b.to, g: target - bl, len, ms: Math.round(b.from * 1000), balance: Math.max(-BALANCE, Math.min(BALANCE, b.gainDb ?? 0)) });
   beds.push(`[b${i}]`);
 }
 let bedOut = "";
@@ -76,9 +77,9 @@ if (beds.length) {
   // the bed carries the narrator's pauses: unchanged under speech, lifted in every pause of 0.2 s or more, eased over
   // 120 ms (the channel's sound falls 18 dB under its speech ~1 time a minute; hand Uber's bed, held 20 dB under the voice,
   // left 5.3 near-silent pauses a minute — "a sharp pause, then a jump"). From the narration's own audio, not word times.
-  const swell = (spec as { swellDb?: number }).swellDb ?? 6;
+  const swell = Math.max(0, Math.min(6, (spec as { swellDb?: number }).swellDb ?? 6));  // never more: it would lift the music past its measured level
   let swellIn = "";
-  if (swell > 0) {
+  {
     // decoded whole or not at all: a short or empty decode (seen once right after a render) made an empty curve and
     // multiplying the beds by it silenced the music — the pause check caught it; the mix now refuses instead
     const decode = () => (spawnSync("ffmpeg", ["-v", "error", "-i", voice, "-ac", "1", "-ar", "1000", "-f", "f32le", "-"], { maxBuffer: 1 << 28 }).stdout as Buffer | null) ?? Buffer.alloc(0);
@@ -106,31 +107,39 @@ if (beds.length) {
     // not deterministic; the pause check caught every one). The beds are rendered to a stem, multiplied here sample by
     // sample, and the swelled stem enters the mix as one input.
     const stem = path.join(job, "bed-stem.f32"), swelled = path.join(job, "bed-swelled.f32");
-    execFileSync("ffmpeg", ["-v", "error", "-y", ...bedIns, "-filter_complex", [...bedFl, `${beds.join("")}amix=inputs=${beds.length}:normalize=0:duration=longest[bs]`].join(";"), "-map", "[bs]", "-ac", "2", "-ar", "48000", "-f", "f32le", stem], { maxBuffer: 1 << 26 });
+    const render = () => execFileSync("ffmpeg", ["-v", "error", "-y", ...bedIns, "-filter_complex", [...bedGraph(), `${beds.join("")}amix=inputs=${beds.length}:normalize=0:duration=longest[bs]`].join(";"), "-map", "[bs]", "-ac", "2", "-ar", "48000", "-f", "f32le", stem], { maxBuffer: 1 << 26 });
+    // each track is measured under the voice on its own and set to the channel's typical level (levels.ts): corrected
+    // together, one track 10 dB too loud passed as a good average (2026-12-03); a film's gainDb balances ± 2 dB
+    const vLev = levels(chained, { highpass: true }).map((x) => x + vGain), bedIn = ["-f", "f32le", "-ar", "48000", "-ac", "2"];
+    for (let pass = 0; pass < 2; pass++) {
+      render();
+      const bl = levels(stem, { in: bedIn, highpass: true });
+      const off = bedOffsets(vLev, bl, bedSpec);
+      if (off.some((x) => !Number.isFinite(x))) throw new Error("mix: a music track's level could not be measured — not mixing");
+      off.forEach((x, i) => { bedFix[i] = (bedFix[i] ?? 0) + x; });
+      if (off.every((x) => Math.abs(x) < 0.3)) break;
+      if (pass === 1) render();
+    }
     const sb = readFileSync(stem), sx = new Float32Array(sb.buffer, sb.byteOffset, Math.floor(sb.length / 4));
     const frames = sx.length / 2;
     for (let n = 0; n < frames; n++) { const e = env[Math.min(env.length - 1, Math.floor(n / 48))]!; sx[2 * n] = sx[2 * n]! * e; sx[2 * n + 1] = sx[2 * n + 1]! * e; }
     const write = () => writeFileSync(swelled, Buffer.from(sx.buffer, sx.byteOffset, sx.length * 4));
     write();
-    // the music's level under the voice is measured and corrected to the channel's typical one (levels.ts): a film's
-    // gainDb balances its beds, it can never make the music louder under the narrator (hand Uber: every bed +4 dB)
+    // and no passage inside a track (a crescendo, a drop) may come closer to the voice than SECTION_CLOSER allows: it is
+    // ridden down slowly, over seconds
     {
-      const v = levels(chained, { highpass: true }).map((x) => x + vGain);
-      const bedIn = ["-f", "f32le", "-ar", "48000", "-ac", "2"], off = underVoice(v, levels(swelled, { in: bedIn, highpass: true })) - MUSIC_UNDER_VOICE;
-      if (!Number.isFinite(off)) throw new Error("mix: the music's level under the voice could not be measured — not mixing");
-      const g = 10 ** (off / 20);
-      for (let i = 0; i < sx.length; i++) sx[i] = sx[i]! * g;
+      const ride = sectionRide(vLev, levels(swelled, { in: bedIn, highpass: true }));
+      for (let i = 0; i < sx.length; i++) { const p = i / 2 / 4800, k = Math.min(ride.length - 1, Math.floor(p)), k2 = Math.min(ride.length - 1, k + 1); sx[i] = sx[i]! * 10 ** ((ride[k]! + (ride[k2]! - ride[k]!) * (p - k)) / 20); }
       write();
-      report.bedCorrectionDb = Math.round(off * 10) / 10;
-      report.musicUnderVoice = Math.round(underVoice(v, levels(swelled, { in: bedIn, highpass: true })) * 10) / 10;
-      console.log(`music ${report.musicUnderVoice} dB under the voice (the channel's typical level; corrected by ${report.bedCorrectionDb} dB)`);
+      report.tracks = bedSpec.map((b, i) => ({ from: b.from, correctedDb: Math.round(bedFix[i]! * 10) / 10 }));
+      report.musicUnderVoice = Math.round(underVoice(vLev, levels(swelled, { in: bedIn, highpass: true })) * 10) / 10;
+      console.log(`music ${report.musicUnderVoice} dB under the voice; tracks moved by ${report.tracks.map((t) => t.correctedDb).join(", ")} dB; ${ride.filter((x) => x < -0.5).length / 10} s ridden down`);
     }
     writeFileSync(path.join(job, "bed-swell.f32"), Buffer.from(env.buffer));
     ins.push("-f", "f32le", "-ar", "48000", "-ac", "2", "-i", swelled);
     swellIn = `[${ins.filter((t) => t === "-i").length - 1}:a]`;
   }
-  if (swellIn) fl.push(`${swellIn}aformat=sample_rates=48000:channel_layouts=stereo[bedraw]`);
-  else { const base0 = ins.filter((t) => t === "-i").length; ins.push(...bedIns); fl.push(...bedFl.map((x) => x.replace(/^\[(\d+):a\]/, (_, k) => `[${Number(k) + base0}:a]`)), `${beds.join("")}amix=inputs=${beds.length}:normalize=0:duration=longest[bedraw]`); }
+  fl.push(`${swellIn}aformat=sample_rates=48000:channel_layouts=stereo[bedraw]`);
   // the music drops out in the narration's pauses as well as at the marked moments: the channel's bed is gone 34 times
   // a minute (its films 18–46) and present 92 % of the time; ours, held under every word, 13 and 99.9 % (compare,
   // hand Uber 2026-12-01). Pauses of 0.25 s or more between words, from the word times.
@@ -172,20 +181,6 @@ for (const [i, c] of (spec.cues ?? []).entries()) {
   const ms = Math.max(0, Math.round(c.t * 1000));  // a cue before 0 s (a whoosh leading the first shot) never breaks the mix
   fl.push(`[${base + i}:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${cueGain(c)}dB,adelay=${ms}|${ms}[s${i}]`);
   cues.push(`[s${i}]`);
-}
-// optional: the bed comes up where the voice stops (mix.json "duck": dB lift into the gaps). The channel's bed sits a
-// median 4.2 dB higher between lines than under them (compare: "bed ducking under the voice", 0.84–9.54), ours 1.9 with
-// a bed that never moves (bed movement 5.1 against 6.2–7.9, hand Uber 2026-12-01). A voice-keyed compressor on the bed,
-// slow enough not to pump (the sound referee judges it), the bed raised by the same lift so it sits where it did under words:
-// NOT USED (hand Uber, 2026-12-01): over three mixes the measures read a voice-keyed bed inconsistently (Demucs: voice
-// over bed 27.9, 32.6, 33.4 dB; bed presence 0.99 then 0.68) — the plain bed measured steadier, so the lift stays off
-// until it is proven on a channel film's own stems.
-const duck = (spec as { duck?: number }).duck ?? 0;
-if (bedOut && duck > 0) {
-  fl[0] = fl[0]!.replace(/\[v\]$/, "[vfull]");
-  fl.push("[vfull]asplit=2[v][vkey]");
-  fl.push(`${bedOut}volume=${duck.toFixed(1)}dB[bedlift]`, `[bedlift][vkey]sidechaincompress=threshold=0.02:ratio=${Math.min(8, 1 + duck / 2).toFixed(1)}:attack=40:release=420:knee=4:makeup=1[bedduck]`);
-  bedOut = "[bedduck]";
 }
 fl.push(`[v][tone]${bedOut}${cues.join("")}amix=inputs=${2 + (bedOut ? 1 : 0) + cues.length}:normalize=0:duration=longest[m]`);
 writeFileSync(path.join(job, "mix.report.json"), JSON.stringify(report, null, 1));

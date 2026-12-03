@@ -1,8 +1,8 @@
 // Music and effect levels the channel's way, set by the mix itself and never by a film (owner, 2026-12-03, hand Uber: the
 // music too loud, one metal hit loud and repeated all through the film). Both came from chasing a measure: the beds were
 // raised 4 dB over a level that was already right because one reading called them quiet, and one effect was pushed up
-// 11–13 dB because a check counted too few "hits". So: the music's level under the voice is closed-loop (measured, then
-// corrected to the channel's typical level — a film's gainDb only balances its beds against each other), each effect plays
+// 11–13 dB because a check counted too few "hits". So: the music's level under the voice is closed-loop (each track
+// measured, then set to the channel's typical level — a film's gainDb only balances its tracks, ± BALANCE), each effect plays
 // at the channel's level for its kind, and how often effects play is limited on the source (scene-rules.ts).
 import { spawnSync } from "node:child_process";
 
@@ -52,4 +52,34 @@ export function underVoice(voice: ArrayLike<number>, bed: ArrayLike<number>): nu
   const { on } = speech(voice), d: number[] = [];
   for (let i = 0; i < Math.min(voice.length, bed.length); i++) if (on[i] && bed[i]! > -90) d.push(voice[i]! - bed[i]!);
   return d.length ? pct(d, 0.5) : NaN;
+}
+
+/** How far a film may move one track from the level (dB), and how much closer to the voice a passage may come. */
+export const BALANCE = 2, SECTION_CLOSER = 4;
+/** What each track must move by (dB) to sit at its level under the voice, measured over the speech it plays under. */
+export function bedOffsets(voice: ArrayLike<number>, bed: ArrayLike<number>, tracks: Array<{ from: number; to: number; balance: number }>): number[] {
+  const { on, db } = speech(voice), n = Math.min(voice.length, bed.length);
+  // balance is between tracks: +2 asked of every track is no balance, and made a whole film 2 dB louder (2026-12-03)
+  const len = tracks.map((t) => Math.max(0.1, t.to - t.from)), mean = tracks.reduce((s, t, i) => s + t.balance * len[i]!, 0) / len.reduce((a, b) => a + b, 0);
+  return tracks.map((t, k) => {
+    // where only this track plays: its crossfades with its neighbours are left out when it is long enough
+    const a0 = Math.max(t.from, tracks[k - 1]?.to ?? t.from) + 1, b0 = Math.min(t.to, tracks[k + 1]?.from ?? t.to) - 1, [a, b] = b0 - a0 > 3 ? [a0, b0] : [t.from, t.to];
+    const d: number[] = [], alone: number[] = [];
+    for (let i = Math.max(0, Math.round(a * 10)); i < Math.min(bed.length, Math.round(b * 10)); i++) if (bed[i]! > -90) { alone.push(db - bed[i]!); if (i < n && on[i]) d.push(voice[i]! - bed[i]!); }
+    // a track with (almost) no speech over it is set against how loud speech is in the film
+    const at = d.length >= 20 ? pct(d, 0.5) : alone.length ? pct(alone, 0.5) : NaN;
+    return at - (MUSIC_UNDER_VOICE - (t.balance - mean));
+  });
+}
+/** Gain (dB, ≤ 0, every 100 ms) that keeps any 15 s of music from coming closer than SECTION_CLOSER to the voice; eased over 4 s. */
+export function sectionRide(voice: ArrayLike<number>, bed: ArrayLike<number>): number[] {
+  const { on } = speech(voice), n = bed.length, raw = new Array<number>(n).fill(0);
+  for (let i = 0; i < n; i += 5) {
+    const d: number[] = [];
+    for (let k = Math.max(0, i - 75); k < Math.min(n, voice.length, i + 75); k++) if (on[k] && bed[k]! > -90) d.push(voice[k]! - bed[k]!);
+    const g = d.length >= 20 ? Math.min(0, pct(d, 0.5) - (MUSIC_UNDER_VOICE - SECTION_CLOSER)) : 0;
+    for (let k = i; k < Math.min(n, i + 5); k++) raw[k] = g;
+  }
+  const sum = [0]; for (const x of raw) sum.push(sum.at(-1)! + x);
+  return raw.map((_, i) => { const a = Math.max(0, i - 20), b = Math.min(n, i + 21); return (sum[b]! - sum[a]!) / (b - a); });
 }

@@ -74,3 +74,12 @@ export function seenInMotion(root: string, film: string): Array<{ id: string; pa
       : { id: "repeated_pictures", pass: p.pass, detail: `${Math.round((p.share ?? 0) * 100)} % of frames repeat an earlier picture (channel films this long ≤ ${Math.round((p.bar ?? 0) * 100)} %)${p.pass ? "" : `: ${(p.at as Array<[number, number]>).slice(0, 8).map(([a, b]) => `${a} s like ${b} s`).join(", ")} — new pictures for those lines`}` },
   ];
 }
+
+/** Gate: the music under the voice on the finished film itself, however its sound was made (tools/referee/music_level.py). */
+export function musicLevelOfFilm(root: string, film: string): { pass: boolean; detail: string } {
+  const r = spawnSync(PYBIN(), [path.join(root, "tools/referee/music_level.py"), film, "--json"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 24, timeout: 1_800_000 });
+  try {
+    const v = JSON.parse((r.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; median: number; loudest: number; at: Array<[number, number]>; bar: [number, number] };
+    return { pass: v.pass, detail: `music and effects ${v.median} dB under the voice (≥ ${v.bar[0]}), loudest 30 s ${v.loudest} (≥ ${v.bar[1]})${v.pass ? "" : `${v.at?.length ? ` from ${v.at.slice(0, 6).map((x) => x[0]).join(", ")} s` : ""} — mix it with film-tools mix, which sets the level`}` };
+  } catch { return { pass: false, detail: `the music's level could not be measured: ${(r.stderr ?? "").split("\n").slice(-2).join(" ").slice(0, 200)}` }; }
+}
