@@ -78,8 +78,12 @@ if os.path.exists(ml):
     # a learned gate must not be a topic detector: it may gate only once it was checked against other channels
     if j.get("gate") and not j.get("otherChannelsPass", 1.0) < 0.5:
         fail.append("made_like is a gate without proof that it fails most other channels' thumbnails (it learned the Uber topic, 2026-12-02)")
-# 6. a name half touched by the hero is reported; whole, or really behind, is not a fault
-import assemble as As
-w = Image.new("L", (400, 200)); w.paste(255, (100, 50, 300, 100)); h0 = Image.new("L", (400, 200)); h1 = h0.copy(); h1.paste(255, (0, 0, 110, 200))
-if As.hidden(w, h0) != 0 or not 0.02 < As.hidden(w, h1) < 0.12: fail.append("assemble: a name the hero only touches is not seen")
+# 6. layers: the hero's magenta face becomes the real picture, in place, and nothing magenta is left; a hero without one is refused
+import layers as Ly
+from PIL import ImageDraw
+hero = Image.new("RGBA", (800, 450)); d = ImageDraw.Draw(hero); d.rectangle((300, 60, 500, 450), fill=(210, 150, 120, 255)); d.polygon([(560, 120), (660, 105), (680, 300), (580, 312)], fill=(255, 0, 255, 255))
+got = np.asarray(Ly.screen(hero, Image.new("RGB", (100, 200), (10, 200, 30)), 0)).astype(int)
+if abs(got[200, 620, 1] - 200) > 12 or ((got[..., 0] > 200) & (got[..., 2] > 200) & (got[..., 1] < 90) & (got[..., 3] > 200)).sum() > 30: fail.append("layers: the object's face was not replaced by the real picture")
+try: Ly.screen(Image.new("RGBA", (800, 450), (9, 9, 9, 255)), Image.new("RGB", (9, 9)), 0); fail.append("layers: a hero with no face to fill was accepted")
+except SystemExit: pass
 print(json.dumps({"failures": fail}))

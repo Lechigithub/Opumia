@@ -52,40 +52,29 @@ only current thumbnails; their numbers are the truth.
 
 - **One hero, huge.** Three in four fill more than a third of the frame with one thing; nearly half of those heroes are a real person,
   a third a character or mascot. The face is centred, cut off by the frame, **looking straight at you**, with one strong expression.
-- **The face is an airbrushed portrait**: real likeness, every pore and wrinkle drawn hard, glossy light, a thin coloured rim, sometimes
-  red or green eyes on a character (never on a real person's: their features stay theirs).
+- **The face is an airbrushed portrait**: real likeness, smooth skin with only the big creases, highlights burnt to white, deep shadows, sharp hair,
+  a thin light edge.
 - **The brand's real logo or sign is big behind the head**, split or partly covered by it, solid and lit like an object in the scene.
 - **The story's object is in the hero's hand or under their chin**: a bleeding card, a banana, a pill, a shoe, a light bulb.
-- **Green banded cash** piled along the bottom, fire or an explosion behind, blood on an object. Two or three of these, not all.
+- **Photographed green cash** heaped behind the shoulders, fire or an explosion behind, blood on the object. Two or three of these, not all.
 - **Loud, bright, several colours**: complementary colours edge to edge, hard local contrast over everything. Never one dark tone.
 - **Six in ten carry no words** beyond the logo. The rest have one to three ("DARK TRUTH", "THE TRUTH"), big and solid.
 - The film's twin: `recipes.py nearest "<story turn>"`. Copy how it is built, never its picture.
 
-## Both ways of failing (hand Uber, judged by people who knew nothing, 2026-12-03)
+## How to build one: layers, one generated image
 
-- **Fully generated monster**: passed small, picked out large by every judge: one seamless dark red render, no human hero, loose notes
-  instead of banded cash, a thin wordmark laid on top.
-- **Plain photo composite** (real face, split logo, cash, fire): passed small (0 of 3), picked out large (2 of 3): a flat cut-out with a glow
-  outline, a stock sunburst and flames, an ordinary smile, no object telling the story.
-- **What passed both tests** (1 of 6 judges picked it, quality 7 against the channel's 6): a painted hero generated from the real
-  photographs, holding the story's object, with the real name and the story's second picture set in afterwards for free.
-
-## One generation, planned whole
-
-Four rounds went into that picture; the first one's scene was already right. The rest were lost because the name's place was decided after
-the picture existed, and to a likeness stricter than the channel's. So before any paid image, write down:
-1. **The blunt action that IS the twist**, done by the hero: the boss crushing a small car in his fist, cash bursting out (drivers earn less).
-2. **Where everything goes**: face at 0.4–0.6 of the width, eyes on the viewer, cold or intense, never a friendly smile; the hand with the
-   object on one side; **an empty wall above the hand wide enough for the whole name** (half the frame) and one behind the other shoulder.
-3. **The name**: short (up to 6 letters) stands whole with its own letter spacing, beside the hero (adidas, PUMA, Cane's). Only a long one
-   may run behind the head (Nintendo, WeWork). Never pull a short name apart: "U | ber" failed all three quality judges.
-4. **The second picture** for the other side, tinted into the wall: who pays for it (the driver at the wheel; PayPal's gangsters).
-Then generate ONE image (GPT Image 2.6, high, 2k) with the real photos as references. Cash seen from the side with plain bands, no badge, no
-plate, so nothing can be garbled. Style line that worked: "digital photo collage heavily painted over by a thumbnail artist: every pore and
-wrinkle drawn hard, crunchy HDR local contrast, over-sharpened, glossy; not a smooth cinematic render, not a film poster".
-`tools/thumb/assemble.py` sets the real name and the second picture in: no credits. Look at the result at full size and list every fault
-before anything else; fix it there. A second generation needs a fault assembling cannot fix. At most four images in all.
-**Likeness: clearly the same person (0.75).** The channel's own score 0.64–0.88. Never trade sharpness, expression or style for more.
+The channel builds in layers; it does not paint a scene. Everything of ours generated as one whole scene was picked out by blind judges at full
+size (a monster, a boss crushing a car); the first one built in layers was not (1 of 6, quality 7 against the channel's 5), on its first image.
+Use `generate_thumbnail` with `layers`:
+1. **Hero** (the only generated part): one face, square to the camera, centred, nearly the height of the frame, smooth skin burnt to white at the
+   highlights and black in the shadows. For a real person: the expression and angle their best front photo already has. Asking for another
+   expression is what loses the likeness (0.90 against 0.68–0.82).
+2. **Object**: a hand presents ONE simple thing beside the cheek, as evidence: a phone, a card, a pill, a diamond, a bulb. Never an action, never two.
+   Its face is filled with the real picture (the real logo on white).
+3. **Wall**: one real picture of the story's world (the drivers' traffic jam), one colour, bright behind the head, dark corners.
+4. **Money** behind the shoulders, never in front; red running down the object when the story is about harm.
+5. Nothing else. Then `build_check.py`: face height, centre, burnt highlights, smooth skin, dark corners, all inside the channel's newest 24.
+**Two images at most.** If the first is wrong, name the fault and fix the request; never polish a wrong build with finish.
 
 - A test small in a feed says nothing about full size. Both are required.
 - Clever metaphors read as "designed to a brief". The idea is blunt: brand, person, the one object of the twist.
@@ -169,48 +158,14 @@ explains it.
    **before** the pictures and words that must stay on top of it (polish never enlarges it over anything drawn
    earlier), and design your next render from the polished one.
    **Or generate it** (`generate_thumbnail`, GPT Image 2.6, when it is offered) — when the channel's idea for this
-   film is a scene no real picture shows. It is paid and counts against the film's spend limit (at most four images):
+   film is a scene no real picture shows. It is paid and counts against the film's spend limit (at most two images):
    write one prompt for the one fused idea, list the exact words (or none), send the real pictures it must follow as
    references (the real logo, the product), and for a real person send their verified frames as `person.slots`. Each
    image comes back measured like a render, with the person's likeness (≥ 0.75 or it cannot be submitted), and it is
    also a picture: if it faked a logo or emblem, composite the real one over it with `render_thumbnail`.
-   **When the hero is a real person, generate the whole picture from their real photo — never paste cut-outs on a
-   generated plate** (hand Uber, 2026-11-30, after four rejected rounds). Composites of real cut-outs on a generated
-   background always read as pasted: their light, grain and edges never match, and the channel's finish is one lit
-   picture (its "hyper-real" look is a single retouched image). What passed: GPT Image 2.6 with the person's sharp
-   real photograph (Wikimedia Commons or press, not an upscaled video frame) as the reference image, the whole scene
-   in one prompt, likeness 0.906, and nothing in it the generator must letter. The real wordmark and our words are
-   set on top afterwards. Six blind judgements among the channel's real thumbnails never picked it out (5–12 %
-   against 12.5 % chance). A thumbnail with no person (a brand icon, an object) may be built from real pictures as
-   before.
-   - **Choose the concept from the channel's own results, not from the pictures at hand.** Rank its thumbnails by
-     views (each reference film's `.info.json`; compare within an upload year, since older films have had longer to
-     collect views), find which archetype fits this story's turn (the founder grinning out of money: J.P. Morgan,
-     Ponzi; the brand icon turned villain: Tencent; the underdog's face: Louis Vuitton, Honda), and write two or
-     three concepts, one per fitting archetype.
-   - **Spec each concept element by element against its twins before any generation:** eyes on the viewer, the face
-     about 40 % of the height, the money or twist symbol lit as one mass along the frame edge, a background that
-     carries the story (the victims behind the villain, as Ponzi's little people), the brand's real mark large, one
-     sticker strip or 0–4 words.
-   **How to write the prompt so the reference's style comes out and slop cannot** (hand Uber, 2026-11-29: a
-   generated $20 came back with garbled micro-lettering; a "no text" line did not stop it, and repairing it after was
-   itself a slop job — prevention belongs in the prompt and the plan):
-   - **Design every text-bearing surface out of the scene.** A generator draws pseudo-letters on anything that would
-     carry print: money, signs, screens, labels, packaging, plates. Ask for those surfaces **plain and blank** (blank
-     cream paper where the banknote goes, a plain black phone screen, no signage, a background far enough out of
-     focus that no plate or sign is readable), then composite the real thing on them: the real banknote (public
-     domain), the real logo, real UI, our own typeset words. "No text" lines are kept as a backstop, never relied on.
-   - **Write it in labelled sections, result first** (OpenAI's guide for this model): USE (YouTube thumbnail, 16:9,
-     where the words will go), CONCEPT (the one fused idea: what everyone recognises + one symbol of the twist),
-     SUBJECT (who, the one emotion, eye contact, pose, what each hand holds), SCENE (the world behind, in concrete
-     colour, light and scale, not mood words), STYLE, CONSTRAINTS.
-   - **Name the look in its own terms, not "cinematic" or "photographic"**: an airbrushed, hyper-detailed portrait illustration, hard
-     local contrast on every pore and hair, glossy highlights, a thin coloured rim light, saturated complementary colours edge to edge,
-     the face about half the height, centred, eyes on the viewer, one strong expression.
-   - **Keep hands simple:** one clear grip each, holding a large flat object, few fingers crossing.
-   - **Generate one picture at high quality**, then inspect it at full size zoomed on face, eyes, teeth, hands and
-     every surface that could hold marks, and lay it beside at least six real channel thumbnails at 400 px
-     before anything else. Taste scores come last, as a floor.
+   **Build it in layers** (the section above): one image, the hero cut out with one object, real pictures for the rest. Choose the idea from the
+   channel's own results (`recipes.py`), three concepts at most. A generator draws false letters on anything that carries print, so the object's
+   face is left magenta and filled with the real logo, page or picture.
 6. **Compare and fix** (`critique_thumbnail`): it is set next to the three real thumbnails whose ideas are nearest;
    apply its fixes, most important first.
 7. **Inspect it full size** (`inspect_full_size`) — every render or cover you mean to submit, generated or not. The

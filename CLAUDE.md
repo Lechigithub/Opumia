@@ -274,9 +274,10 @@ master −12.5 LUFS, limiter, and up to three oversampled (4×) limiter passes a
   count** (`tools/referee/clean-judge.json`, `clean.py`, `clean-judge.ts`): earlier judges were subagents that had read this file, so every
   verdict before 2026-12-03 is void (films: `PACKET` 3). Judges are agent type `Explore`, one packet each; a judge must say what it was
   given, and each picture carries its letter. The gate needs both, on the exact file: `thumb_blind.py` (six judges: small in a feed and large) and
-  `thumb_pair.py` (as well made, no defect). Hand Uber's generated monster ("one seamless render") and its real-photo composite ("a flat cut-out") pass small and fail large; a painted scene from real
-  photos with the real name and a second picture set in (`tools/thumb/assemble.py`, free) passes both (`thumb/v20.jpg`). The whole layout is
-  planned before the one paid image (packaging skill). The blind test asks "could it pass as
+  `thumb_pair.py` (as well made, no defect). **How one is built: in layers** (`tools/thumb/layers.py`, `heroPrompt`, packaging skill): only the hero is generated, cut out, presenting one object; wall, money,
+  logo and finish are real pictures. Hand Uber's scenes generated whole fail at full size, whatever the finish; the first layered one passed both tests on
+  one image (`thumb/w2.jpg`, 2 credits). At most two images per thumbnail. `build_check.py` compares the build (face size, centre, highlights, skin,
+  corners) with the channel's newest 24. The blind test asks "could it pass as
   theirs?"; the quality judge asks "is it as well made?" — ours among the channel's nearest thumbnails, rated craft by
   craft; pass = overall within 0.5 and no craft 2+ under by a majority (hand Uber's composite passed blind at 22 % and
   was still well below the channel's craft).

@@ -59,6 +59,7 @@ def build(ours, out, seed, exclude):
 
 def verdict(js):
     """js: (picked ours?, % on ours) per judge of one size"""
+    if not js: return False, 0, 0.0
     ps = sorted(p for _, p in js); hit = sum(h for h, _ in js)
     return len(js) >= 3 and hit * 2 <= len(js) and ps[len(ps) // 2] < 50, hit, ps[len(ps) // 2]
 
