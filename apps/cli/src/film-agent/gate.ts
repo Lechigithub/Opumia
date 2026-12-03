@@ -37,8 +37,8 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
   const fr = frameOf(o.job), film = filmPath(o.job);
   const timed = jread<{ durationS?: number }>(path.join(o.job, "timed-script.json"), {});
   if (!existsSync(film)) { add("film", false, `no ${fr.film} — render (film-tools render) and mix (film-tools mix)`); return { pass: false, checks }; }
-  const probe = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=width,height,r_frame_rate", "-of", "json", film], { encoding: "utf8" }).stdout;
-  const pj = JSON.parse(probe) as { format: { duration: string }; streams: Array<{ width?: number; height?: number; r_frame_rate?: string }> };
+  const probe = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=width,height,r_frame_rate,color_space", "-of", "json", film], { encoding: "utf8" }).stdout;
+  const pj = JSON.parse(probe) as { format: { duration: string }; streams: Array<{ width?: number; height?: number; r_frame_rate?: string; color_space?: string }> };
   const d = Number(pj.format.duration), v = pj.streams.find((s) => s.width);
   // the narration's length from its audio, never a stored number (hand Uber 2026-12-02: timed-script.json kept 674.2 s
   // from an earlier narration while the voice ran 637.2 s, and the gate failed a complete film)
@@ -51,6 +51,9 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
     }
   }
   add("film", d >= (timed.durationS ?? 0) - 0.5 && v?.width === fr.w && v?.height === fr.h && v?.r_frame_rate === "24/1", `${d.toFixed(1)} s (narration ${(timed.durationS ?? 0).toFixed(1)} s), ${v?.width}×${v?.height} at ${v?.r_frame_rate} (needs the whole narration, ${fr.w}×${fr.h}, 24 fps)`);
+  // an unlabelled film was drawn in BT.601 and plays with its strong colours shifted (hand Uber 2026-12-02); the renderer
+  // writes and labels Rec.709 together (proven on pixels by dev/render-cache-test.ts), so the label tells which it is
+  add("colour", v?.color_space === "bt709", v?.color_space === "bt709" ? "Rec.709" : `colour matrix "${v?.color_space ?? "none"}", not bt709 — an old render whose colours play shifted: render and mix again`);
   // quiet, audio only, large buffer: a 10-min film's per-frame ebur128 log overflowed the default 1 MB (hand Uber read −99 LUFS)
   const ld = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", film, "-vn", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"], { encoding: "utf8", maxBuffer: 1 << 26 }).stderr;
   const I = Number(/^\s+I:\s+(-?[\d.]+) LUFS/m.exec(ld)?.[1] ?? -99), P = Number(/^\s+Peak:\s+(-?[\d.]+) dBFS/m.exec(ld)?.[1] ?? 0);

@@ -18,12 +18,22 @@ const ROOT = process.cwd();
 const SECONDS = 18, D = SECONDS * 24;
 const SCENES = 6;  // 3 s each; neighbours overlap by 6 frames (a crossfade in, a whip in s04)
 
+const SWATCH = "#00ce5c";   // hand Uber's green: in the wrong colour matrix its 206 plays as 180
+
+/** The swatch as a player shows it: HD video read as Rec.709 whatever its label says. */
+export function swatchFails(file: string): string[] {
+  const px = spawnSync("ffmpeg", ["-v", "error", "-ss", "1", "-i", file, "-frames:v", "1", "-vf", "scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24,crop=1:1:iw-20:20", "-f", "rawvideo", "-"]).stdout;
+  const want = [0, 206, 92], got = [...(px ?? [])];
+  const label = (spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_space", "-of", "csv=p=0", file], { encoding: "utf8" }).stdout ?? "").trim();
+  return [...(got.length === 3 && want.every((w, i) => Math.abs(w - got[i]!) <= 6) ? [] : [`${path.basename(file)}: the swatch plays as ${got.join(",")} (want ${want.join(",")})`]), ...(label === "bt709" ? [] : [`${path.basename(file)}: colour label "${label}", not bt709`])];
+}
+
 export function writeFilm(job: string): void {
   const w = (f: string, s: string) => { mkdirSync(path.dirname(path.join(job, f)), { recursive: true }); writeFileSync(path.join(job, f), s); };
   w("src/index.ts", `import { registerRoot } from "remotion";\nimport { Root } from "./Root";\nregisterRoot(Root);\n`);
   w("src/length.json", JSON.stringify({ seconds: SECONDS }));
   w("src/Root.tsx", `import React from "react";\nimport { Composition } from "remotion";\nimport { FilmRoot } from "./Film";\nimport length from "./length.json";\nexport const Root: React.FC = () => <Composition id="Film" component={FilmRoot} width={1920} height={1080} fps={24} durationInFrames={Math.round((length as { seconds: number }).seconds * 24)} />;\n`);
-  w("src/world.tsx", `import React from "react";\nimport { AbsoluteFill, useCurrentFrame } from "remotion";\nexport const INK = "#ffffff";\n// a frame counter over everything, drawn as binary blocks (no font: a system font renders differently on the Mac and\n// on Modal's Linux, 2026-12-02): a one-frame slip anywhere shows\nexport const Clock: React.FC = () => { const f = useCurrentFrame(); return <AbsoluteFill><div style={{ position: "absolute", left: (f * 29) % 1800, top: 980, width: 90, height: 90, background: INK }} />{Array.from({ length: 10 }, (_, b) => <div key={b} style={{ position: "absolute", left: 40 + b * 60, top: 40, width: 50, height: 50, background: (f >> b) & 1 ? INK : "#000" }} />)}</AbsoluteFill>; };\n`);
+  w("src/world.tsx", `import React from "react";\nimport { AbsoluteFill, useCurrentFrame } from "remotion";\nexport const INK = "#ffffff";\n// a frame counter over everything, drawn as binary blocks (no font: a system font renders differently on the Mac and\n// on Modal's Linux, 2026-12-02): a one-frame slip anywhere shows\nexport const Clock: React.FC = () => { const f = useCurrentFrame(); return <AbsoluteFill><div style={{ position: "absolute", left: (f * 29) % 1800, top: 980, width: 90, height: 90, background: INK }} />{Array.from({ length: 10 }, (_, b) => <div key={b} style={{ position: "absolute", left: 40 + b * 60, top: 40, width: 50, height: 50, background: (f >> b) & 1 ? INK : "#000" }} />)}<div style={{ position: "absolute", right: 0, top: 0, width: 180, height: 180, background: "${SWATCH}" }} /></AbsoluteFill>; };\n`);
   const seq = Array.from({ length: SCENES }, (_, i) => { const from = Math.max(0, i * 72 - (i ? 6 : 0)); const dur = (i + 1) * 72 - from; return `    <Sequence from={${from}} durationInFrames={${dur}} name="s0${i + 1}"><S0${i + 1} start={${from}} /></Sequence>`; });
   w("src/Film.tsx", [`import React from "react";`, `import { AbsoluteFill, Sequence } from "remotion";`, ...Array.from({ length: SCENES }, (_, i) => `import S0${i + 1} from "./scenes/s0${i + 1}";`), `import { Clock } from "./world";`, `export const FilmRoot: React.FC = () => (`, `  <AbsoluteFill style={{ background: "#000" }}>`, ...seq, `    <Clock />`, `  </AbsoluteFill>`, `);`, ""].join("\n"));
   for (let i = 1; i <= SCENES; i++) w(`src/scenes/s0${i}.tsx`, scene(i, sceneHue(i)));
@@ -68,6 +78,12 @@ export function keyCases(): string[] {
     // a shared file (world.tsx, imported by Film.tsx outside the scene lines): every chunk
     writeFileSync(path.join(job, "src/world.tsx"), readFileSync(path.join(job, "src/world.tsx"), "utf8").replace(`"#ffffff"`, `"#fffff0"`));
     if (changed(k0, keysOf(job)).length !== SCENES) fails.push("a shared file changed must change every chunk's key");
+    // the colour check must catch the fault it was made for: BT.601 pixels, unlabelled (and the same with a false label)
+    for (const label of ["unknown", "bt709"]) {
+      const f = path.join(job, `old-${label}.mp4`);
+      spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=0x${SWATCH.slice(1)}:s=960x540:r=24:d=2,format=rgb24`, "-vf", `scale=out_color_matrix=bt601:out_range=tv,format=yuv420p,setparams=colorspace=${label}`, "-c:v", "libx264", f]);
+      if (!swatchFails(f).some((x) => x.includes("swatch plays as 0,1"))) fails.push(`BT.601 pixels labelled "${label}" passed the colour check: ${swatchFails(f).join("; ") || "no fault"}`);
+    }
     // the render settings: every chunk
     if (changed(k0, chunkKeys(job, chunkPlan(readFileSync(path.join(job, "src", "Film.tsx"), "utf8"), D, { minS: 2 }), { ...SETTINGS, scale: 1 }, { craftDir: CRAFT })).length !== SCENES) fails.push("a new scale must change every key");
   } finally { rmSync(job, { recursive: true, force: true }); }
@@ -95,6 +111,7 @@ export function renderCases(): string[] {
     if (r1.status !== 0) return [`chunked render failed: ${(r1.stderr ?? "").slice(-300)}`];
     if (!/6 chunks, 0 reused, 6 to render/.test(r1.stdout)) fails.push(`first chunked render: ${/scene cache:.*/.exec(r1.stdout)?.[0]}`);
     const a = path.join(job, "onepass.mp4"), b = path.join(job, "draft.mp4");
+    fails.push(...swatchFails(a), ...swatchFails(b));
     const pa = ptsOf(a), pb = ptsOf(b);
     if (pa.length !== D || pb.length !== D) fails.push(`frames: one-pass ${pa.length}, chunked ${pb.length} (want ${D})`);
     if (pa.some((t, i) => Math.abs(t - pb[i]!) > 1e-3)) fails.push("the chunked film's frame times differ from the one-pass render's");

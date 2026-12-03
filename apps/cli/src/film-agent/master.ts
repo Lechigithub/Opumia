@@ -1,6 +1,6 @@
 // The upload master (hand Emma, 2026-11-29): the gated film rendered again at twice the size (16:9 → 3840×2160,
 // 9:16 → 2160×3840) in parts (a long film rendered whole crashes the page near the end), the parts joined without
-// re-encoding, the gated mix laid under it unchanged, Rec.709 tagged in the bitstream, web-optimised, then checked.
+// re-encoding, the gated mix laid under it unchanged, Rec.709 as rendered, web-optimised, then checked.
 // Measured on Emma (10:03): about 10 s of render per film second at --concurrency 4 on the owner's Mac, 1.09 GB.
 //   film-tools master [--scale 2] [--part 150] [--concurrency 4] [--cloud: drawn on Modal in parallel, paid]   → film_16x9_4k.mp4 / film_9x16_4k.mp4
 import { spawnSync } from "node:child_process";
@@ -43,14 +43,17 @@ export function masterProblems(m: Probe, want: { width: number; height: number; 
   return p;
 }
 
-/** Join rendered parts (in order) without re-encoding, lay the gated film's sound under them, tag Rec.709. */
+/** Join rendered parts (in order) without re-encoding, lay the gated film's sound under them. The colour label is the
+ *  renderer's own and is never rewritten here: a join that stamped "bt709" over BT.601 pixels made every colour of hand
+ *  Uber's posted master slightly wrong and then passed its own check. A part without the label is refused. */
 export function joinMaster(o: { job: string; parts: string[]; film: string; out: string }): { ok: boolean; error?: string } {
+  const bad = o.parts.filter((f) => probe(f)?.matrix !== "bt709");
+  if (bad.length) return { ok: false, error: `${bad.map((f) => path.basename(f)).join(", ")}: not rendered as Rec.709 (an old render) — render again` };
   const list = path.join(o.job, `${path.basename(o.out, ".mp4")}_parts.txt`);
   writeFileSync(list, o.parts.map((f) => `file '${path.resolve(f).replace(/'/g, "'\\''")}'`).join("\n") + "\n");
   const tmp = o.out.replace(/\.mp4$/, ".tmp.mp4");
   const r = spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", list, "-i", o.film, "-map", "0:v", "-map", "1:a", "-c", "copy",
-    "-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
-    "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart", tmp], { encoding: "utf8" });
+    "-movflags", "+faststart", tmp], { encoding: "utf8" });
   if (r.status !== 0 || !existsSync(tmp)) return { ok: false, error: (r.stderr ?? "").slice(-800) || "ffmpeg failed" };
   renameSync(tmp, o.out);
   return { ok: true };

@@ -9,5 +9,5 @@ const s = Number(scale);
 const browser = await openBrowser("chrome", { forceDeviceScaleFactor: s });
 try {
   const composition = await selectComposition({ serveUrl, id: "Film", puppeteerInstance: browser });
-  await renderMedia({ composition, serveUrl, codec: "h264", outputLocation: out, crf: Number(crf), muted: true, concurrency: Number(conc), scale: s, puppeteerInstance: browser, frameRange: [Number(from), Number(to) - 1] });
+  await renderMedia({ composition, serveUrl, codec: "h264", colorSpace: "bt709", outputLocation: out, crf: Number(crf), muted: true, concurrency: Number(conc), scale: s, puppeteerInstance: browser, frameRange: [Number(from), Number(to) - 1] });
 } finally { await browser.close({ silent: true }).catch(() => {}); }

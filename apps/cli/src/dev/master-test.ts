@@ -17,7 +17,7 @@ export async function masterTest(): Promise<string[]> {
   const dir = mkdtempSync(path.join(tmpdir(), "master-"));
   const ff = (a: string[]) => spawnSync("ffmpeg", ["-v", "error", "-y", ...a], { encoding: "utf8" }).status === 0;
   const p1 = path.join(dir, "p1.mp4"), p2 = path.join(dir, "p2.mp4"), film = path.join(dir, "film_16x9.mp4"), out = path.join(dir, "film_16x9_4k.mp4");
-  const part = (f: string, c: string) => ff(["-f", "lavfi", "-i", `color=c=${c}:s=64x36:r=24:d=1`, "-c:v", "libx264", "-pix_fmt", "yuv420p", f]);
+  const part = (f: string, c: string, tag = ["-vf", "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709"]) => ff(["-f", "lavfi", "-i", `color=c=${c}:s=64x36:r=24:d=1`, ...tag, "-c:v", "libx264", "-pix_fmt", "yuv420p", f]);
   if (!part(p1, "red") || !part(p2, "blue") || !ff(["-f", "lavfi", "-i", "color=c=black:s=32x18:r=24:d=2", "-f", "lavfi", "-i", "sine=frequency=440:duration=1.9", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", film])) return ["ffmpeg could not make the test clips"];
 
   const j = joinMaster({ job: dir, parts: [p1, p2], film, out });
@@ -33,7 +33,11 @@ export async function masterTest(): Promise<string[]> {
     // the sound ends a fraction before the picture (as a real mix does): the join must keep every frame (hand Uber's
     // master lost its last 4 frames to "-shortest" on a stream copy, and its length still read right off the sound)
     if (videoFrames(out) !== 48) bad.push(`the joined master has ${videoFrames(out)} frames, not the parts' 48`);
-    const raw = probe(p1);
+    const old = path.join(dir, "old.mp4");
+    part(old, "red", []);
+    // the join must refuse an unlabelled part, never stamp a label over it (hand Uber's master, 2026-12-02)
+    if (joinMaster({ job: dir, parts: [old, p2], film, out: path.join(dir, "bad.mp4") }).ok) bad.push("a part not rendered as Rec.709 was joined");
+    const raw = probe(old);
     if (!raw || !masterProblems(raw, want).some((x) => x.includes("bt709"))) bad.push("untagged colour was not caught");
   }
 

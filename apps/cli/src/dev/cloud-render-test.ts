@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { chunkKeys, chunkPlan, type RenderSettings } from "../../../../packages/motion-engine/src/hand/chunks.js";
-import { psnr, render, writeFilm } from "./render-cache-test.js";
+import { psnr, render, swatchFails, writeFilm } from "./render-cache-test.js";
 
 const ROOT = process.cwd();
 const D = 18 * 24;
@@ -46,6 +46,32 @@ c = M.preflight_cost(small)[2] is not None
 print(a, b, c)`;
   const gr = spawnSync(MODAL_PY, ["-I", "-c", g], { cwd: ROOT, encoding: "utf8" });
   if ((gr.stdout ?? "").trim() !== "True True True") fails.push(`spend guard: ${(gr.stdout || gr.stderr || "").trim().slice(-200)} (want a small run allowed, an over-cap run refused, a run past the month's ceiling refused)`);
+  // the month's total: the bill, plus a fresh run the bill does not show yet; a run billed in full is not counted twice
+  // collecting: chunks that fail are counted, and hung chunks reach the cap and are cancelled (the old guard counted only
+  // finished chunks, so a run that hung had no limit)
+  const h = `import sys, time; sys.path.insert(0, "tools/cloud"); import modal_render as M
+M.say = lambda **k: None
+now = time.time(); mo = time.strftime("%Y-%m", time.gmtime(now))
+L = {"runs": [{"month": mo, "t": now, "app": "a", "usd": 1.0}, {"month": mo, "t": now, "app": "b", "usd": 2.0}, {"month": mo, "t": now - 2 * 86400, "app": "c", "usd": 9.0}, {"month": "2000-01", "t": 0, "usd": 5.0}]}
+a = abs(M.month_spent(L, {"a": 1.1, "other": 0.5}, now) - 3.6) < 1e-6 and M.month_spent(L, None, now) == 12.0
+class C:
+    def __init__(s, r): s.r, s.off = r, False
+    def get(s, timeout=None):
+        if isinstance(s.r, Exception): raise s.r
+        return s.r
+    def cancel(s, **k): s.off = True
+t = [0.0]
+def sleep(x): t[0] += x
+ch = [{"key": k, "from": 0, "to": 10} for k in "xyz"]
+hung = C(TimeoutError()); ok, bad, usd = M.collect(ch, [C({"seconds": 5}), C(RuntimeError("boom")), hung], 0.5, lambda: t[0], sleep)
+b = ok == ["x"] and bad == ["y", "z"] and hung.off and 0.5 <= usd < 0.51
+ok, bad, usd = M.collect(ch, [C({"seconds": 100})] * 3, 3, lambda: t[0], sleep)
+c = len(ok) == 3 and not bad and abs(usd - 420 * M.RATE) < 1e-6
+real = M.estimate({"chunks": [{"from": 0, "to": 670, "key": str(i)} for i in range(1)] , "scale": 2})
+d = 0.13 <= real <= 0.2
+print(a, b, c, d)`;
+  const hr = spawnSync(MODAL_PY, ["-I", "-c", h], { cwd: ROOT, encoding: "utf8" });
+  if ((hr.stdout ?? "").trim() !== "True True True True") fails.push(`spend tracking: ${(hr.stdout || hr.stderr || "").trim().slice(-300)} (want the month's total from the bill, hung chunks cancelled at the cap, finished chunks costed, the estimate near the measured $0.13)`);
   return fails;
 }
 
@@ -58,6 +84,7 @@ export function cloudRenderCases(): string[] {
     if (one.status !== 0) return [`one-pass render failed: ${(one.stderr ?? "").slice(-300)}`];
     const c = render(job, "--cloud", "--cloud-local", "--out", "cloud.mp4");
     if (c.status !== 0) return [`cloud (local) render failed: ${(c.stderr ?? "").slice(-400)}`];
+    fails.push(...swatchFails(path.join(job, "cloud.mp4")));
     const same = psnr(path.join(job, "onepass.mp4"), path.join(job, "cloud.mp4"));
     const low = same.filter((v) => v < 48).length;
     if (same.length !== D || low) fails.push(`cloud-path film vs one-pass: ${same.length} frames (want ${D}), ${low} under 48 dB`);

@@ -8,7 +8,8 @@
 //   only chunks whose sources changed are drawn, the rest reused, all joined by stream copy. --plan: say which chunks
 //   would be drawn and stop; --fresh: draw every chunk; --one-pass: the old single render; --chunk-s N: shortest chunk
 //   (default 8 s); --concurrency ≤ 3; --cloud: draw the missing chunks on Modal in parallel (paid, the owner's word first;
-//   --cloud-local runs the same flow here, for the offline test)
+//   --cloud-local runs the same flow here, for the offline test); --range a-b (with --cloud or the cache): only the chunks
+//   that overlap those film seconds, joined to --out (a part: --frames renders here in one pass and ignores --cloud)
 import path from "node:path";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
@@ -18,6 +19,9 @@ import { bundle } from "@remotion/bundler";
 import { openBrowser, renderMedia, renderStill, selectComposition } from "@remotion/renderer";
 // --crf: the encoder quality (18 = the platform; the cache test renders at 1 to compare pixels, not encoder noise)
 const CRF = Number(process.argv.includes("--crf") ? process.argv[process.argv.indexOf("--crf") + 1] : 18);
+// Rec.709 pixels with a Rec.709 label. Remotion's default writes BT.601 pixels with no matrix label, which players read as
+// 709 for HD: every strong colour came out shifted (hand Uber 2026-12-02: a designed green of 206 played as 180)
+const COLOR = "bt709" as const;
 const here = path.dirname(new URL(import.meta.url).pathname);
 const job = path.resolve(process.argv[2]!);
 const arg = (k: string) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : undefined);
@@ -53,6 +57,9 @@ if (stills) {
   }
 } else {
   const fr = arg("--frames")?.split("-").map(Number) as [number, number] | undefined;
+  if (fr && process.argv.includes("--cloud")) { console.error("--frames renders here in one pass and would ignore --cloud: use --range a-b"); process.exit(2); }
+  const part = arg("--range");
+  if (part && !arg("--out")) { console.error("--range writes a part of the film: name it with --out"); process.exit(2); }
   const out = path.join(job, arg("--out") ?? (draft ? "draft.mp4" : fr ? `picture_${fr[0]}-${fr[1]}.mp4` : "picture.mp4"));
   const last = comp.durationInFrames - 1;
   // one heavy job at a time on a 16 GB Mac: never more than 3 render tabs (a 4-worker build caused a kernel panic)
@@ -64,10 +71,10 @@ if (stills) {
   let cache: Awaited<ReturnType<typeof renderChunked>> | null = null;
   if (chunked) cache = await renderChunked(out, scale, concurrency);
   else {
-    await renderMedia({ composition: comp, serveUrl: url, codec: "h264", outputLocation: out, crf: CRF, muted: true, concurrency, scale, frameRange: fr ? [Math.max(0, Math.round((fr[0] - offset) * comp.fps)), Math.min(last, Math.round((fr[1] - offset) * comp.fps) - 1)] : undefined, onProgress: ({ progress }) => { if (Math.round(progress * 100) % 20 === 0) process.stdout.write(`\r  render ${Math.round(progress * 100)}%`); } });
+    await renderMedia({ composition: comp, serveUrl: url, codec: "h264", colorSpace: COLOR, outputLocation: out, crf: CRF, muted: true, concurrency, scale, frameRange: fr ? [Math.max(0, Math.round((fr[0] - offset) * comp.fps)), Math.min(last, Math.round((fr[1] - offset) * comp.fps) - 1)] : undefined, onProgress: ({ progress }) => { if (Math.round(progress * 100) % 20 === 0) process.stdout.write(`\r  render ${Math.round(progress * 100)}%`); } });
     console.log("\n" + out);
   }
-  if (!arg("--entry") && !process.argv.includes("--plan")) (await import("./stamp.js")).recordStage(job, { stage: draft ? "draft" : "render", kind: draft ? "draft" : fr ? "part" : "full", frames: fr ? `${fr[0]}-${fr[1]}` : "all", seconds: Math.round(fr ? fr[1] - fr[0] : comp.durationInFrames / comp.fps), wallS: Math.round((Date.now() - t0) / 1000), ...(cache ? { chunks: cache.chunks, rerendered: cache.rendered, reused: cache.reused } : {}), preflightSkipped: Boolean(arg("--no-preflight")) });
+  if (!arg("--entry") && !process.argv.includes("--plan")) (await import("./stamp.js")).recordStage(job, { stage: draft ? "draft" : "render", kind: draft ? "draft" : fr || part ? "part" : "full", frames: fr ? `${fr[0]}-${fr[1]}` : part ?? "all", seconds: Math.round(fr ? fr[1] - fr[0] : comp.durationInFrames / comp.fps), wallS: Math.round((Date.now() - t0) / 1000), ...(cache ? { chunks: cache.chunks, rerendered: cache.rendered, reused: cache.reused } : {}), preflightSkipped: Boolean(arg("--no-preflight")) });
 }
 
 /** The whole film through the scene cache: plan the chunks, key them, draw the missing ones over their frame range of
@@ -81,7 +88,9 @@ async function renderChunked(out: string, scale: number, concurrency: number): P
   // word. Linux Chrome may draw a hair differently from the Mac's, so cloud chunks get keys of their own and a film is
   // never joined from both
   const cloud = process.argv.includes("--cloud");
-  const keyed = chunkKeys(job, chunks, { width: comp.width, height: comp.height, fps: comp.fps, durationInFrames: comp.durationInFrames, scale, crf: CRF, codec: "h264", remotion: remotionVersion, ...(cloud ? { host: "modal" } : {}) }, { craftDir: path.join(here, "..", "remotion") });
+  const range = arg("--range")?.split("-").map((v) => Number(v) * comp.fps) as [number, number] | undefined;
+  const keyed = chunkKeys(job, chunks, { width: comp.width, height: comp.height, fps: comp.fps, durationInFrames: comp.durationInFrames, scale, crf: CRF, codec: "h264", colorSpace: COLOR, remotion: remotionVersion, ...(cloud ? { host: "modal" } : {}) }, { craftDir: path.join(here, "..", "remotion") }).filter((c) => !range || (c.from < range[1] && c.to > range[0]));
+  if (!keyed.length) throw new Error(`--range ${arg("--range")}: no chunk of the film there`);
   const dir = path.join(job, "render-cache");
   await mkdir(dir, { recursive: true });
   const file = (k: string) => path.join(dir, `${k}.mp4`);
@@ -114,7 +123,7 @@ async function renderChunked(out: string, scale: number, concurrency: number): P
       for (const c of todo) {
         if (used++ >= 8) { await browser.close({ silent: true }).catch(() => {}); browser = await openBrowser("chrome", { forceDeviceScaleFactor: scale }); used = 1; }
         const part = path.join(dir, `${c.key}.part.mp4`);
-        await renderMedia({ composition: comp, serveUrl: url, codec: "h264", outputLocation: part, crf: CRF, muted: true, concurrency, scale, puppeteerInstance: browser, frameRange: [c.from, c.to - 1], onProgress: ({ renderedFrames }) => { const p = Math.round(((done + renderedFrames) / total) * 100); if (p % 10 === 0) process.stdout.write(`\r  render ${p}%`); } });
+        await renderMedia({ composition: comp, serveUrl: url, codec: "h264", colorSpace: COLOR, outputLocation: part, crf: CRF, muted: true, concurrency, scale, puppeteerInstance: browser, frameRange: [c.from, c.to - 1], onProgress: ({ renderedFrames }) => { const p = Math.round(((done + renderedFrames) / total) * 100); if (p % 10 === 0) process.stdout.write(`\r  render ${p}%`); } });
         const n = packets(part);
         if (n !== c.to - c.from) { await rm(part, { force: true }); throw new Error(`chunk ${c.from}-${c.to} came out with ${n} frames, not ${c.to - c.from}`); }
         renameSync(part, file(c.key));
@@ -132,7 +141,8 @@ async function renderChunked(out: string, scale: number, concurrency: number): P
   await rm(list, { force: true });
   if (j.status !== 0) throw new Error(`join failed: ${(j.stderr ?? "").slice(-400)}`);
   const n = packets(tmp);
-  if (n !== comp.durationInFrames) { await rm(tmp, { force: true }); throw new Error(`the joined film has ${n} frames, not ${comp.durationInFrames}`); }
+  const want = range ? keyed.reduce((a, c) => a + c.to - c.from, 0) : comp.durationInFrames;
+  if (n !== want) { await rm(tmp, { force: true }); throw new Error(`the joined ${range ? "part" : "film"} has ${n} frames, not ${want}`); }
   renameSync(tmp, out);
   // keep what this render used and anything touched in the last two days (an undone edit finds its chunk again)
   const keep = new Set(keyed.map((c) => `${c.key}.mp4`));

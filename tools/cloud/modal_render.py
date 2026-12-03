@@ -8,9 +8,10 @@ composition (exactly as the local chunked render draws them), and come back as t
 manifest: {"job": id, "bundle": dir, "public": dir, "chunks": [{"from", "to", "key"}], "scale", "crf", "concurrency",
            "remotion": "4.0.539", "out_dir": dir}  → out_dir/<key>.part.mp4 for every chunk, one JSON line per event.
 
-Spend: refused before it starts when its conservative estimate passes the per-run cap (OPUMIA_MODAL_RUN_MAX_USD, $3) or
-this month's ceiling (OPUMIA_MODAL_MONTHLY_USD, $30 — the account's free allowance, owner 2026-12-02); stopped mid-run
-when the running total reaches either; every run recorded in data/modal-spend.json.
+Spend: refused before it starts when its estimate passes the per-run cap (OPUMIA_MODAL_RUN_MAX_USD, $3) or this month's
+ceiling (OPUMIA_MODAL_MONTHLY_USD, $30 — the account's free allowance, owner 2026-12-02). The month's total is Modal's own
+bill plus what the bill does not show yet (data/modal-spend.json: every run, written before it starts, so a crashed run
+still counts). Mid-run, chunks still drawing count too: the run is cancelled when the most it can have cost reaches the cap.
 Keys: MODAL_TOKEN_ID / MODAL_TOKEN_SECRET come from the environment film-tools fills from Keychain; never printed.
 Upload: the job's public/ is mirrored once into the volume and only files whose size|mtime changed are sent again; the
 bundle (a few MB of webpack output) is sent per run. Nothing of Library/ or Reference/ is read — only the job's own files.
@@ -29,7 +30,11 @@ USD_GIB_S = float(os.environ.get("OPUMIA_MODAL_USD_GIB_S", "0.00000222"))
 # the owner's ceiling (2026-12-02): the account's free $30 a month, never exceeded; a run has its own cap too
 MONTHLY_USD = float(os.environ.get("OPUMIA_MODAL_MONTHLY_USD", "30"))
 RUN_MAX_USD = float(os.environ.get("OPUMIA_MODAL_RUN_MAX_USD", "3"))
-SEC_PER_FRAME_1080 = float(os.environ.get("OPUMIA_MODAL_SEC_PER_FRAME", "1.5"))   # conservative: the Mac draws ~1 frame/s at 4K over 3 tabs
+# measured on hand Uber at 4K (2026-12-02): 1.24 s a frame, 1.38 on the slowest chunk = 0.35 at 1080p; billed 14 % over the
+# drawing time (start-up and idle, ~40 s a container)
+SEC_PER_FRAME_1080 = float(os.environ.get("OPUMIA_MODAL_SEC_PER_FRAME", "0.35"))
+START_S = 40
+MAX_CONTAINERS = 64
 LEDGER = os.path.join(HERE, "..", "..", "data", "modal-spend.json")
 RATE = CPU * USD_CORE_S + MEM_MB / 1024 * USD_GIB_S          # dollars per container second
 
@@ -39,25 +44,71 @@ def ledger():
     except Exception: return {"runs": []}
 
 
-def month_spent(L, month=None):
-    month = month or time.strftime("%Y-%m")
-    return sum(r.get("usd", 0) for r in L["runs"] if r.get("month") == month)
+def billed():
+    """what Modal has billed this month, by app (UTC month); None when the bill cannot be read"""
+    cli = os.path.join(os.path.dirname(sys.executable), "modal")
+    try:
+        r = subprocess.run([cli, "billing", "report", "--for", "this month", "--json"], capture_output=True, text=True, timeout=60)
+        out = {}
+        for x in json.loads(r.stdout): out[x["object_id"]] = out.get(x["object_id"], 0) + float(x["cost"])
+        return out
+    except Exception: return None
 
 
-def preflight_cost(m):
-    """a conservative estimate before anything is sent: frames × seconds per frame (× scale²) × the container rate,
-    plus a minute of start-up per chunk; refused when it would pass the run cap or this month's ceiling"""
+def month_spent(L, bill=None, now=None):
+    """the bill, plus the last day's runs the bill does not show in full yet; without a bill, our own record"""
+    now = now or time.time(); month = time.strftime("%Y-%m", time.gmtime(now))
+    rows = [r for r in L["runs"] if r.get("month") == month]
+    if bill is None: return sum(r.get("usd", 0) for r in rows)
+    return sum(bill.values()) + sum(max(0, r["usd"] - bill.get(r["app"], 0)) for r in rows if r.get("app") and now - r.get("t", 0) < 86400)
+
+
+def estimate(m):
+    """frames × seconds per frame (× scale², never under the 1080p time) plus each chunk's start-up, at the container rate"""
     frames = sum(c["to"] - c["from"] for c in m["chunks"])
-    est = (frames * SEC_PER_FRAME_1080 * float(m.get("scale", 1)) ** 2 + 60 * len(m["chunks"])) * RATE
-    spent = month_spent(ledger())
+    return (frames * SEC_PER_FRAME_1080 * max(1, float(m.get("scale", 1)) ** 2) + START_S * len(m["chunks"])) * RATE
+
+
+def preflight_cost(m, bill=None):
+    """refused when the estimate would pass the run cap or this month's ceiling"""
+    est, spent = estimate(m), month_spent(ledger(), bill)
     if est > RUN_MAX_USD: return est, spent, f"estimated ${est:.2f} is over the per-run cap ${RUN_MAX_USD:.2f}"
     if spent + est > MONTHLY_USD: return est, spent, f"this month's Modal spend ${spent:.2f} + this run's estimated ${est:.2f} would pass the ${MONTHLY_USD:.0f} ceiling"
     return est, spent, None
 
 
-def record(usd, seconds, chunks, job):
-    L = ledger(); L["runs"].append({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "month": time.strftime("%Y-%m"), "job": job, "chunks": chunks, "container_s": round(seconds, 1), "usd": round(usd, 4)})
+def record(run, **k):
+    """one row per run, updated in place"""
+    L = ledger(); row = next((r for r in L["runs"] if r.get("run") == run), None)
+    if row is None:
+        row = {"run": run, "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "t": int(time.time()), "month": time.strftime("%Y-%m", time.gmtime())}; L["runs"].append(row)
+    row.update(k)
     os.makedirs(os.path.dirname(LEDGER), exist_ok=True); tmp = LEDGER + ".tmp"; json.dump(L, open(tmp, "w"), indent=1); os.replace(tmp, LEDGER)
+
+
+def collect(chunks, calls, cap_usd, clock=time.time, sleep=time.sleep):
+    """waits for every chunk → (drawn keys, failed keys, the most the run can have cost). A chunk still drawing counts for
+    all the time since the start, so hung containers reach the cap as surely as finished ones; then the rest is cancelled."""
+    t0, pending, secs, ok, failed = clock(), dict(enumerate(calls)), 0.0, [], []
+    def worst(): return (secs + min(len(pending), MAX_CONTAINERS) * (clock() - t0) + START_S * len(chunks)) * RATE
+    while pending:
+        for i, call in list(pending.items()):
+            c = chunks[i]
+            try: res = call.get(timeout=0)
+            except TimeoutError: continue          # still drawing (a chunk's own time-out is Modal's error, handled below)
+            except Exception as e:
+                failed.append(c["key"]); secs += clock() - t0; del pending[i]; say(event="chunk_failed", key=c["key"], error=str(e)[-400:]); continue
+            ok.append(c["key"]); secs += res["seconds"]; del pending[i]
+            say(event="chunk", key=c["key"], frames=c["to"] - c["from"], seconds=res["seconds"])
+        if pending and worst() >= cap_usd:
+            usd = worst(); say(event="stopped", reason="spend cap reached", usd=round(usd, 3))
+            for i, call in pending.items():
+                failed.append(chunks[i]["key"])
+                try: call.cancel(terminate_containers=True)
+                except Exception: pass                    # leaving the app stops them too
+            return ok, failed, usd
+        if pending: sleep(2)
+    return ok, failed, worst()
 
 
 def say(**k): print(json.dumps(k), flush=True)
@@ -104,9 +155,9 @@ def render_local(m):
 
 # ---------------------------------------------------------------------------------------------------------- modal
 def render_modal(m):
-    est, spent, refuse = preflight_cost(m)
+    est, spent, refuse = preflight_cost(m, bill := billed())
     if refuse: say(event="refused", reason=refuse, estimate_usd=round(est, 2), month_spent_usd=round(spent, 2)); return 3
-    say(event="estimate", estimate_usd=round(est, 3), month_spent_usd=round(spent, 2), month_ceiling_usd=MONTHLY_USD)
+    say(event="estimate", estimate_usd=round(est, 3), month_spent_usd=round(spent, 2), month_ceiling_usd=MONTHLY_USD, month_from="Modal's bill" if bill is not None else "our own record")
     import modal
     vol = modal.Volume.from_name(VOLUME, create_if_missing=True)
     image = (modal.Image.from_registry("node:20-bookworm-slim", add_python="3.11")
@@ -119,7 +170,7 @@ def render_modal(m):
              .add_local_file(RENDER_JS, "/r/render-chunk.mjs"))
     app = modal.App("opumia-render")
 
-    @app.function(image=image, volumes={"/vol": vol}, cpu=CPU, memory=MEM_MB, timeout=TIMEOUT_S, serialized=True, retries=1)
+    @app.function(image=image, volumes={"/vol": vol}, cpu=CPU, memory=MEM_MB, timeout=TIMEOUT_S, serialized=True, retries=1, max_containers=MAX_CONTAINERS, scaledown_window=2)
     def draw(job, run, c, scale, crf, conc):
         import os, shutil, subprocess, time
         t = time.time()
@@ -147,15 +198,12 @@ def render_modal(m):
     with vol.batch_upload(force=True) as up: up.put_file(tmp.name, idx_path)
     say(event="uploaded", files=len(send), mb=round(sum(int(local[r].split("|")[0]) for r in send) / 1e6, 1), seconds=round(time.time() - t0, 1))
 
-    secs, failed = [], []
+    record(run, job=m["job"], chunks=len(m["chunks"]), usd=round(est, 4), state="running")   # the estimate stands if this run dies
     with modal.enable_output() if os.environ.get("OPUMIA_MODAL_VERBOSE") else _null(), app.run():
-        args = [(m["job"], run, c, m["scale"], m["crf"], m.get("concurrency", 4)) for c in m["chunks"]]
-        for c, res in zip(m["chunks"], draw.starmap(args, return_exceptions=True, order_outputs=True)):
-            if isinstance(res, Exception): failed.append(c["key"]); say(event="chunk_failed", key=c["key"], error=str(res)[-400:]); continue
-            secs.append(res["seconds"]); say(event="chunk", key=c["key"], frames=c["to"] - c["from"], seconds=res["seconds"])
-            # stop the run the moment its spend reaches the run cap or the month's ceiling (leaving the app stops the containers)
-            if sum(secs) * RATE >= min(RUN_MAX_USD, MONTHLY_USD - spent):
-                say(event="stopped", reason="spend cap reached", usd=round(sum(secs) * RATE, 3)); failed += [x["key"] for x in m["chunks"][len(secs):]]; break
+        record(run, app=app.app_id)
+        calls = [draw.spawn(m["job"], run, c, m["scale"], m["crf"], m.get("concurrency", 4)) for c in m["chunks"]]
+        ok, failed, usd = collect(m["chunks"], calls, min(RUN_MAX_USD, MONTHLY_USD - spent))
+    record(run, chunks=len(ok), usd=round(usd, 4), state="failed" if failed else "done")
     t1 = time.time()
 
     def fetch(c):
@@ -166,10 +214,7 @@ def render_modal(m):
     with ThreadPoolExecutor(8) as ex: list(ex.map(fetch, [c for c in m["chunks"] if c["key"] not in failed]))
     try: vol.remove_file(f"runs/{run}", recursive=True)
     except Exception: pass
-    usd = sum(secs) * RATE
-    record(usd, sum(secs), len(m["chunks"]) - len(failed), m["job"])
-    say(event="done", chunks=len(m["chunks"]) - len(failed), failed=len(failed), render_s=round(t1 - t0, 1), download_s=round(time.time() - t1, 1),
-        container_s=round(sum(secs), 1), usd_estimate=round(usd, 2))
+    say(event="done", chunks=len(m["chunks"]) - len(failed), failed=len(failed), render_s=round(t1 - t0, 1), download_s=round(time.time() - t1, 1), usd_estimate=round(usd, 3))
     return 2 if failed else 0
 
 
