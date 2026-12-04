@@ -99,7 +99,9 @@ if (beds.length) {
     const fr = 10, m = Math.floor(x.length / fr), db = new Float32Array(m);
     for (let i = 0; i < m; i++) { let e = 0; for (let k = 0; k < fr; k++) e += x[i * fr + k]! ** 2; db[i] = 10 * Math.log10(e / fr + 1e-12); }
     const sorted = [...db].sort((p, q) => p - q), floor = sorted[Math.floor(m * 0.05)]!, speech = sorted[Math.floor(m * 0.7)]!;
-    const q = Math.min(floor + 12, speech - 20), lift = 10 ** (swell / 20);
+    // a very clean voice (floor −86 dB, Chinese cars film) put the bar at −74 dB: a breath or a word's tail kept most pauses from counting, the music
+    // was never lifted and every sentence ended on a hard drop (37 hard gaps a minute, channel ≤ 29) — so the bar never sits more than 34 dB under speech
+    const q = Math.max(Math.min(floor + 12, speech - 20), speech - 34), lift = 10 ** (swell / 20);
     const quiet = Array.from(db, (d) => d < q);
     // pauses of 0.2 s or more (20 frames), shrunk by 30 ms at each end so the lift never touches a word
     const target = new Float32Array(m).fill(1);
@@ -109,7 +111,11 @@ if (beds.length) {
     // curve that ended with the narration would have cut the closing music
     const bedEnd = Math.max(voiceLen, ...(spec.beds ?? []).map((b) => b.to)) + 2;
     const env = new Float32Array(Math.max(m * fr, Math.ceil(bedEnd * 1000))); let g = 1;
-    for (let i = 0; i < m; i++) { g += (target[i]! - g) * 0.22; for (let k = 0; k < fr; k++) env[i * fr + k] = g; }
+    // eased both ways, so the music is already rising as the last word fades, not 100 ms after it
+    const ease = new Float32Array(m); for (let i = 0; i < m; i++) { g += (target[i]! - g) * 0.3; ease[i] = g; }
+    g = ease[m - 1] ?? 1; for (let i = m - 1; i >= 0; i--) { g += (Math.max(ease[i]!, target[i]!) - g) * 0.3; ease[i] = g; }
+    for (let i = 0; i < m; i++) for (let k = 0; k < fr; k++) env[i * fr + k] = ease[i]!;
+    g = ease[m - 1] ?? 1;
     env.fill(g, m * fr);
     if (env.length / 1000 < voiceLen - 1) throw new Error("mix: the bed swell curve is shorter than the narration — not mixing");
     // NOT ffmpeg's amultiply: over identical graphs and curves it silenced the music in 3 runs of 5 (its frame pairing is

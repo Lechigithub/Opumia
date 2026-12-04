@@ -3,7 +3,8 @@
           2–9 kHz and boomier than the channel's, and the old fixed chain (three compressors, a presence boost) added to it
   words   evened against their own sentence only: a word that sticks out comes down, a swallowed one comes up, while the slow
           rise and fall of the telling stays (compressors flattened both: 2.7 LU of movement became 1.8, the channel's is 2.7)
-  peaks   a light touch on the sharpest syllables, a little room, then the tone checked once more
+  peaks   a light touch on the sharpest syllables, a little room, then the tone checked once more (a drier voice fell silent so fast that the mix
+          had 35 hard gaps a minute against the channel's 16, bar 29; Chinese cars film, 2026-12-04)
 Lossless in and out.   python -I tools/audio/voice_finish.py <voice> <out.wav> [--even 0.6]"""
 import json, os, subprocess, sys, tempfile
 import numpy as np
@@ -37,7 +38,7 @@ def finish(src, out, amount=0.6):
         x = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", a, "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"], capture_output=True).stdout, np.float32).reshape(-1, 2)
         y = even(x, amount); y = np.concatenate([y, x[len(y):]])
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-af",
-                        "acompressor=threshold=-12dB:ratio=3:attack=3:release=80:makeup=1,aecho=1:1:31|53:0.10|0.06", "-c:a", "pcm_f32le", b], input=y.astype(np.float32).tobytes(), check=True)
+                        "acompressor=threshold=-12dB:ratio=3:attack=3:release=80:makeup=1,aecho=1:1:13|23|37|53|71:0.2|0.16|0.12|0.08|0.05", "-c:a", "pcm_f32le", b], input=y.astype(np.float32).tobytes(), check=True)
         last = A.match(b); cur = b
         for _ in range(2):      # broad strokes land short the first time: once more, then once more on what is left
             ff(cur, eq(last), c); os.replace(c, b); last = A.match(b)
