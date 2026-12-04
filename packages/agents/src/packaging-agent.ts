@@ -1008,7 +1008,7 @@ export async function packagingAgent(o: PackagingAgentOptions): Promise<Packagin
           if (dataDir) {
             const cv = craftsCheck(r.file);
             if ("error" in cv) refuse.push(`the crafts check could not run: ${cv.error}`);
-            else if (!cv.pass) refuse.push(`crafts: ${cv.channelLikeness !== null && cv.likenessBar !== null && cv.channelLikeness < cv.likenessBar ? `channel-likeness ${cv.channelLikeness.toFixed(2)} under the bar ${cv.likenessBar.toFixed(2)}${cv.pulledDownBy.length ? ` (pulled down by ${cv.pulledDownBy.join(", ")})` : ""}; ` : ""}${cv.extreme.length ? `beyond the channel's whole range: ${cv.extreme.join(", ")}; ` : ""}outside its band: ${cv.outside.join(", ") || "—"}`);
+            else if (!cv.pass) refuse.push(`crafts: ${cv.repeats.length ? `repeats our own earlier thumbnails: ${cv.repeats.join("; ")}; ` : ""}${cv.channelLikeness !== null && cv.likenessBar !== null && cv.channelLikeness < cv.likenessBar ? `channel-likeness ${cv.channelLikeness.toFixed(2)} under the bar ${cv.likenessBar.toFixed(2)}${cv.pulledDownBy.length ? ` (pulled down by ${cv.pulledDownBy.join(", ")})` : ""}; ` : ""}${cv.extreme.length ? `beyond the channel's whole range: ${cv.extreme.join(", ")}; ` : ""}outside its band: ${cv.outside.join(", ") || "—"}`);
           }
           const soft = r.issues.filter((x) => !BLOCKERS.has(x.kind));
           // Keep working while it is below the channel's level: at least seven renders and two different concepts

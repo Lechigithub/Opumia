@@ -277,7 +277,8 @@ master −12.5 LUFS, limiter, and up to three oversampled (4×) limiter passes a
   `thumb_pair.py` (as well made, no defect). **Every film its own concept and layout, built in layers**: only the element no real picture gives is generated (`cutoutPrompt`, cut out, at most two images), the
   rest is real pictures. Whole generated scenes fail the blind test at full size; hand Uber's layered one passed both tests on one image. Its layout was then
   fixed into the platform and Emma came out as a template of it (owner, 2026-12-03): the crafts check refuses a thumbnail laid out like an earlier one of
-  ours (`same_layout.py`, bar = the channel's own closest pairs). The blind test asks "could it pass as
+  ours (`same_layout.py`, bar = the channel's own closest pairs) or showing money, fire, blood or skulls one of our last three already shows (`same_elements.py`,
+  read against the channel's recipes: AUC ≥ 0.91). The blind test asks "could it pass as
   theirs?"; the quality judge asks "is it as well made?" — ours among the channel's nearest thumbnails, rated craft by
   craft; pass = overall within 0.5 and no craft 2+ under by a majority (hand Uber's composite passed blind at 22 % and
   was still well below the channel's craft).

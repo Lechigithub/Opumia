@@ -51,12 +51,13 @@ Its look changed in 2023. Earlier notes and films of ours copied the old one (bo
 only current thumbnails; their numbers are the truth.
 
 - **One hero, huge.** Three in four fill more than a third of the frame with one thing; nearly half of those heroes are a real person,
-  a third a character or mascot. The face is centred, cut off by the frame, **looking straight at you**, with one strong expression.
+  a third a character or mascot. The face is often centred (not if our last film's was), cut off by the frame, **looking straight at you**, with one strong expression.
 - **The face is an airbrushed portrait**: real likeness, smooth skin with only the big creases, highlights burnt to white, deep shadows, sharp hair,
   a thin light edge.
 - **The brand's real logo or sign is big behind the head**, split or partly covered by it, solid and lit like an object in the scene.
 - **The story's object is in the hero's hand or under their chin**: a bleeding card, a banana, a pill, a shoe, a light bulb.
-- **Photographed green cash** heaped behind the shoulders, fire or an explosion behind, blood on the object. Two or three of these, not all.
+- **Danger in the picture**: something is wrong, broken, at stake. What carries it comes from THIS story (Emma: a failed "I'm not a robot" box). Cash, fire
+  and blood are the channel's easy choices, never a default: the crafts check refuses any of them an earlier thumbnail of ours already shows (`same_elements.py`).
 - **Loud, bright, several colours**: complementary colours edge to edge, hard local contrast over everything. Never one dark tone.
 - **Six in ten carry no words** beyond the logo. The rest have one to three ("DARK TRUTH", "THE TRUTH"), big and solid.
 - The film's twin: `recipes.py nearest "<story turn>"`. Copy how it is built, never its picture.
@@ -65,7 +66,9 @@ only current thumbnails; their numbers are the truth.
 
 **Every film has its own concept and its own layout.** Hand Uber's layout (centred face, object held up on the right, money behind) passed both tests; the
 next film, Emma, was built the same way and the owner saw a template at once. The crafts check now refuses a thumbnail laid out like an earlier one of ours
-(`same_layout.py`; the bar is how alike the channel's own closest pairs are). Colours, face and words do not make it different.
+(`same_layout.py`; the bar is how alike the channel's own closest pairs are). Colours, face and words do not make it different. The next try kept the same
+money pile and fire around a new face and was thrown out too: **plan every element from zero.** Before building, list every thing in the picture and the line of
+the script it comes from; a thing with no line, or one an earlier thumbnail of ours shows, goes.
 
 Start from this story's one fact nobody can forget, then ask what picture only THIS film could have. The channel's newest 24 use at least these builds; take one
 our last films did not, or a new one:
@@ -96,8 +99,8 @@ placed side by side is a collage — that is what gives an imitation away.
 **The idea tells the story's TURN, not its topic** (you are given the lines where the story turns). A burning phone
 in front of the company's building says "Nokia" and "disaster" — the topic. The turn is the surprise: the man hired
 to save it handed it to a rival; the memo that predicted the fire lit it. The concept critic scores every concept on
-how well its one image tells that turn; one that tells only the topic is not built. Every frame is filled edge to edge:
-piles, patterns of the subject's own marks, fire, a sharp scene. Nothing is a dim, blurred, empty backdrop.
+how well its one image tells that turn; one that tells only the topic is not built. The frame is filled with
+the story's own things, or is one loud flat colour behind a huge hero (The Truth, Ryanair). Nothing is a dim, blurred backdrop.
 
 ## A vertical film's cover (9:16 films)
 

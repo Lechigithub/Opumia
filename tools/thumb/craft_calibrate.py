@@ -52,7 +52,7 @@ def prob(model, m):
 
 
 def select(chm, ourm):
-    keys = [k for k in T.ALL if k != "expression"]
+    keys = [k for k in T.ALL if k != "expression" and k not in T.LAYOUT]
     out = []
     for k in keys:
         c, o = [m[k] for m in chm if np.isfinite(m[k])], [m[k] for m in ourm if np.isfinite(m[k])]
