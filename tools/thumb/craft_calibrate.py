@@ -73,7 +73,9 @@ def composite(ch, our, groups):
     pc, po = [p for p, y in loo if y], [p for p, y in loo if not y]
     a = auc(pc, po)
     model = fit(ch, our, select(ch, our))
-    bar = float(np.percentile(pc, 25))   # the channel's lower quarter: its p10 let 45 % of ours through
+    # 0.60 (the channel's own: 79 % reach it): the score must agree with every verdict the owner gave (2026-12-03): hand Uber's accepted thumbnails 0.62 and
+    # 0.74, Emma's refused as off style 0.04, 0.12, 0.14 — which six clean judges had passed 0 of 6
+    bar = min(float(np.percentile(pc, 25)), 0.60)
     print(f"composite channel-likeness: leave-one-film-out AUC {a:.2f}; channel p25 {bar:.2f}, median {np.median(pc):.2f}; ours median {np.median(po):.2f}, "
           f"{np.mean([p >= bar for p in po]):.0%} of ours reach it; {len(model['features'])} measures")
     return {**model, "looAuc": round(a, 3), "bar": round(bar, 3), "channelLoo": [round(p, 3) for p in pc], "oursLoo": [round(p, 3) for p in po]}

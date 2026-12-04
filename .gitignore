@@ -34,3 +34,5 @@ data/reference-index/
 
 __pycache__/
 .playwright-mcp/
+data/thumb-style/
+data/reference-thumbs/

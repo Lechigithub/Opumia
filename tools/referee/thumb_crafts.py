@@ -329,7 +329,7 @@ def check(p, as_json):
         ok = ok and like >= comp["bar"]
     sys.path.insert(0, os.path.join(ROOT, "tools", "thumb")); import verdicts, same_layout, same_elements
     copies, _ = same_layout.template_of(p); reps, _, _ = same_elements.repeated(p); reps_ = [', '.join(k) + ' (already in ' + q + ')' for q, k in reps]; ok = ok and not copies and not reps_   # every film its own idea and layout, as much as the channel varies its own
-    verdicts.record("crafts", ok, {"outside": out, "extreme": extreme, "pasted": pasted, "channelLikeness": like, "bar": comp["bar"] if comp else None, "madeLike": m.get("made_like")}, file=p, tells=[f"{k} outside the channel's band" for k in out])
+    verdicts.record("crafts", ok, {"outside": out, "extreme": extreme, "pasted": pasted, "channelLikeness": like, "bar": comp["bar"] if comp else None, "madeLike": m.get("made_like"), "repeats": [*[x[1] for x in copies], *reps_]}, file=p, tells=[f"{k} outside the channel's band" for k in out])
     res = {"pass": ok, "pasted": pasted, "templateOf": [x[1] for x in copies], "repeats": reps_, "madeLike": m.get("made_like"), "madeLikeBar": made["bar"] if made else None, "channelLikeness": like, "likenessBar": comp["bar"] if comp else None, "pulledDownBy": pulls, "outside": out, "extreme": extreme, "allowed": rep["allowedOutside"], "measures": m, "where": r["where"],
            "gaps": [{"measure": k, "why": WHY[k], "ours": m[k], "channel": B[k], "otherMedian": rep["otherMedian"][k], "where": r["where"].get(k, [])} for k in out]}
     if as_json: print(json.dumps(res, default=lambda o: o.item() if hasattr(o, "item") else str(o)))

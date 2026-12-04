@@ -280,12 +280,15 @@ export async function sourceChecks(o: { root: string; job: string; channel: stri
 export function thumbnailCheck(root: string, job: string): { pass: boolean; detail: string } | null {
   const th = ["thumbnail_16x9.jpg", "thumbnail.jpg"].map((f) => path.join(job, f)).find(existsSync);
   if (!th) return null;
-  const id = contentId(th), name = path.basename(th), rows = (() => { try { return readFileSync(path.join(root, "data", "thumbs", "verdicts.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { gate: string; sha: string | null; passed: boolean; numbers?: { clean?: boolean } }); } catch { return []; } })();
+  const id = contentId(th), name = path.basename(th), rows = (() => { try { return readFileSync(path.join(root, "data", "thumbs", "verdicts.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { gate: string; sha: string | null; passed: boolean; numbers?: { clean?: boolean; channelLikeness?: number | null; bar?: number | null; repeats?: string[] } }); } catch { return []; } })();
   // two questions, both on this exact picture and by judges who knew nothing (2026-12-03: earlier judges had read our notes):
   // does it pass for the channel's current thumbnails, small and large (blind); is it as well made as them, with no defect (quality)
   const last = (g: string) => rows.filter((x) => x.sha === id && x.gate === g && x.numbers?.clean).at(-1);
-  const blind = last("blind"), quality = last("quality"), bad = [!blind ? "has no blind test by clean judges" : blind.passed ? "" : "was picked out in its blind test", !quality ? "has no quality test" : quality.passed ? "" : "is below the channel's quality or has a defect"].filter(Boolean);
-  return { pass: bad.length === 0, detail: bad.length ? `${name} ${bad.join(" and ")}` : "passed its blind test (small and large) and its quality test" };
+  // the channel's style, measured: the judges passed an Emma thumbnail 0 of 6 that the owner refused as off style; the measure had it at 0.14 (2026-12-03)
+  const craft = rows.filter((x) => x.sha === id && x.gate === "crafts").at(-1)?.numbers, like = craft?.channelLikeness;
+  const style = typeof like !== "number" ? "has no style score" : like < (craft?.bar ?? 0.6) ? `is not in the channel's style (${like.toFixed(2)}, needs ${(craft?.bar ?? 0.6).toFixed(2)})` : craft?.repeats?.length ? `repeats our earlier thumbnails (${craft.repeats.join("; ")})` : "";
+  const blind = last("blind"), quality = last("quality"), bad = [style, !blind ? "has no blind test by clean judges" : blind.passed ? "" : "was picked out in its blind test", !quality ? "has no quality test" : quality.passed ? "" : "is below the channel's quality or has a defect"].filter(Boolean);
+  return { pass: bad.length === 0, detail: bad.length ? `${name} ${bad.join(" and ")}` : "is in the channel's style, repeats none of ours, and passed its blind test (small and large) and its quality test" };
 }
 /** Press and film clips on screen that never entered the fair-use ledger. */
 export function unledgeredClips(job: string, onScreen: Iterable<string>, fu: Array<{ file: string }>): Array<{ file: string }> {
