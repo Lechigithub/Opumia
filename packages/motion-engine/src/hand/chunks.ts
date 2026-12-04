@@ -119,6 +119,12 @@ function publicList(job: string): string[] {
 }
 const mediaStamp = (job: string, rels: string[]) => rels.map((r) => { try { const s = statSync(path.join(job, "public", r)); return `${r}:${s.size}:${Math.round(s.mtimeMs)}`; } catch { return `${r}:missing`; } }).join("\n");
 
+const WALKS = /Object\.(keys|values|entries|fromEntries)\(|\bfor\s*\([^)]*\sin\s/;
+/** A flat JSON object whose every key is a media path, or null. */
+function mediaTable(text: string): Record<string, unknown> | null {
+  try { const t = JSON.parse(text) as unknown; return t && typeof t === "object" && !Array.isArray(t) && Object.keys(t).length > 0 && Object.keys(t).every((k) => /^[\w./ -]+\.(mp4|webm|mov|jpe?g|png|webp)$/i.test(k)) ? t as Record<string, unknown> : null; } catch { return null; }
+}
+
 export interface KeyedChunk extends Chunk { key: string; scenes: number; media: number }
 
 /** Each chunk's key: a hash of everything its frames depend on (see the head of this file). */
@@ -148,8 +154,17 @@ export function chunkKeys(job: string, chunks: Chunk[], settings: RenderSettings
   const craft = craftDir && existsSync(craftDir) ? readdirSync(craftDir, { recursive: true }).map(String).filter((f) => /\.(tsx?|css)$/.test(f)).sort().map((f) => path.join(craftDir, f)) : [];
   const pub = publicList(job);
   const filmShared = lines.filter((_, k) => !winLine.has(k)).join("\n");
+  // a JSON table keyed by media path (clip lengths, brightness) names every clip of the film: each chunk depends only on the
+  // rows of the media it shows (hand Chinese cars: swapping one clip redrew all 73 chunks, 20 minutes a time). Only where the
+  // film's own shared code never walks a table whole.
+  const walks = [...global].some((f) => /\.[jt]sx?$/.test(f) && WALKS.test(readFileSync(f, "utf8"))) || WALKS.test(film);
+  const tables = new Map<string, Record<string, unknown>>();
+  if (!walks) for (const f of global) { const t = /\.json$/.test(f) ? mediaTable(readFileSync(f, "utf8")) : null; if (t) tables.set(f, t); }
+  const rows = (media: string[]) => [...tables].sort().map(([f, t]) => path.relative(job, f) + JSON.stringify(media.map((m) => [m, t[m] ?? null]))).join("\n");
+  for (const f of tables.keys()) global.delete(f);
   const globalCode = [...global].sort().map((f) => readFileSync(f, "utf8")).join("\n") + "\n" + filmShared;
-  const globalKey = sha(JSON.stringify({ CHUNK_FORMAT, ...settings }), ...[...global].sort().flatMap((f) => [path.relative(job, f), readFileSync(f)]), ...craft.flatMap((f) => [path.basename(f), readFileSync(f)]), mediaStamp(job, mediaNamed(pub, globalCode)));
+  const globalMedia = mediaNamed(pub, globalCode);
+  const globalKey = sha(JSON.stringify({ CHUNK_FORMAT, ...settings }), rows(globalMedia), ...[...global].sort().flatMap((f) => [path.relative(job, f), readFileSync(f)]), ...craft.flatMap((f) => [path.basename(f), readFileSync(f)]), mediaStamp(job, globalMedia));
   return chunks.map((c) => {
     const inside = windows.filter((w) => w.from < c.to && w.to > c.from).map((w) => w.line);
     const inSet = new Set(inside);
@@ -159,6 +174,6 @@ export function chunkKeys(job: string, chunks: Chunk[], settings: RenderSettings
     const files = [...own].filter(([, at]) => at.some((k) => inSet.has(k))).flatMap(([f]) => ownClosure.get(f) ?? []);
     const code = inside.map((k) => lines[k]).join("\n") + "\n" + files.map((f) => readFileSync(f, "utf8")).join("\n");
     const media = mediaNamed(pub, code);
-    return { ...c, key: sha(globalKey, String(c.from), String(c.to), view.join("\n"), ...files.flatMap((f) => [path.relative(job, f), readFileSync(f)]), mediaStamp(job, media)), scenes: inside.length, media: media.length };
+    return { ...c, key: sha(globalKey, String(c.from), String(c.to), view.join("\n"), ...files.flatMap((f) => [path.relative(job, f), readFileSync(f)]), rows(media), mediaStamp(job, media)), scenes: inside.length, media: media.length };
   });
 }

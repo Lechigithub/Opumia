@@ -75,6 +75,19 @@ export function keyCases(): string[] {
     utimesSync(pic, t, t);
     const c2 = changed(k0, keysOf(job));
     if (c2.join() !== "3,4,5") fails.push(`a new img/pic.png changed chunks ${c2.join() || "none"} (want 3,4,5: s05 ± 1 s)`);
+    // a table keyed by media path, in shared code: a new row or value redraws only the chunks showing that media
+    const world = path.join(job, "src/world.tsx"), w0 = readFileSync(world, "utf8");
+    const table = (o: object) => writeFileSync(path.join(job, "src/durs.json"), JSON.stringify(o));
+    table({ "img/pic.png": 4, "v/other.mp4": 2 });
+    writeFileSync(world, `import DURS from "./durs.json";\n${w0}\nexport const dur = (s: string) => (DURS as Record<string, number>)[s];\n`);
+    const kt = keysOf(job);
+    table({ "img/pic.png": 5, "v/other.mp4": 2, "v/new.mp4": 3 });
+    const c3 = changed(kt, keysOf(job));
+    if (c3.join() !== "3,4,5") fails.push(`a new length for img/pic.png in a shared table changed chunks ${c3.join() || "none"} (want 3,4,5)`);
+    writeFileSync(world, `${readFileSync(world, "utf8")}export const all = Object.keys(DURS);\n`);
+    const kw = keysOf(job); table({ "img/pic.png": 5 });
+    if (changed(kw, keysOf(job)).length !== SCENES) fails.push("a table the shared code walks whole must change every chunk");
+    writeFileSync(world, w0);
     // a shared file (world.tsx, imported by Film.tsx outside the scene lines): every chunk
     writeFileSync(path.join(job, "src/world.tsx"), readFileSync(path.join(job, "src/world.tsx"), "utf8").replace(`"#ffffff"`, `"#fffff0"`));
     if (changed(k0, keysOf(job)).length !== SCENES) fails.push("a shared file changed must change every chunk's key");
