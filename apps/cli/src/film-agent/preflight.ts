@@ -172,7 +172,7 @@ export async function preflight(o: { root: string; job: string; channel: string;
     const { refereeConfig, refereeScore } = await import("../referee/score.js");
     if (refereeConfig(path.join(o.root, "data"), o.channel)) {
       log("  picture referee…");
-      const v = await refereeScore({ root: o.root, data: path.join(o.root, "data"), reference: path.resolve(o.root, process.env.OPUMIA_REFERENCE_DIR ?? "Reference"), channel: o.channel, stills: all.map(still), excludeJob: versionOf(o.job) });
+      const v = await refereeScore({ root: o.root, data: path.join(o.root, "data"), reference: path.resolve(o.root, process.env.OPUMIA_REFERENCE_DIR ?? "Reference"), channel: o.channel, stills: all.map(still).map((f) => filmFrame(f)), excludeJob: versionOf(o.job) });
       // the weakest moments by film time (each still is scored on its own)
       const weak = v.stretches.filter((x) => x.file && x.score > 0).sort((a, b) => a.score - b.score).slice(0, 5).map((x) => `${path.basename(x.file!).replace(/^t|\.jpg$/g, "")} s (${x.score.toFixed(2)})`);
       // every still's score, for the fix list (lowest first)
@@ -217,6 +217,17 @@ export async function preflight(o: { root: string; job: string; channel: string;
 }
 
 /** What a full preflight must have answered (it stops early on a broken source: that is already a fail). */
+/** The still as the film carries it: through the film's own encoder. The referee and its bar were measured on video frames, and
+ *  a fresh still reads 0.22 lower than the same moment of the film (48 moments of hand Chinese cars, 2026-12-04: stills 4.75,
+ *  the film 4.97, stills through this pipe 4.96). Falls back to the still itself. */
+function filmFrame(f: string): string {
+  const dir = path.join(path.dirname(f), "as-film"), v = path.join(dir, "frame.mp4"), out = path.join(dir, path.basename(f));
+  mkdirSync(dir, { recursive: true });
+  const e = spawnSync("ffmpeg", ["-v", "error", "-y", "-i", f, "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-frames:v", "1", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", v]);
+  if (e.status !== 0 || spawnSync("ffmpeg", ["-v", "error", "-y", "-i", v, "-frames:v", "1", "-q:v", "2", out]).status !== 0) return f;
+  return out;
+}
+
 export const PREFLIGHT_REQUIRED = ["scene_rules", "story", "fair_use", "sources", "licences_listed", "no_ai", "sound_licensed", "foreign_text", "type", "asset_text", "type_look", "voice_seams", "voice_timing", "current_draft", "pauses", "dark_frames", "burnt_frames", "referee", "source_mix", "transition_pops", "repeated_pictures", "crafts", "blind"] as const;
 function finish(o: { job: string }, checks: GateCheck[], stamp: string, t0: number, whole = false): { pass: boolean; checks: GateCheck[]; stamp: string; seconds: number } {
   if (whole) checks.push(...missingAnswers(checks, PREFLIGHT_REQUIRED));
