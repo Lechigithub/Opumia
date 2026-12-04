@@ -275,7 +275,10 @@ master −12.5 LUFS, limiter, and up to three oversampled (4×) limiter passes a
   verdict before 2026-12-03 is void (films: `PACKET` 3). Judges are agent type `Explore`, one packet each; a judge must say what it was
   given, and each picture carries its letter. The gate needs both, on the exact file: `thumb_blind.py` (six judges: small in a feed and large) and
   `thumb_pair.py` (as well made, no defect). **Every film its own concept and layout, built in layers**: only the element no real picture gives is generated (`cutoutPrompt`, cut out, at most two images), the
-  rest is real pictures. Whole generated scenes fail the blind test at full size; hand Uber's layered one passed both tests on one image. Its layout was then
+  rest is real pictures. Whole generated scenes fail the blind test at full size; hand Uber's layered one passed both tests on one image. **The trained finish** (2026-12-03, `tools/cloud/style_train.py`
+through `apps/cli/src/dev/style-train.ts`): a LoRA on Qwen-Image-Edit trained on Modal from the channel's current thumbnails and their plain versions; it adds the finish and
+no money, fire or layout (proven on 8 held back). `style-train.ts apply <dir> <out> 1.0 step-300.safetensors`, about $0.11 a run. With it one whole generated image passed
+(Chinese cars film: likeness 1.00, 1 of 6 blind judges, quality 8 against 7). Not yet a tool of the packaging agent. Its layout was then
   fixed into the platform and Emma came out as a template of it (owner, 2026-12-03): the crafts check refuses a thumbnail laid out like an earlier one of
   ours (`same_layout.py`, bar = the channel's own closest pairs) or showing money, fire, blood or skulls one of our last three already shows (`same_elements.py`,
   read against the channel's recipes: AUC ≥ 0.91). The blind test asks "could it pass as

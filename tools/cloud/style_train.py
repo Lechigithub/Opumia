@@ -2,6 +2,7 @@
   npx tsx apps/cli/src/dev/style-train.ts fetch            the model into our private volume (no GPU)
                                           plain [n]        the finish taken off the thumbnails (n = only the first n, to look at) → data/thumb-style/plain/
                                           train            the lesson, on 4 GPUs at once → the volume
+                                          edit <jobs.json> <out>   plain pictures made from real photos, for a thumbnail
                                           apply <dir> <out> [strength]   the learned finish put on every picture in <dir>
 Spend: every step's GPUs × its own time limit is what it can cost at the very most; a step is refused when that would pass what is left of
 STYLE_MAX_USD ($15, owner 2026-12-03) or the month's $30 (modal_render.py's ledger and bill). The limit kills the container, so it cannot run over."""
@@ -9,7 +10,7 @@ import glob, io, json, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import modal_render as M
 ROOT = os.getcwd(); SET = os.path.join(ROOT, "data", "thumb-style"); CAP = float(os.environ.get("STYLE_MAX_USD", "15"))
 USD_H100_S = 0.00125   # Modal's H100 second with its CPU and memory
-VOL = "opumia-style"; STEPS = {"fetch": (0, 1, 2400), "plain": (1, 4, 1200), "train": (4, 1, 1800), "apply": (1, 1, 900)}   # GPUs a container, containers, seconds
+VOL = "opumia-style"; STEPS = {"fetch": (0, 1, 2400), "plain": (1, 4, 1200), "train": (4, 1, 1800), "apply": (1, 1, 900), "edit": (1, 1, 900)}   # GPUs a container, containers, seconds
 say = M.say
 
 
@@ -56,6 +57,20 @@ def main():
     @fn("apply", gpu="H100", memory=98304)
     def apply(jobs, prompt, lora, strength): return run_pipe(jobs, prompt, lora, strength)
 
+    @fn("edit", gpu="H100", memory=98304)
+    def edit(refs, jobs):
+        """plain pictures for a thumbnail: each job is a prompt and the real photos it is made from"""
+        import io, os, torch; os.makedirs("/w", exist_ok=True); os.chdir("/w")
+        if not os.path.exists("/w/models"): os.symlink("/vol/models", "/w/models")
+        from PIL import Image; from diffsynth.pipelines.qwen_image import QwenImagePipeline, ModelConfig as C
+        pipe = QwenImagePipeline.from_pretrained(torch_dtype=torch.bfloat16, device="cuda", tokenizer_config=None, processor_config=C(model_id="Qwen/Qwen-Image-Edit", origin_file_pattern="processor/"),
+            model_configs=[C(model_id="Qwen/Qwen-Image-Edit-2511", origin_file_pattern="transformer/diffusion_pytorch_model*.safetensors"), C(model_id="Qwen/Qwen-Image", origin_file_pattern="text_encoder/model*.safetensors"), C(model_id="Qwen/Qwen-Image", origin_file_pattern="vae/diffusion_pytorch_model.safetensors")])
+        out = {}
+        for j in jobs:
+            r = pipe(j["prompt"], edit_image=[Image.open(io.BytesIO(refs[n])).convert("RGB") for n in j["refs"]], seed=j.get("seed", 1), num_inference_steps=36, height=768, width=1344, edit_image_auto_resize=True, zero_cond_t=True)
+            f = io.BytesIO(); r.save(f, "PNG"); out[j["name"]] = f.getvalue(); print(j["name"], flush=True)
+        return out
+
     @fn("train", gpu="H100:4", memory=262144, cpu=24)
     def train(files, rows, limit):
         import os, subprocess, time, json, glob, shutil
@@ -91,6 +106,9 @@ def main():
                 for n, b in o.items(): open(os.path.join(SET, "plain", n), "wb").write(b)
         elif step == "train":
             files, rows = crops(meta); r = train.remote(files, rows, STEPS["train"][2] - 240); say(event="trained", **r)
+        elif step == "edit":   # edit <jobs.json> <out dir>: [{"name","prompt","refs":["photo.jpg"],"seed"}], photos beside the json
+            jf, out = sys.argv[2], sys.argv[3]; jobs = json.load(open(jf)); os.makedirs(out, exist_ok=True); d = os.path.dirname(jf)
+            for n, b in edit.remote({r: rd(os.path.join(d, r)) for j in jobs for r in j["refs"]}, jobs).items(): open(os.path.join(out, n + ".png"), "wb").write(b)
         elif step == "apply":
             src, out = sys.argv[2], sys.argv[3]; os.makedirs(out, exist_ok=True); k = float(sys.argv[4]) if len(sys.argv) > 4 else 1.0; lora = "/vol/lora/" + (sys.argv[5] if len(sys.argv) > 5 else json.load(open(os.path.join(SET, "best.json")))["lora"])
             for n, b in apply.remote({os.path.basename(p): png(p) for p in sorted(glob.glob(os.path.join(src, "*"))) if p.lower().endswith((".png", ".jpg"))}, meta["finish"], lora, k).items(): open(os.path.join(out, os.path.splitext(n)[0] + ".png"), "wb").write(b)

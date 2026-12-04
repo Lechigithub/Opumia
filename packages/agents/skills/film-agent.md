@@ -71,6 +71,10 @@ similar`, never from a habit or an earlier film of ours):
   ink splatters, burns and whips;
 - a written, news-like script where the channel's narrator is loose and chatty (British: "whilst", "basically",
   "literally", "a lot of", "huge") and follows one protagonist.
+**A lone object on a plain coloured ground reads as ours** (preflight, Chinese cars film: cars on red scored 3.7 on the picture referee; the same cars over
+archive film with people in it scored 5 to 6). Stand every designed beat in a real place that shows its line: licensed archive or library film behind the cut-out,
+tinted to the part's colour, a little smaller hero, its own shadow. Film and TV scenes fill the frame: the same clip inside a drawn television lost 2 points. Generic
+stock of cars, skylines and offices scored 3; rank clips first (`film-tools rank`) and take people doing the thing the line says. A grade moves nothing.
 The judges need only 12 stills, an 8 s strip and a script excerpt, so the platform asks them first: the script before
 the narration is paid for, the planner's mock beats before any builder starts (`film-tools blind`).
 

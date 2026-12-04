@@ -20,7 +20,9 @@ const paras = readFileSync(path.resolve(scriptArg), "utf8").split("\n").map((s) 
 const voice = await resolveChannelVoice("magnates-media", path.join(root, "data"));
 const atomic = (f: string, b: Buffer | string) => { writeFileSync(`${f}.tmp`, b); renameSync(`${f}.tmp`, f); };
 let chars = 0;
+const only = num("--only");  // re-record one paragraph (0-based), its neighbours still passed as context
 for (let i = 0; i < paras.length; i++) {
+  if (only !== undefined && i !== only) continue;
   const r = await ttsWithTimestamps({
     voiceId: voice.voiceId, modelId: process.env.OPUMIA_TTS_MODEL ?? DEFAULT_TTS_MODEL, text: paras[i]!,
     speed: 1.0, stability: num("--stability") ?? voice.settings.stability, similarityBoost: voice.settings.similarityBoost, style: num("--style") ?? voice.settings.style,

@@ -81,7 +81,7 @@ our last films did not, or a new one:
 - a person bent over something impossible (Kim and the Earth); two heads touching, crying (Ben and Jerry)
 - a costume or body turned into the twist (money out of the ears, a clown); a person presenting one object (Edison, the pill)
 
-**Build it in layers, not as one generated scene.** Whole generated scenes were picked out at full size every time; layered ones were not. Generate only the
+**Build it in layers, not as one generated scene.** Whole generated scenes were picked out at full size every time until one carried the trained finish (Chinese cars film: Uncle Sam crushing the cheap car, one image, 1 of 6 judges, rated 8 against the channel's 7); without that finish, layers. Generate only the
 element no real picture gives (`generate_thumbnail` with `cutout`: subject, pose and framing are yours), then lay it out with real pictures. For a real
 person keep the expression and angle of their best photo: asking for another loses the likeness (0.90 and 0.94 against 0.68–0.82). The channel's light: hot highlights,
 deep shadows, smooth surfaces, a bright glow behind the subject, darker corners. **Two images at most.** A wrong idea is replaced, never polished.

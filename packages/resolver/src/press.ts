@@ -750,6 +750,9 @@ export async function screenshotPage(url: string, outJpg: string): Promise<boole
     await within(page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 1 }), 10_000, "the viewport");
     await within(page.goto({ url, timeout: 25_000 }).catch(() => null), 27_000, "loading the page").catch(() => null);
     await new Promise((r) => setTimeout(r, 2500)); // late layout, fonts, lazy hero images
+    // a refused or missing page is not a picture of the article (Chinese cars film: 403 pages were saved as documents)
+    const st = (await within(page._client().send("Runtime.evaluate", { expression: "performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0", returnByValue: true }), 10_000, "reading the page's status").catch(() => null)) as { value?: { result?: { value?: number } } } | null;
+    if ((st?.value?.result?.value ?? 0) >= 400) return false;
     // Clear the view for the capture only: hide consent/sign-up overlays and sticky bars (nothing is clicked or
     // accepted), collapse empty ad slots, and bring the headline to the top of the frame.
     await within(page
