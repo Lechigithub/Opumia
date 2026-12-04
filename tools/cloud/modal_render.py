@@ -30,7 +30,7 @@ USD_GIB_S = float(os.environ.get("OPUMIA_MODAL_USD_GIB_S", "0.00000222"))
 # the owner's ceiling (2026-12-02): the account's free $30 a month, never exceeded; a run has its own cap too
 MONTHLY_USD = float(os.environ.get("OPUMIA_MODAL_MONTHLY_USD", "30"))
 RUN_MAX_USD = float(os.environ.get("OPUMIA_MODAL_RUN_MAX_USD", "3"))
-# measured on hand Uber at 4K (2026-12-02): 1.24 s a frame, 1.38 on the slowest chunk = 0.35 at 1080p; billed 14 % over the
+# hand Chinese cars at 4K (2026-12-04) took 2.5 s a frame, about twice this estimate: its full-frame effects; measured on hand Uber (2026-12-02): 1.24 s a frame, 1.38 on the slowest chunk = 0.35 at 1080p; billed 14 % over the
 # drawing time (start-up and idle, ~40 s a container)
 SEC_PER_FRAME_1080 = float(os.environ.get("OPUMIA_MODAL_SEC_PER_FRAME", "0.35"))
 START_S = 40
@@ -99,7 +99,7 @@ def collect(chunks, calls, cap_usd, clock=time.time, sleep=time.sleep):
             except Exception as e:
                 failed.append(c["key"]); secs += clock() - t0; del pending[i]; say(event="chunk_failed", key=c["key"], error=str(e)[-400:]); continue
             ok.append(c["key"]); secs += res["seconds"]; del pending[i]
-            say(event="chunk", key=c["key"], frames=c["to"] - c["from"], seconds=res["seconds"])
+            say(event="chunk", key=c["key"], frames=c["to"] - c["from"], seconds=res["seconds"], **({"copied_s": res["copied"]} if "copied" in res else {}))
         if pending and worst() >= cap_usd:
             usd = worst(); say(event="stopped", reason="spend cap reached", usd=round(usd, 3))
             for i, call in pending.items():
@@ -176,13 +176,22 @@ def render_modal(m):
         t = time.time()
         b = f"/tmp/b-{c['key']}"
         shutil.copytree(f"/vol/runs/{run}/bundle", b)
-        os.symlink(f"/vol/jobs/{job}/public", f"{b}/public")
+        # the chunk's own media on the machine's disk: read over the volume, a 4K frame waited past its time-out and the chunk was
+        # retried until the spend cap (2026-12-04: 100-600 s a chunk, 12 of 20 failed); everything else stays a link
+        src, dst, own = f"/vol/jobs/{job}/public", f"{b}/public", set(c.get("files") or [])
+        for d, _, fs in os.walk(src):
+            rel = os.path.relpath(d, src); os.makedirs(os.path.join(dst, rel), exist_ok=True)
+            for f in fs:
+                r = os.path.normpath(os.path.join(rel, f)); a, z = os.path.join(d, f), os.path.join(dst, r)
+                if r in own: shutil.copyfile(a, z)
+                else: os.symlink(a, z)
+        copied = round(time.time() - t, 1)
         out = f"/tmp/{c['key']}.mp4"
         r = subprocess.run(["node", "/r/render-chunk.mjs", b, out, str(c["from"]), str(c["to"]), str(scale), str(crf), str(conc)], capture_output=True, text=True, cwd="/r")
         if r.returncode: raise RuntimeError(r.stderr[-600:])
         os.makedirs(f"/vol/runs/{run}/out", exist_ok=True)
         shutil.copy(out, f"/vol/runs/{run}/out/{c['key']}.mp4"); vol.commit()
-        return {"key": c["key"], "seconds": round(time.time() - t, 1)}
+        return {"key": c["key"], "seconds": round(time.time() - t, 1), "copied": copied}
 
     run = run_id(m); t0 = time.time()
     # public/: only what changed since the last upload of this job

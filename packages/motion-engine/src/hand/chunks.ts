@@ -125,7 +125,7 @@ function mediaTable(text: string): Record<string, unknown> | null {
   try { const t = JSON.parse(text) as unknown; return t && typeof t === "object" && !Array.isArray(t) && Object.keys(t).length > 0 && Object.keys(t).every((k) => /^[\w./ -]+\.(mp4|webm|mov|jpe?g|png|webp)$/i.test(k)) ? t as Record<string, unknown> : null; } catch { return null; }
 }
 
-export interface KeyedChunk extends Chunk { key: string; scenes: number; media: number }
+export interface KeyedChunk extends Chunk { key: string; scenes: number; media: number; files: string[] }
 
 /** Each chunk's key: a hash of everything its frames depend on (see the head of this file). */
 export function chunkKeys(job: string, chunks: Chunk[], settings: RenderSettings, o: { craftDir?: string; marginS?: number; entry?: string } = {}): KeyedChunk[] {
@@ -174,6 +174,6 @@ export function chunkKeys(job: string, chunks: Chunk[], settings: RenderSettings
     const files = [...own].filter(([, at]) => at.some((k) => inSet.has(k))).flatMap(([f]) => ownClosure.get(f) ?? []);
     const code = inside.map((k) => lines[k]).join("\n") + "\n" + files.map((f) => readFileSync(f, "utf8")).join("\n");
     const media = mediaNamed(pub, code);
-    return { ...c, key: sha(globalKey, String(c.from), String(c.to), view.join("\n"), ...files.flatMap((f) => [path.relative(job, f), readFileSync(f)]), rows(media), mediaStamp(job, media)), scenes: inside.length, media: media.length };
+    return { ...c, key: sha(globalKey, String(c.from), String(c.to), view.join("\n"), ...files.flatMap((f) => [path.relative(job, f), readFileSync(f)]), rows(media), mediaStamp(job, media)), scenes: inside.length, media: media.length, files: [...new Set([...globalMedia, ...media])] };
   });
 }

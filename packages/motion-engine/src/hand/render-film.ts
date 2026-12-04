@@ -105,7 +105,7 @@ async function renderChunked(out: string, scale: number, concurrency: number): P
   if (process.argv.includes("--plan")) return { chunks: keyed.length, rendered: todo.length, reused: keyed.length - todo.length };
   if (todo.length && cloud) {
     const manifest = path.join(dir, `cloud-${process.pid}.json`);
-    writeFileSync(manifest, JSON.stringify({ job: path.basename(job), bundle: url, public: path.join(job, "public"), chunks: todo.map((c) => ({ from: c.from, to: c.to, key: c.key })), scale, crf: CRF, concurrency: Number(arg("--cloud-tabs") ?? 4), remotion: remotionVersion, out_dir: dir }));
+    writeFileSync(manifest, JSON.stringify({ job: path.basename(job), bundle: url, public: path.join(job, "public"), chunks: todo.map((c) => ({ from: c.from, to: c.to, key: c.key, files: c.files })), scale, crf: CRF, concurrency: Number(arg("--cloud-tabs") ?? 4), remotion: remotionVersion, out_dir: dir }));
     const py = process.env.OPUMIA_MODAL_PY ?? path.join(process.env.HOME ?? "", ".opumia", "modal-venv", "bin", "python");
     const r = spawnSync(py, ["-I", path.join(here, "..", "..", "..", "..", "tools", "cloud", "modal_render.py"), manifest, ...(process.argv.includes("--cloud-local") ? ["--local"] : [])], { stdio: ["ignore", "inherit", "inherit"] });
     await rm(manifest, { force: true });
