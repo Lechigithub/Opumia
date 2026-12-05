@@ -119,19 +119,29 @@ export const Phone: React.FC<{ w: number; glow?: number; light: string; body: st
 /** The shards of a pane of glass broken at (cx, cy), as triangles reaching past the frame. */
 export const shardsOf = (cx: number, cy: number, n: number, reach: number) => Array.from({ length: n }, (_, i) => { const a0 = (i / n) * Math.PI * 2 + rnd(i, 5) * 0.2, a1 = ((i + 1) / n) * Math.PI * 2 + rnd(i + 1, 5) * 0.2; return [[cx, cy], [cx + Math.cos(a0) * reach, cy + Math.sin(a0) * reach], [cx + Math.cos(a1) * reach, cy + Math.sin(a1) * reach]] as [[number, number], [number, number], [number, number]]; });
 
-/** Cracks spreading from the break point (k 0→1). */
-export const Cracks: React.FC<{ cx: number; cy: number; k: number; n?: number; color: string }> = ({ cx, cy, k, n = 14, color }) => {
-  const { width: W, height: H } = useVideoConfig();
+/** Cracks spreading from the break point (k 0→1); cx, cy in fractions of the frame. */
+export const Cracks: React.FC<{ cx: number; cy: number; k: number; n?: number; color: string }> = ({ cx: fx, cy: fy, k, n = 14, color }) => {
+  const { width: W, height: H } = useVideoConfig(); const cx = fx * W, cy = fy * H;
   if (k <= 0) return null;
-  return <svg width={W} height={H} style={{ position: "absolute", inset: 0 }}>{shardsOf(cx, cy, n, W * 1.6).map((tri, i) => <polyline key={i} points={`${cx},${cy} ${cx + (tri[1][0] - cx) * 0.4 * k + rnd(i, 7) * 20},${cy + (tri[1][1] - cy) * 0.4 * k} ${cx + (tri[1][0] - cx) * k},${cy + (tri[1][1] - cy) * k}`} fill="none" stroke={color} strokeWidth={2.5} />)}</svg>;
+  // each crack zig-zags out from the break in short kinked runs, thinning as it goes, and branches once (glass, not rays)
+  const crack = (i: number, a: number, len: number, w: number, seed: number) => {
+    const pts: string[] = [`${cx},${cy}`]; let x = cx, y = cy, ang = a;
+    const steps = 9, reach = len * k;
+    for (let s = 1; s <= steps; s++) { ang += (rnd(seed + s, i) - 0.5) * 0.7; const d = (reach / steps) * (0.6 + rnd(seed + s, i + 3) * 0.8); x += Math.cos(ang) * d; y += Math.sin(ang) * d; pts.push(`${x},${y}`); }
+    return <polyline key={`${seed}-${i}`} points={pts.join(" ")} fill="none" stroke={color} strokeWidth={w} strokeLinejoin="miter" opacity={0.9} />;
+  };
+  return <svg width={W} height={H} style={{ position: "absolute", inset: 0 }}>
+    {Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2 + rnd(i, 5) * 0.4, len = W * (0.25 + rnd(i, 6) * 0.45);
+      return <g key={i}>{crack(i, a, len, 2.4, 1)}{rnd(i, 8) > 0.45 ? crack(i, a + (rnd(i, 9) - 0.5) * 0.9, len * 0.5, 1.4, 50) : null}</g>; })}
+  </svg>;
 };
 
 /**
  * A transition built from the picture: the frame (children) breaks into shards that fall and turn away (k 0→1),
  * showing whatever is drawn under this layer. Draw the next scene first, then this over it.
  */
-export const Shatter: React.FC<{ k: number; cx: number; cy: number; n?: number; children: React.ReactNode }> = ({ k, cx, cy, n = 14, children }) => {
-  const { width: W, height: H } = useVideoConfig();
+export const Shatter: React.FC<{ k: number; cx: number; cy: number; n?: number; children: React.ReactNode }> = ({ k, cx: fx, cy: fy, n = 14, children }) => {
+  const { width: W, height: H } = useVideoConfig(); const cx = fx * W, cy = fy * H;  // the break point in fractions of the frame
   if (k <= 0) return <AbsoluteFill>{children}</AbsoluteFill>;
   return <AbsoluteFill style={{ perspective: W }}>{shardsOf(cx, cy, n, W * 1.6).map((tri, i) => {
     const dx = (tri[1][0] + tri[2][0]) / 2 - cx, dy = (tri[1][1] + tri[2][1]) / 2 - cy;
@@ -296,19 +306,19 @@ export const PlaceLine: React.FC<{ text: string; sub?: string; at: number; x: nu
 
 /** A lit information board in a dark room (stock index, departures, scoreboard): glowing rows on a dot-pitch screen,
  *  seen at an angle; one row changes on cue (flickers, then shows its new text in its new colour). Your font and colours. */
-export const LedBoard: React.FC<{ rows: Array<{ name: string; value?: string; to?: string; toColor?: string }>; swapAt?: number; font: string; color: string; up: string; down: string; room: string; panel: string; frame: string; size?: number; columns?: number; tilt?: number }> = (p) => {
+export const LedBoard: React.FC<{ rows: Array<{ name: string; value?: string; to?: string; toColor?: string }>; swapAt?: number; font: string; color: string; up: string; down: string; room: string; panel: string; frame: string; size: number; columns?: number; tilt?: number }> = (p) => {
   const t = useCurrentFrame() / useVideoConfig().fps;
   const sw = p.swapAt !== undefined ? interpolate(t, [p.swapAt, p.swapAt + 0.35], [0, 1], clamp) : 0;
   const flick = sw > 0 && sw < 1 ? (Math.floor(t * 30) % 2 ? 0.2 : 1) : 1;
   return <AbsoluteFill style={{ background: p.room }}>
     <AbsoluteFill style={{ transform: `perspective(1600px) rotateY(${p.tilt}deg)`, transformOrigin: "30% 40%" }}>
-      <div style={{ position: "absolute", left: "8%", top: "6%", width: "84%", height: "90%", background: p.panel, border: `6px solid ${p.frame}`, padding: "28px 40px", columnCount: p.columns ?? 2, columnGap: 80 }}>
+      <div style={{ position: "absolute", left: "8%", top: "50%", width: "84%", transform: "translateY(-50%)", background: p.panel, border: `6px solid ${p.frame}`, padding: "28px 40px", columnCount: p.columns ?? 2, columnGap: 80 }}>
         {p.rows.map((r, i) => {
           const swapped = r.to !== undefined && sw >= 0.5;
           const c = swapped ? r.toColor ?? p.color : p.color;
           const v = r.value ?? "";
           const vc = v.trim().startsWith("-") ? p.down : p.up;
-          return <div key={i} style={{ display: "flex", justifyContent: "space-between", fontFamily: p.font, fontWeight: 900, fontSize: p.size ?? 40, letterSpacing: "0.04em", color: c, textShadow: `0 0 12px ${c}, 0 0 30px ${c}`, opacity: r.to !== undefined ? flick : 0.92, padding: "4px 0" }}>
+          return <div key={i} style={{ display: "flex", justifyContent: "space-between", fontFamily: p.font, fontWeight: 900, fontSize: p.size, letterSpacing: "0.04em", color: c, textShadow: `0 0 12px ${c}, 0 0 30px ${c}`, opacity: r.to !== undefined ? flick : 0.92, padding: "4px 0" }}>
             <span>{swapped ? r.to : r.name}</span>{v ? <span style={{ color: vc, textShadow: "0 0 10px currentColor" }}>{v}</span> : null}
           </div>;
         })}
