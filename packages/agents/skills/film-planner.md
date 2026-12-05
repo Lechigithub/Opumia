@@ -59,6 +59,10 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
      family for names and roles on strips and plates (`Label`); a glowing word where a date or a phrase must land
      (`GlowCaption`, `flicker` for a buzzing neon); the channel mixes a small line with a huge one. Never the lettering of an
      earlier film of ours.
+   - **photos as designed shots, brands as entrances**: real photos of the story's people and things can sit in cells — a row, a grid,
+     a sliding film strip (`Frames`) — instead of each filling the frame; a company's real logo arrives the moment it enters the story
+     (`LogoReveal`: growing, assembling from slices, or catching the film's light); a flash of the film's light carries one picture
+     into the next where a beat should hit (`FlashCut` — the channel's quarter of joins; ours were one in twenty, with half of them whips).
    - **where things sit comes from each picture**, never from a corner kept for them: a name beside the person, a figure in the
      open space the shot leaves, a date where the eye arrives. The crafts carry no place of their own; two shots of yours with every
      word in the same spots are a template, whatever their colours.

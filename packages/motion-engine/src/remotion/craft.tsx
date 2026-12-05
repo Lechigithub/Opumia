@@ -497,6 +497,54 @@ export const PhotoPrint: React.FC<{ src: string; w: number; rot: number; x: numb
 };
 
 /**
+ * Real photos in cells — a row, a grid, or a film strip that slides — the way the channel turns ordinary photos into a designed shot
+ * (a contact sheet, 35 mm frames, a wall of prints). Where the group sits, its cells' shape and border, their grade and the
+ * sprocket colour are the film's: nothing here has a place or a look of its own. `at` brings the cells in one after another.
+ */
+export const Frames: React.FC<{ items: string[]; layout: "row" | "grid" | "strip"; x: number; y: number; w: number; cols?: number; aspect: number; gap: number; radius: number; border: string; borderW: number; filter: string; at: number; step?: number; slide?: number; sprockets?: string; rot?: number }> = (p) => {
+  const f = useCurrentFrame(), { fps, width: W } = useVideoConfig(), t = f / fps;
+  const cols = p.layout === "grid" ? p.cols ?? 3 : p.items.length, rows = Math.ceil(p.items.length / cols);
+  const cw = (p.w * W - p.gap * (cols - 1)) / cols, ch = cw / p.aspect;
+  const shift = p.layout === "strip" ? (t - p.at) * (p.slide ?? 0) * W : 0;
+  // a film strip's holes run along its edge, outside the picture (the border is the film)
+  const hole = (k: number, top: boolean) => <div key={`${top}${k}`} style={{ position: "absolute", left: k * cw * 0.125 + cw * 0.03, [top ? "top" : "bottom"]: p.borderW * 0.25, width: cw * 0.055, height: p.borderW * 0.5, borderRadius: p.borderW * 0.08, background: p.sprockets }} />;
+  return <div style={{ position: "absolute", left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: p.w * W, height: rows * ch + (rows - 1) * p.gap, transform: `translate(-50%, -50%) rotate(${p.rot ?? 0}deg)` }}>
+    {p.items.map((it, i) => {
+      const k = interpolate(t, [p.at + i * (p.step ?? 0.12), p.at + i * (p.step ?? 0.12) + 0.35], [0, 1], { ...clamp, easing: EASE_OUT });
+      const c = i % cols, r = Math.floor(i / cols);
+      return <div key={i} style={{ position: "absolute", left: c * (cw + p.gap) - shift, top: r * (ch + p.gap), width: cw, height: ch, borderRadius: p.radius, overflow: "hidden", background: p.border, padding: p.borderW, boxSizing: "border-box", opacity: k, transform: `translateY(${(1 - k) * ch * 0.25}px) scale(${0.94 + 0.06 * k})`, boxShadow: "0 20px 50px rgba(0,0,0,.5)" }}>
+        <Img src={src(it)} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", borderRadius: Math.max(0, p.radius - p.borderW), filter: p.filter }} />
+        {p.sprockets ? <>{Array.from({ length: 8 }, (_, h) => hole(h, true))}{Array.from({ length: 8 }, (_, h) => hole(h, false))}</> : null}
+      </div>;
+    })}
+  </div>;
+};
+
+/**
+ * A company's real logo arriving: growing into place out of a blur with a bloom, assembling from slices that snap together, or
+ * catching a beam of light that sweeps across it. The logo is the real file (never redrawn); where it sits, its size, its light
+ * colour and how it arrives are the film's.
+ */
+export const LogoReveal: React.FC<{ src: string; x: number; y: number; w: number; at: number; mode: "grow" | "slices" | "sweep"; light: string; slices?: number }> = (p) => {
+  const f = useCurrentFrame(), { fps, width: W } = useVideoConfig(), t = f / fps;
+  const k = interpolate(t, [p.at, p.at + (p.mode === "slices" ? 0.5 : 0.7)], [0, 1], { ...clamp, easing: EASE_OUT });
+  if (k <= 0) return null;
+  const w = p.w * W, logo = (style: React.CSSProperties = {}) => <Img src={src(p.src)} style={{ width: "100%", display: "block", ...style }} />;
+  const box: React.CSSProperties = { position: "absolute", left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: w, transform: "translate(-50%, -50%)" };
+  const bloom = interpolate(t, [p.at + 0.2, p.at + 0.5, p.at + 1.3], [0, 1, 0.25], clamp);
+  const glow = `drop-shadow(0 0 ${w * 0.04 * bloom}px ${p.light}) drop-shadow(0 0 ${w * 0.12 * bloom}px ${p.light})`;
+  if (p.mode === "grow") return <div style={{ ...box, transform: `translate(-50%, -50%) scale(${0.72 + 0.28 * k})`, opacity: Math.min(1, k * 1.6), filter: `blur(${(1 - k) * 18}px) ${glow}` }}>{logo()}</div>;
+  if (p.mode === "slices") {
+    const n = p.slices ?? 7;
+    return <div style={{ ...box, filter: glow }}>{logo({ visibility: "hidden" })}{Array.from({ length: n }, (_, i) => <div key={i} style={{ position: "absolute", inset: 0, clipPath: `inset(${(i / n) * 100}% 0 ${100 - ((i + 1) / n) * 100}% 0)`, transform: `translateX(${(1 - k) * (rnd(i, 11) - 0.5) * w * 0.9}px)`, opacity: Math.min(1, k * 2) }}>{logo()}</div>)}</div>;
+  }
+  // sweep: the logo is there; a band of the film's light crosses it, clipped to its own shape
+  const band = interpolate(t, [p.at + 0.1, p.at + 1.1], [-0.4, 1.4], clamp);
+  const m: React.CSSProperties = { WebkitMaskImage: `url(${src(p.src)})`, maskImage: `url(${src(p.src)})`, WebkitMaskSize: "100% 100%", maskSize: "100% 100%" };
+  return <div style={{ ...box, opacity: Math.min(1, k * 2), filter: glow }}>{logo()}<div style={{ position: "absolute", inset: 0, ...m, background: `linear-gradient(105deg, transparent ${(band - 0.15) * 100}%, ${p.light} ${band * 100}%, transparent ${(band + 0.15) * 100}%)`, mixBlendMode: "screen" }} /></div>;
+};
+
+/**
  * A colour world: everything inside is turned into the film's own tones — its shadows, its colour in the middle, its light (the
  * channel keeps its blacks deep and its highlights near white, with the colour in between) — mixed back with the original by `amount`. The channel gives a film or a part of it one strong colour that runs through its
  * pictures, frames and titles (Chanel magenta, Gucci green, Tencent red on black); our films ran one brown grade over everything
@@ -541,6 +589,8 @@ export const Label: React.FC<{ text: string; sub?: string; at: number; until?: n
 };
 
 export const CRAFT_TOOLS: Record<string, string> = {
+  Frames: "real photos in cells — a row, a grid, or a 35 mm film strip that slides — brought in one after another: a contact sheet, a wall of prints, the people of a story side by side; place, cell shape, border, grade and sprocket colour are the film's",
+  LogoReveal: "a company's real logo arriving — growing out of a blur with a bloom, assembling from slices, or catching a sweep of the film's light — the moment a brand enters the story; the real file, never redrawn",
   Tint: "a colour world: footage, photos and frames turned into the film's own tones (shadow, its colour in the middle, light) and mixed back by an amount — give a film or one of its parts one strong colour from its subject, the way the channel does; never the colours of an earlier film of ours",
   Label: "words on a shape the film chooses — a strip behind a line, a skewed tape, a tight box, or a name plate with the role under it: introduce a person, set a date, a quote or a place; the shape draws across, then the words land on it",
   RoomScreen: "footage played on a screen in a room (glow, tilt, camera range required); crop/focus frame out a broadcaster's burned-in caption or logo",
