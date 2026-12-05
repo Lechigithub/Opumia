@@ -441,17 +441,17 @@ export { DepthPlate } from "./depth";
  * picture, not the only one. It has no look of its own: font, size, case, colour and glow are required and come from
  * the film's world, set the way the channel set that kind of line. Times in seconds from the Sequence start.
  */
-export const GlowCaption: React.FC<{ text: string; at?: number; until?: number; x?: number; y?: number; size: number; font: string; weight?: number; color: string; glow: string; upper: boolean; sub?: string; subFont?: string; subAt?: number; align?: "center" | "left" }> = (p) => {
+export const GlowCaption: React.FC<{ text: string; at?: number; until?: number; x?: number; y?: number; size: number; font: string; weight?: number; color: string; glow: string; upper: boolean; sub?: string; subFont?: string; subAt?: number; align?: "center" | "left"; /** 0–1: the glow buzzes and drops out like a neon tube (the channel's "March 1985") */ flicker?: number }> = (p) => {
   const f = useCurrentFrame(), { fps } = useVideoConfig();
   const t = f / fps, at = p.at ?? 0;
   const k = interpolate(t, [at, at + 0.45], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
   const g = p.until !== undefined ? interpolate(t, [p.until - 0.25, p.until], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 1;
   if (k <= 0) return null;
-  const size = p.size, glow = p.glow;
+  const size = p.size, glow = p.glow, fl = p.flicker ? 1 - p.flicker * (rnd(Math.floor(f / 2), 3) > 0.82 ? 0.75 : rnd(f, 4) * 0.25) : 1;
   const ks = p.subAt !== undefined ? interpolate(t, [p.subAt, p.subAt + 0.35], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : k;
   return (
     <div style={{ position: "absolute", left: `${(p.x ?? 0.5) * 100}%`, top: `${(p.y ?? 0.5) * 100}%`, transform: `translate(${p.align === "left" ? "0" : "-50%"}, -50%) translateY(${(1 - k) * 18 - (t - at) * 3}px)`, textAlign: p.align ?? "center", opacity: g, whiteSpace: "nowrap" }}>
-      <div style={{ fontFamily: p.font, fontWeight: p.weight ?? 900, fontSize: size, lineHeight: 0.9, color: p.color, letterSpacing: `${(1 - k) * 0.35 + 0.01}em`, filter: `blur(${(1 - k) * 14}px)`, opacity: k, textShadow: `0 0 ${size * 0.3}px ${glow}, 0 0 ${size * 0.07}px ${glow}, 0 6px 30px rgba(0,0,0,.6)`, textTransform: p.upper ? "uppercase" : "none" }}>{p.text}</div>
+      <div style={{ fontFamily: p.font, fontWeight: p.weight ?? 900, fontSize: size, lineHeight: 0.9, color: p.color, letterSpacing: `${(1 - k) * 0.35 + 0.01}em`, filter: `blur(${(1 - k) * 14}px)`, opacity: k * (0.55 + 0.45 * fl), textShadow: `0 0 ${size * 0.3 * fl}px ${glow}, 0 0 ${size * 0.07}px ${glow}, 0 6px 30px rgba(0,0,0,.6)`, textTransform: p.upper ? "uppercase" : "none" }}>{p.text}</div>
       {p.sub ? <div style={{ fontFamily: p.subFont ?? p.font, fontWeight: 600, fontSize: size * 0.16, letterSpacing: "0.32em", color: p.color, marginTop: size * 0.12, opacity: ks * 0.85, textTransform: p.upper ? "uppercase" : "none", textShadow: "0 2px 14px rgba(0,0,0,.95)" }}>{p.sub}</div> : null}
     </div>
   );
@@ -496,10 +496,56 @@ export const PhotoPrint: React.FC<{ src: string; w?: number; rot: number; y?: nu
   return <AbsoluteFill style={{ alignItems: "center", justifyContent: "center" }}><Img src={src(p.src)} style={{ width: `${(p.w ?? 0.46) * 100}%`, border: `12px solid ${p.border}`, transform: `rotate(${p.rot}deg) scale(${s * (0.96 + 0.04 * k)})`, opacity: k, boxShadow: "0 50px 120px rgba(0,0,0,.9)", filter: "brightness(0.85) contrast(1.08) sepia(0.12)", marginTop: `${(p.y ?? -0.08) * 100}%` }} /></AbsoluteFill>;
 };
 
+/**
+ * A colour world: everything inside is turned into the film's own tones — its shadows, its colour in the middle, its light (the
+ * channel keeps its blacks deep and its highlights near white, with the colour in between) — mixed back with the original by `amount`. The channel gives a film or a part of it one strong colour that runs through its
+ * pictures, frames and titles (Chanel magenta, Gucci green, Tencent red on black); our films ran one brown grade over everything
+ * (owner, 2026-12-04). Shadow, colour, light and amount are required: they come from the subject's own things, never from an earlier film.
+ */
+export const Tint: React.FC<{ shadow: string; colour: string; light: string; amount: number; children: React.ReactNode }> = (p) => {
+  const id = `tint${React.useId().replace(/[^a-z0-9]/gi, "")}`;
+  const rgb = (c: string) => { const h = c.replace("#", ""); const x = h.length === 3 ? h.split("").map((d) => d + d).join("") : h; return [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16) / 255); };
+  const [a, m, b] = [rgb(p.shadow), rgb(p.colour), rgb(p.light)];
+  const table = (i: number) => `${a[i]!} ${m[i]!} ${b[i]!}`;
+  return <AbsoluteFill>
+    <svg width="0" height="0" style={{ position: "absolute" }}><filter id={id} colorInterpolationFilters="sRGB">
+      <feColorMatrix in="SourceGraphic" type="matrix" values="0.2126 0.7152 0.0722 0 0  0.2126 0.7152 0.0722 0 0  0.2126 0.7152 0.0722 0 0  0 0 0 1 0" result="grey" />
+      <feComponentTransfer in="grey" result="duo"><feFuncR type="table" tableValues={table(0)} /><feFuncG type="table" tableValues={table(1)} /><feFuncB type="table" tableValues={table(2)} /></feComponentTransfer>
+      <feComposite in="duo" in2="SourceGraphic" operator="arithmetic" k1="0" k2={String(p.amount)} k3={String(1 - p.amount)} k4="0" />
+    </filter></svg>
+    <AbsoluteFill style={{ filter: `url(#${id})` }}>{p.children}</AbsoluteFill>
+  </AbsoluteFill>;
+};
+
+/**
+ * Words on a shape: a strip behind the line, a skewed tape, a tight box, or a name plate (a name with a smaller role under it). The
+ * shape draws across first, then the words arrive on it — how the channel introduces people and sets dates, quotes and places on
+ * screen. Shape, colours, font, size and case are required: they are the film's.
+ */
+export const Label: React.FC<{ text: string; sub?: string; at: number; until?: number; x: number; y: number; shape: "strip" | "tape" | "box" | "plate"; fill: string; color: string; font: string; size: number; upper: boolean; weight?: number; subColor?: string; subFill?: string; subFont?: string; tilt?: number; align?: "left" | "center" | "right" }> = (p) => {
+  const f = useCurrentFrame(), { fps } = useVideoConfig(), t = f / fps;
+  const draw = interpolate(t, [p.at, p.at + 0.28], [0, 1], { ...clamp, easing: EASE_OUT });
+  const words = interpolate(t, [p.at + 0.12, p.at + 0.42], [0, 1], { ...clamp, easing: EASE_OUT });
+  const out = p.until !== undefined ? interpolate(t, [p.until - 0.2, p.until], [1, 0], clamp) : 1;
+  if (draw <= 0 || out <= 0) return null;
+  const pad = p.shape === "box" ? [p.size * 0.12, p.size * 0.22] : [p.size * 0.18, p.size * 0.45];
+  const skew = p.shape === "tape" ? -8 : 0, from = p.align === "right" ? "right" : "left";
+  const line = (text: string, size: number, fill: string, color: string, font: string, weight: number, d: number, w: number) => <div style={{ position: "relative", display: "inline-block", alignSelf: p.align === "right" ? "flex-end" : p.align === "center" ? "center" : "flex-start" }}>
+    <div style={{ position: "absolute", inset: 0, background: fill, transform: `skewX(${skew}deg) scaleX(${d})`, transformOrigin: from, borderRadius: p.shape === "plate" ? size * 0.12 : 0, boxShadow: p.shape === "plate" ? "0 10px 30px rgba(0,0,0,.45)" : undefined }} />
+    <div style={{ position: "relative", padding: `${pad[0]}px ${pad[1]}px`, fontFamily: font, fontWeight: weight, fontSize: size, lineHeight: 1, color, whiteSpace: "nowrap", textTransform: p.upper ? "uppercase" : "none", opacity: w, transform: `translateY(${(1 - w) * size * 0.35}px)`, clipPath: `inset(0 ${(1 - d) * 100}% 0 0)` }}>{text}</div>
+  </div>;
+  return <div style={{ position: "absolute", left: `${p.x * 100}%`, top: `${p.y * 100}%`, transform: `translate(${p.align === "center" ? "-50%" : p.align === "right" ? "-100%" : "0"}, -50%) rotate(${p.tilt ?? 0}deg)`, display: "flex", flexDirection: "column", gap: p.size * 0.08, opacity: out }}>
+    {line(p.text, p.size, p.fill, p.color, p.font, p.weight ?? 800, draw, words)}
+    {p.sub ? line(p.sub, p.size * 0.48, p.subFill ?? p.fill, p.subColor ?? p.color, p.subFont ?? p.font, 600, interpolate(t, [p.at + 0.2, p.at + 0.45], [0, 1], { ...clamp, easing: EASE_OUT }), interpolate(t, [p.at + 0.3, p.at + 0.6], [0, 1], clamp)) : null}
+  </div>;
+};
+
 export const CRAFT_TOOLS: Record<string, string> = {
+  Tint: "a colour world: footage, photos and frames turned into the film's own tones (shadow, its colour in the middle, light) and mixed back by an amount — give a film or one of its parts one strong colour from its subject, the way the channel does; never the colours of an earlier film of ours",
+  Label: "words on a shape the film chooses — a strip behind a line, a skewed tape, a tight box, or a name plate with the role under it: introduce a person, set a date, a quote or a place; the shape draws across, then the words land on it",
   RoomScreen: "footage played on a screen in a room (glow, tilt, camera range required); crop/focus frame out a broadcaster's burned-in caption or logo",
   PhotoPrint: "a real photo as a print laid into footage instead of full frame on black (border, angle, camera range required)",
-  GlowCaption: "words set into footage with a glow, settling in from a blur, an optional second line under them; font, size, case, colour and glow required — one of several ways to put words in the picture",
+  GlowCaption: "words set into footage with a glow, settling in from a blur, an optional second line under them, an optional neon flicker; font, size, case, colour and glow required — one of several ways to put words in the picture",
   DarkPlate: "footage dimmed so words over it read; camera scale range required (alternate push and pull)",
   DepthPlate: "a real still made into a 3D surface from its own depth map (tools/depth/depth.py) and filmed by a real camera: dolly, drift and orbit with true parallax and occlusion — the channel's layered photo move",
   CameraPath: "a camera move through keyframes (scale, x, y, rotation at times), eased; wraps anything; depth scales how far a layer travels",

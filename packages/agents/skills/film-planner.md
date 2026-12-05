@@ -50,6 +50,15 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
    searched for — `film-tools press`, `film-tools screenshot` of the source articles, `film-tools commons`) before you plan on them: a few quick `film-tools press …` and
    `film-tools stock …` searches for the scenes that depend on real material (the people, the company, the places).
    Plan around what can be found; a scene that needs footage nobody has becomes a designed scene or another idea.
+   - **a colour world, not one grade over everything** (owner, 2026-12-04: our films ran one dark brown wash): give the film, or
+     each of its parts, one strong colour from its subject and carry it through backdrops, frames, labels and titles (`Tint`,
+     `Label`, `GlowCaption`). Do it the way the channel does: the colour goes on the world AROUND the subject — the backdrop, the
+     frame, the brand's pattern — while the person or product stays black and white with deep blacks (`Tint` with a black, grey
+     and white), so the subject stands out of its world. Parts of a film may change colour where the story turns.
+   - **lettering from the subject, in more than one voice**: the brand's own lettering or its nearest typeface for titles; a second
+     family for names and roles on strips and plates (`Label`); a glowing word where a date or a phrase must land
+     (`GlowCaption`, `flicker` for a buzzing neon); the channel mixes a small line with a huge one. Never the lettering of an
+     earlier film of ours.
 5. **Write `WORLD.md`:** the world in words — where its colours and type come from (the subject's own brand, product
    and documents), grade, type (one strong family with real size range), texture,
    how words sit in the picture, the hand-overs the film uses, the signature object and where it returns
