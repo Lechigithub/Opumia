@@ -8,8 +8,8 @@
  * replace, and every placement and moment is the kit's. Two films using Slab3D share a technique the reference uses,
  * the way two editors share a whip pan; they must not share how it is set.
  */
-import React from "react";
-import { AbsoluteFill, Easing, Img, interpolate, OffthreadVideo, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import React, { useEffect, useState } from "react";
+import { AbsoluteFill, continueRender, delayRender, Easing, Img, interpolate, OffthreadVideo, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 
 export const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 /** Seeded noise in [0, 1): the same (i, k) always gives the same value, so a render is deterministic. */
@@ -606,6 +606,177 @@ export const Montage: React.FC<{ items: Array<{ src: string; video?: boolean; tr
   </AbsoluteFill>;
 };
 
+/** How a thing leaves: sliding off with a blur, wiped away, or eroding into specks (`at` is when it starts going, `len` how long). */
+export const Exit: React.FC<{ at: number; len: number; mode: "slide" | "wipe" | "erode"; dir?: 1 | -1; children: React.ReactNode }> = (p) => {
+  const uid = React.useId();  // hooks first, before any early return
+  const t = useCurrentFrame() / useVideoConfig().fps, k = interpolate(t, [p.at, p.at + p.len], [0, 1], { ...clamp, easing: Easing.in(Easing.cubic) });
+  if (k >= 1) return null;
+  if (k <= 0) return <AbsoluteFill>{p.children}</AbsoluteFill>;
+  const d = p.dir ?? 1, id = `erode${uid.replace(/[^a-z0-9]/gi, "")}`;
+  if (p.mode === "slide") return <AbsoluteFill style={{ transform: `translateX(${d * k * 60}%)`, filter: `blur(${k * 16}px)`, opacity: 1 - k * 0.6 }}>{p.children}</AbsoluteFill>;
+  if (p.mode === "wipe") return <AbsoluteFill style={{ clipPath: d > 0 ? `inset(0 0 0 ${k * 100}%)` : `inset(0 ${k * 100}% 0 0)` }}>{p.children}</AbsoluteFill>;
+  return <AbsoluteFill><svg width="0" height="0" style={{ position: "absolute" }}><filter id={id}><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" result="n" />
+    <feComponentTransfer in="n" result="m"><feFuncA type="linear" slope="-6" intercept={String(6 * (1 - k) - 2.5)} /></feComponentTransfer><feComposite in="SourceGraphic" in2="m" operator="in" /></filter></svg>
+    <AbsoluteFill style={{ filter: `url(#${id})`, transform: `translateY(${-k * 2}%)` }}>{p.children}</AbsoluteFill></AbsoluteFill>;
+};
+
+/** People as solid black shapes (or the film's colour): real cut-outs filled flat — a crowd, a queue, someone nameless. */
+export const Silhouette: React.FC<{ items: Array<{ src: string; x: number; y: number; h: number; at?: number }>; colour: string; edge?: string }> = (p) => {
+  const t = useCurrentFrame() / useVideoConfig().fps;
+  return <>{p.items.map((it, i) => { const k = interpolate(t, [it.at ?? 0, (it.at ?? 0) + 0.35], [0, 1], { ...clamp, easing: EASE_OUT });
+    const m = { WebkitMaskImage: `url(${src(it.src)})`, maskImage: `url(${src(it.src)})`, WebkitMaskSize: "contain", maskSize: "contain", WebkitMaskRepeat: "no-repeat", maskRepeat: "no-repeat", WebkitMaskPosition: "center bottom", maskPosition: "center bottom" } as React.CSSProperties;
+    return <div key={i} style={{ position: "absolute", left: `${it.x * 100}%`, top: `${it.y * 100}%`, height: `${it.h * 100}%`, aspectRatio: "0.6", transform: `translate(-50%, -100%) translateY(${(1 - k) * 12}%)`, opacity: k, filter: p.edge ? `drop-shadow(0 0 6px ${p.edge})` : undefined }}>
+      <div style={{ width: "100%", height: "100%", background: p.colour, ...m }} /></div>; })}</>;
+};
+
+/** A row of icons as a statistic — "1 in 4", "8 of 10": `of` icons, the first `filled` in the lit colour, popping in one by one. Icons are single-colour pictures, recoloured. */
+export const Icons: React.FC<{ src: string; of: number; filled: number; x: number; y: number; w: number; cols?: number; at: number; step?: number; on: string; off: string; gap?: number }> = (p) => {
+  const { fps, width: W } = useVideoConfig(), t = useCurrentFrame() / fps, cols = p.cols ?? p.of, g = p.gap ?? 0.2;
+  const size = (p.w * W) / (cols + (cols - 1) * g);
+  const m = { WebkitMaskImage: `url(${src(p.src)})`, maskImage: `url(${src(p.src)})`, WebkitMaskSize: "contain", maskSize: "contain", WebkitMaskRepeat: "no-repeat", maskRepeat: "no-repeat", WebkitMaskPosition: "center", maskPosition: "center" } as React.CSSProperties;
+  return <div style={{ position: "absolute", left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: p.w * W, transform: "translate(-50%, -50%)", display: "grid", gridTemplateColumns: `repeat(${cols}, ${size}px)`, gap: size * g }}>
+    {Array.from({ length: p.of }, (_, i) => { const k = interpolate(t, [p.at + i * (p.step ?? 0.07), p.at + i * (p.step ?? 0.07) + 0.25], [0, 1], { ...clamp, easing: EASE_OUT });
+      return <div key={i} style={{ width: size, height: size, background: i < p.filled ? p.on : p.off, ...m, transform: `scale(${0.4 + 0.6 * k})`, opacity: k }} />; })}</div>;
+};
+
+/** A transition of coloured bars sweeping across: they cover the old picture and pull off the new one. Colours, angle and count are the film's. */
+export const BarWipe: React.FC<{ at: number; len: number; colours: string[]; angle: number; n?: number }> = (p) => {
+  const { fps, width: W, height: H } = useVideoConfig(), t = useCurrentFrame() / fps, n = p.n ?? p.colours.length, D = Math.hypot(W, H);
+  const k = (t - p.at) / p.len;
+  if (k <= 0 || k >= 1) return null;
+  return <AbsoluteFill style={{ overflow: "hidden" }}><div style={{ position: "absolute", left: "50%", top: "50%", width: D, height: D, transform: `translate(-50%, -50%) rotate(${p.angle}deg)` }}>
+    {Array.from({ length: n }, (_, i) => { const lag = (i / n) * 0.35, a = interpolate(k, [lag, lag + 0.45], [0, 1], { ...clamp, easing: EASE_IN_OUT }), b = interpolate(k, [lag + 0.4, lag + 0.65], [0, 1], { ...clamp, easing: EASE_IN_OUT });
+      return <div key={i} style={{ position: "absolute", left: 0, top: (i / n) * D, width: D, height: D / n + 1, background: p.colours[i % p.colours.length], transform: `scaleX(${a - b})`, transformOrigin: b > 0 ? "right" : "left" }} />; })}
+  </div></AbsoluteFill>;
+};
+
+/** A hand-drawn mark drawing itself on: an arrow, a circle round something, an underline or a cross — wobbly like a pen. */
+export const Scribble: React.FC<{ kind: "arrow" | "circle" | "underline" | "cross"; x: number; y: number; w: number; h?: number; rot?: number; at: number; len?: number; colour: string; width: number; seed?: number }> = (p) => {
+  const { fps, width: W, height: H } = useVideoConfig(), t = useCurrentFrame() / fps, k = interpolate(t, [p.at, p.at + (p.len ?? 0.5)], [0, 1], { ...clamp, easing: EASE_OUT });
+  if (k <= 0) return null;
+  const w = p.w * W, h = (p.h ?? p.w * 0.4) * W, sd = p.seed ?? 1, j = (i: number) => (rnd(i, sd) - 0.5) * w * 0.03;
+  let d = "";
+  if (p.kind === "circle") { const pts = Array.from({ length: 26 }, (_, i) => { const a = (i / 24) * Math.PI * 2 - 0.6; return [w / 2 + Math.cos(a) * (w / 2 + j(i)), h / 2 + Math.sin(a) * (h / 2 + j(i + 40))]; }); d = `M ${pts.map((q) => q.join(" ")).join(" L ")}`; }
+  if (p.kind === "underline") d = `M 0 ${h / 2} Q ${w * 0.3} ${h / 2 + j(1)} ${w * 0.55} ${h / 2 + j(2)} T ${w} ${h / 2 + j(3)}`;
+  if (p.kind === "arrow") d = `M 0 ${h} Q ${w * 0.45} ${h * 0.95 + j(1)} ${w} ${h * 0.1} M ${w - w * 0.16} ${h * 0.08 + j(2)} L ${w} ${h * 0.1} L ${w * 0.95} ${h * 0.32 + j(3)}`;
+  if (p.kind === "cross") d = `M 0 0 L ${w} ${h} M ${w} ${j(4)} L ${j(5)} ${h}`;
+  return <svg style={{ position: "absolute", left: p.x * W, top: p.y * H, overflow: "visible", transform: `translate(-50%, -50%) rotate(${p.rot ?? 0}deg)` }} width={w} height={h}>
+    <path d={d} fill="none" stroke={p.colour} strokeWidth={p.width} strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray="1" strokeDashoffset={1 - k} /></svg>;
+};
+
+/** Letters arriving one at a time, as typed, with a cursor that blinks after. */
+export const Typewriter: React.FC<{ text: string; at: number; cps: number; x: number; y: number; font: string; size: number; colour: string; cursor?: string; align?: "left" | "center" }> = (p) => {
+  const t = useCurrentFrame() / useVideoConfig().fps, n = Math.max(0, Math.min(p.text.length, Math.floor((t - p.at) * p.cps)));
+  if (t < p.at) return null;
+  const blink = n >= p.text.length ? Math.floor(t * 2) % 2 === 0 : true;
+  return <div style={{ position: "absolute", left: `${p.x * 100}%`, top: `${p.y * 100}%`, transform: `translate(${p.align === "center" ? "-50%" : "0"}, -50%)`, fontFamily: p.font, fontSize: p.size, color: p.colour, whiteSpace: "pre" }}>
+    {p.text.slice(0, n)}<span style={{ visibility: "hidden" }}>{p.text.slice(n)}</span>{p.cursor ? <span style={{ position: "absolute", marginLeft: -p.text.slice(n).length * p.size * 0.6, opacity: blink ? 1 : 0, color: p.cursor }}>▌</span> : null}</div>;
+};
+
+/** Two pictures side by side — a contrast, a before and after, two rivals — split straight, on a slant, or torn, sliding in from both sides. */
+export const Split: React.FC<{ left: React.ReactNode; right: React.ReactNode; at: number; edge: "straight" | "slant" | "torn"; line: string; lineW: number; slant?: number }> = (p) => {
+  const t = useCurrentFrame() / useVideoConfig().fps, k = interpolate(t, [p.at, p.at + 0.5], [0, 1], { ...clamp, easing: EASE_OUT }), s = p.edge === "slant" ? p.slant ?? 8 : 0;
+  const torn = Array.from({ length: 24 }, (_, i) => `${50 + (rnd(i, 3) - 0.5) * 3}% ${(i / 23) * 100}%`).join(", ");
+  const L = p.edge === "torn" ? `polygon(0 0, ${torn}, 0 100%)` : `polygon(0 0, ${50 + s}% 0, ${50 - s}% 100%, 0 100%)`;
+  const R = p.edge === "torn" ? `polygon(100% 0, ${torn}, 100% 100%)` : `polygon(${50 + s}% 0, 100% 0, 100% 100%, ${50 - s}% 100%)`;
+  return <AbsoluteFill>
+    <AbsoluteFill style={{ clipPath: L, transform: `translateX(${(k - 1) * 50}%)` }}>{p.left}</AbsoluteFill>
+    <AbsoluteFill style={{ clipPath: R, transform: `translateX(${(1 - k) * 50}%)` }}>{p.right}</AbsoluteFill>
+    {p.edge !== "torn" && k > 0.95 ? <svg style={{ position: "absolute", inset: 0 }} width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none"><line x1={50 + s} y1={0} x2={50 - s} y2={100} stroke={p.line} strokeWidth={p.lineW} vectorEffect="non-scaling-stroke" /></svg> : null}
+  </AbsoluteFill>;
+};
+
+/** A real map drawn from geographic data (GeoJSON from Library/maps, copied into public/): the region's countries, the ones named lit,
+ *  and pins dropping where things happened, with their labels. Region, colours, type and pins are the film's. */
+export const MapPins: React.FC<{ geo: string; box: [number, number, number, number]; land: string; border: string; lit?: string[]; litFill?: string; pins?: Array<{ lon: number; lat: number; label?: string; at: number }>; pin: string; font: string; size: number; text: string }> = (p) => {
+  const { fps, width: W, height: H } = useVideoConfig(), t = useCurrentFrame() / fps;
+  const [geo, setGeo] = useState<{ features: Array<{ properties: Record<string, string>; geometry: { type: string; coordinates: number[][][] | number[][][][] } }> } | null>(null);
+  const [hold] = useState(() => delayRender(`map ${p.geo}`));
+  useEffect(() => { fetch(src(p.geo)).then((r) => r.json()).then((j) => { setGeo(j); continueRender(hold); }).catch(() => continueRender(hold)); }, [p.geo, hold]);
+  if (!geo) return null;
+  const [x0, y0, x1, y1] = p.box, kx = W / (x1 - x0), ky = H / (y1 - y0), sc = Math.min(kx, ky), ox = (W - (x1 - x0) * sc) / 2, oy = (H - (y1 - y0) * sc) / 2;
+  const P = (lon: number, lat: number): [number, number] => [ox + (lon - x0) * sc, oy + (y1 - lat) * sc];
+  const ring = (r: number[][]) => `M ${r.map(([a, b]) => P(a!, b!).join(" ")).join(" L ")} Z`;
+  const name = (f: { properties: Record<string, string> }) => f.properties.NAME ?? f.properties.ADMIN ?? f.properties.name ?? "";
+  return <svg style={{ position: "absolute", inset: 0 }} width={W} height={H}>
+    {geo.features.map((f, i) => { const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates as number[][][]] : (f.geometry.coordinates as number[][][][]); const lit = p.lit?.includes(name(f));
+      return <path key={i} d={polys.map((pl) => pl.map(ring).join(" ")).join(" ")} fill={lit ? p.litFill ?? p.pin : p.land} stroke={p.border} strokeWidth={1.2} fillRule="evenodd" />; })}
+    {(p.pins ?? []).map((q, i) => { const [x, y] = P(q.lon, q.lat), k = interpolate(t, [q.at, q.at + 0.35], [0, 1], { ...clamp, easing: EASE_OUT }); if (k <= 0) return null;
+      return <g key={`p${i}`} transform={`translate(${x}, ${y - (1 - k) * 40})`} opacity={k}><circle r={p.size * 0.32} fill={p.pin} /><circle r={p.size * 0.32 + 10 * (1 - k)} fill="none" stroke={p.pin} strokeWidth={3} opacity={1 - k} />
+        {q.label ? <text x={p.size * 0.6} y={p.size * 0.35} fontFamily={p.font} fontSize={p.size} fontWeight={800} fill={p.text}>{q.label}</text> : null}</g>; })}
+  </svg>;
+};
+
+/** A picture as a torn piece of paper laid into the frame: ragged edges, the paper's own colour showing at the tear. */
+export const TornPaper: React.FC<{ x: number; y: number; w: number; aspect: number; rot: number; paper: string; at: number; seed?: number; children: React.ReactNode }> = (p) => {
+  const { fps, width: W } = useVideoConfig(), t = useCurrentFrame() / fps, k = interpolate(t, [p.at, p.at + 0.35], [0, 1], { ...clamp, easing: EASE_OUT }), sd = p.seed ?? 2;
+  if (k <= 0) return null;
+  const edge = (n: number, f: (i: number, r: number) => string) => Array.from({ length: n }, (_, i) => f(i, rnd(i, sd)));
+  const torn = (a: number) => [...edge(14, (i, r) => `${(i / 13) * 100}% ${a + r * 3}%`), ...edge(10, (i, r) => `${100 - a - r * 2.5}% ${(i / 9) * 100}%`), ...edge(14, (i, r) => `${100 - (i / 13) * 100}% ${100 - a - r * 3}%`), ...edge(10, (i, r) => `${a + r * 2.5}% ${100 - (i / 9) * 100}%`)].join(", ");
+  const w = p.w * W;
+  return <div style={{ position: "absolute", left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: w, height: w / p.aspect, transform: `translate(-50%, -50%) rotate(${p.rot}deg) scale(${0.92 + 0.08 * k})`, opacity: k, filter: "drop-shadow(0 18px 24px rgba(0,0,0,.55))" }}>
+    <div style={{ position: "absolute", inset: 0, background: p.paper, clipPath: `polygon(${torn(0)})` }} />
+    <div style={{ position: "absolute", inset: 0, clipPath: `polygon(${torn(2.5)})`, overflow: "hidden" }}>{p.children}</div>
+  </div>;
+};
+
+/** Focus pulling from one layer to another: what is wrapped goes from blurred to sharp (or back) over a time. */
+export const RackFocus: React.FC<{ at: number; len: number; from: number; to: number; children: React.ReactNode }> = (p) => {
+  const t = useCurrentFrame() / useVideoConfig().fps, b = interpolate(t, [p.at, p.at + p.len], [p.from, p.to], { ...clamp, easing: EASE_IN_OUT });
+  return <AbsoluteFill style={{ filter: b > 0.2 ? `blur(${b}px)` : undefined }}>{p.children}</AbsoluteFill>;
+};
+
+/** A glowing outline — a frame, a ring, a rounded box — round a portrait, a logo or words, drawing on and buzzing like neon. */
+export const NeonFrame: React.FC<{ shape: "box" | "ring"; x: number; y: number; w: number; h: number; colour: string; width: number; at: number; flicker?: number }> = (p) => {
+  const { fps, width: W, height: H } = useVideoConfig(), f = useCurrentFrame(), t = f / fps, k = interpolate(t, [p.at, p.at + 0.5], [0, 1], { ...clamp, easing: EASE_OUT });
+  if (k <= 0) return null;
+  const fl = p.flicker ? 1 - p.flicker * (rnd(Math.floor(f / 2), 5) > 0.85 ? 0.7 : rnd(f, 6) * 0.2) : 1, w = p.w * W, h = p.h * H;
+  const per = p.shape === "ring" ? Math.PI * (w + h) / 2 : 2 * (w + h);
+  return <svg style={{ position: "absolute", left: p.x * W - w / 2, top: p.y * H - h / 2, overflow: "visible", filter: `drop-shadow(0 0 ${p.width * 2}px ${p.colour}) drop-shadow(0 0 ${p.width * 6}px ${p.colour})`, opacity: 0.55 + 0.45 * fl }} width={w} height={h}>
+    {p.shape === "ring" ? <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} fill="none" stroke={p.colour} strokeWidth={p.width} strokeDasharray={per} strokeDashoffset={per * (1 - k)} />
+      : <rect x={0} y={0} width={w} height={h} rx={p.width * 3} fill="none" stroke={p.colour} strokeWidth={p.width} strokeDasharray={per} strokeDashoffset={per * (1 - k)} />}</svg>;
+};
+
+/** A caption whose words light up as they are spoken (word times from timed-script.json). */
+export const Karaoke: React.FC<{ words: Array<{ text: string; at: number }>; x: number; y: number; font: string; size: number; base: string; lit: string; until?: number; box?: string; align?: "left" | "center" }> = (p) => {
+  const t = useCurrentFrame() / useVideoConfig().fps;
+  if (!p.words.length || t < p.words[0]!.at - 0.15 || (p.until !== undefined && t > p.until)) return null;
+  return <div style={{ position: "absolute", left: `${p.x * 100}%`, top: `${p.y * 100}%`, transform: `translate(${p.align === "left" ? "0" : "-50%"}, -50%)`, fontFamily: p.font, fontSize: p.size, fontWeight: 800, background: p.box, padding: p.box ? `${p.size * 0.15}px ${p.size * 0.35}px` : 0, whiteSpace: "nowrap" }}>
+    {p.words.map((w, i) => <span key={i} style={{ color: t >= w.at ? p.lit : p.base, marginRight: p.size * 0.25, transition: "none" }}>{w.text}</span>)}</div>;
+};
+
+/** A photo printed as a halftone, the way a newspaper prints it: the picture read cell by cell, a dot of ink in each sized by how dark the
+ *  cell is, on the paper's colour (a still; drawn once). Ink, paper, dot size and screen angle are the film's. */
+export const Halftone: React.FC<{ src: string; ink: string; paper: string; dot: number; angle: number; pos?: string }> = (p) => {
+  const { width: W, height: H } = useVideoConfig();
+  const ref = React.useRef<HTMLCanvasElement>(null);
+  const [hold] = useState(() => delayRender(`halftone ${p.src}`));
+  useEffect(() => {
+    const im = new Image(); im.crossOrigin = "anonymous";
+    im.onload = () => {
+      const c = ref.current!, g = c.getContext("2d")!, off = document.createElement("canvas"), og = off.getContext("2d", { willReadFrequently: true })!;
+      off.width = W; off.height = H;
+      const sc = Math.max(W / im.width, H / im.height), dw = im.width * sc, dh = im.height * sc;   // cover, like the film's other pictures
+      og.drawImage(im, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      const px = og.getImageData(0, 0, W, H).data;
+      g.fillStyle = p.paper; g.fillRect(0, 0, W, H); g.fillStyle = p.ink;
+      const a = (p.angle * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a), R = Math.hypot(W, H);
+      for (let u = -R; u < R; u += p.dot) for (let v = -R; v < R; v += p.dot) {
+        const x = W / 2 + u * ca - v * sa, y = H / 2 + u * sa + v * ca;
+        if (x < -p.dot || y < -p.dot || x > W + p.dot || y > H + p.dot) continue;
+        const xi = Math.min(W - 1, Math.max(0, Math.round(x))), yi = Math.min(H - 1, Math.max(0, Math.round(y))), o = (yi * W + xi) * 4;
+        const lum = (0.2126 * px[o]! + 0.7152 * px[o + 1]! + 0.0722 * px[o + 2]!) / 255;
+        const r = (p.dot / 2) * Math.sqrt(1 - lum) * 1.15;
+        if (r > 0.3) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); }
+      }
+      continueRender(hold);
+    };
+    im.onerror = () => continueRender(hold);
+    im.src = src(p.src);
+  }, [p.src, p.ink, p.paper, p.dot, p.angle, W, H, hold]);
+  return <canvas ref={ref} width={W} height={H} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />;
+};
+
 /**
  * A colour world: everything inside is turned into the film's own tones — its shadows, its colour in the middle, its light (the
  * channel keeps its blacks deep and its highlights near white, with the colour in between) — mixed back with the original by `amount`. The channel gives a film or a part of it one strong colour that runs through its
@@ -651,6 +822,19 @@ export const Label: React.FC<{ text: string; sub?: string; at: number; until?: n
 };
 
 export const CRAFT_TOOLS: Record<string, string> = {
+  Exit: "how a thing leaves — sliding off with a blur, wiped away, or eroding into specks — so words and pictures go as deliberately as they came",
+  Silhouette: "people as flat shapes in the film's colour, from real cut-outs: a crowd, a queue, someone nameless",
+  Icons: "a statistic as a row or grid of icons, the first N lit (\"1 in 4\"); single-colour icons from Library/icons recoloured",
+  BarWipe: "coloured bars sweeping across at an angle, covering one picture and pulling off the next",
+  Scribble: "a hand-drawn arrow, circle, underline or cross drawing itself on, wobbly like a pen — pointing at the thing that matters",
+  Typewriter: "letters arriving one at a time as typed, a cursor blinking after — a note, a message, a document being written",
+  Split: "two pictures side by side — straight, slanted or torn — sliding in from both sides: a contrast, a before and after, two rivals",
+  MapPins: "a real map from geographic data (Library/maps): the region, the countries named lit, pins dropping where things happened with their labels",
+  TornPaper: "a picture as a torn piece of paper laid into the frame, ragged edges in the paper's colour — a collage",
+  RackFocus: "focus pulling from blurred to sharp (or back) on what it wraps — a reveal by focus",
+  NeonFrame: "a glowing outline (a box or a ring) drawing on round a portrait, a logo or words, buzzing like neon",
+  Karaoke: "a caption whose words light up as they are spoken",
+  Halftone: "a picture printed as a halftone — big dots of the film's ink where it is dark, small where it is light, on its paper colour — a newspaper or poster finish",
   Chart: "a line or bars drawing themselves on the voice, each value labelled as it lands — a rise, a fall, a comparison, with the fact sheet's real figures; place, size, colours and type are the film's",
   Montage: "real pictures in a run, each shorter than the last, hard cuts or flashes of the film's light — a list, a pile-up, a speeding into a turn",
   Solid3D: "a company's real logo (its SVG) made solid in 3D — extruded, lit by the film's light, turning or flying in (from \"@craft3d\") — the channel's 3D logos; the logo's own colours, never redrawn",

@@ -74,6 +74,15 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
      the voice (`Chart`, real figures only); a company's real logo can stand as a solid object in the film's light (`Solid3D` from
      `@craft3d`, made from the logo's own SVG — Wikimedia Commons holds most); a list or a pile-up can run as a montage that speeds up
      (`Montage`). Our shots ran 4.5 s where the channel's run 2.4: a montage is one of its ways to move faster.
+   - **the rest of the channel's hand** (each in some of its films, none in all): words that leave as deliberately as they came
+     (`Exit`: slide, wipe, erode); nameless people as flat shapes (`Silhouette`); a statistic as lit icons (`Icons`, "3 in 10"); coloured
+     bars sweeping one picture into the next (`BarWipe`); a hand-drawn arrow or circle on the thing that matters (`Scribble`); a message
+     typed out (`Typewriter`); two rivals or a before and after side by side (`Split`); where things happened on a real map
+     (`MapPins`, Library/maps); photos as torn paper (`TornPaper`); a reveal by focus (`RackFocus`); a neon ring round a face or logo
+     (`NeonFrame`); words lighting up as spoken (`Karaoke`); a newspaper print of a photo (`Halftone`). Made by combining: a crumpled
+     paper ground is `Tint` over a Library/overlays/paper texture; a handwritten note is a handwriting typeface with a `Scribble`
+     arrow; a skyline backdrop is a gradient with `Silhouette`; a false-colour shot is `Tint` with its tones reversed. Use one where
+     the story asks for it, never because it exists: the channel uses each in some films, and none in every film.
    - **where things sit comes from each picture**, never from a corner kept for them: a name beside the person, a figure in the
      open space the shot leaves, a date where the eye arrives. The crafts carry no place of their own; two shots of yours with every
      word in the same spots are a template, whatever their colours.
