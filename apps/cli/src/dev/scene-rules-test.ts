@@ -164,7 +164,9 @@ export const sceneRuleCases: Case[] = [
     const tail = say("mix/tail", fails("mix_beds", { film: clean, mix: { beds: [{ file: "x.mp3", from: 0, to: 9 }] } }), fails("mix_beds", { film: clean, mix: { beds: [{ file: "x.mp3", from: 0, to: 12 }] } }));
     const join = (b: number) => ({ beds: [{ file: "x.mp3", from: 0, to: 6 }, { file: "y.mp3", from: b, to: 12 }] });
     const dip = say("mix/join", fails("mix_beds", { film: clean, mix: join(6) }), fails("mix_beds", { film: clean, mix: join(5.4) }));
-    return gap && tail && dip;
+    const cut = (w: number) => ({ beds: [{ file: "x.mp3", from: 0, to: 12 }], drops: [{ from: 5, to: 5 + w }] });
+    const brk = say("mix/short-drop", fails("mix_beds", { film: clean, mix: cut(0.48) }), fails("mix_beds", { film: clean, mix: cut(1.2) }));
+    return gap && tail && dip && brk;
   } },
   { id: "scene-rules-cue-in-word", defect: `hand Uber (2026-12-02): ${RULES.cue_in_word}`, run: async () => {
     const words: Array<[string, number, number]> = [["seven", 5.0, 5.6], ["dollars", 5.7, 6.3]];

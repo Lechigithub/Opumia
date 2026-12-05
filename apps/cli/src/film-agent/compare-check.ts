@@ -84,6 +84,15 @@ export function musicLevelOfFilm(root: string, film: string): { pass: boolean; d
   } catch { return { pass: false, detail: `the music's level could not be measured: ${(r.stderr ?? "").split("\n").slice(-2).join(" ").slice(0, 200)}` }; }
 }
 
+/** Gate: music that stops and starts again for no reason (tools/referee/sound_breaks.py), each by its moment. */
+export function soundBreaksOfFilm(root: string, film: string): { pass: boolean; detail: string } {
+  const r = spawnSync(PYBIN(), ["-I", path.join(root, "tools/referee/sound_breaks.py"), film, "--json"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 24, timeout: 1_800_000 });
+  try {
+    const v = JSON.parse((r.stdout ?? "").trim().split("\n").at(-1) ?? "") as { pass: boolean; breaks: Array<[number, number]> };
+    return { pass: v.pass, detail: v.pass ? "the music never stops and starts again for no reason" : `the music breaks off and comes back at ${v.breaks.map(([t, w]) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")} (${w} s)`).join(", ")}: heard as a broken film — change the music there in mix.json and mix again (no render)` };
+  } catch { return { pass: false, detail: `the film was not listened to for breaks: ${(r.stderr ?? "").split("\n").slice(-2).join(" ").slice(0, 200)}` }; }
+}
+
 /** Gate: how the finished sound is made — tone, harshness, movement, distortion — inside the channel's own range
  *  (tools/referee/audio_quality.py), and sound fit to publish: 48 kHz stereo, at least 256 kb/s. */
 export function audioQualityOfFilm(root: string, film: string): { pass: boolean; detail: string } {

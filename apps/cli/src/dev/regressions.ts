@@ -674,6 +674,19 @@ a, b, c = f("IKEA"), f("Walmart"), f("Ryanair"); x, y = S.repeated(a, [b])[0], S
     for (const b of bad) console.log(`  ! ${b}`);
     return bad.length === 0;
   } },
+  { id: "sound-breaks", defect: "owner (2026-12-04): hand Chinese cars was posted with the music breaking off for half a second at 11:42 — pause checks count a rate, and a marked drop-out was excused from all of them", run: async () => {
+    // smooth music with one hole in the narrator's pause is a break; the same hole under speech, rhythmic holes and whole music are not
+    const py = `import sys, numpy as np; sys.path.insert(0, "tools/referee"); import sound_breaks as S
+r = np.random.default_rng(1); n = 1200; V = -15 + r.normal(0, 1, n); V[600:612] = -60; V[200:212] = -60; B = -32 + r.normal(0, 1, n)
+h = lambda at: [B.__setitem__(slice(a, a + 6), -50) for a in at]
+whole = S.breaks(V, B); b0 = B.copy(); B[603:609] = -50; one = S.breaks(V, B); B[:] = b0; B[900:906] = -50; spoken = S.breaks(V, B); B[:] = b0
+for a in range(500, 720, 20): B[a:a + 6] = -50
+print(len(whole), len(one), len(spoken), len(S.breaks(V, B)))`;
+    const r = spawnSync(process.env.OPUMIA_PY ?? `${process.env.HOME}/lechi_tts/venv/bin/python`, ["-I", "-c", py], { encoding: "utf8" });
+    const ok = (r.stdout ?? "").trim() === "0 1 0 0" && /add\("sound_breaks"/.test(readFileSync("apps/cli/src/film-agent/gate.ts", "utf8"));
+    if (!ok) console.log(`  ! sound breaks: ${(r.stdout || r.stderr || "").slice(-200)}`);
+    return ok;
+  } },
   { id: "gate-gaps", defect: "owner (2026-12-03): fixed problems came back because their check covered one case — an audit found 15 ways around checks (a missing answer passed, a result was not tied to its film, a check ran for one kind of film only)", run: async () => {
     const bad = gateGaps();
     for (const b of bad) console.log(`  ! ${b}`);

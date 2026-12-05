@@ -448,6 +448,8 @@ function transitionRules(film: Film): Violation[] {
 }
 
 // ---- rules: the mix (beds, drops, cues)
+/** The shortest music drop-out that reads as meant (s). */
+export const MIN_DROP = 1;
 type Mix = { beds?: Array<{ file: string; from: number; to: number; inS?: number }>; cues?: Array<{ t: number; file: string; why?: string }>; drops?: Array<{ from: number; to: number; why?: string }> };
 function mixRules(film: Film): Violation[] {
   const f = path.join(film.job, "mix.json");
@@ -474,6 +476,9 @@ function mixRules(film: Film): Violation[] {
     reach = Math.max(reach, ends[k]!);
   }
   if (L > 0) gap(reach, L - 0.25, "the music stops before the film ends");
+  // a half-second drop-out is heard as a break, not as a pause before a line (owner, 2026-12-04: hand Chinese cars was posted with one at
+  // 11:42; being marked had excused it from every check)
+  for (const d of drops) if (d.to > d.from && d.to - d.from < MIN_DROP) out.push({ rule: "mix_beds", level: "fail", scene: "mix", t: r2(d.from), at: "mix.json", why: `the music drops out for only ${r2(d.to - d.from)} s at ${r2(d.from)} s: heard as a broken film — ${MIN_DROP} s or more before a line that deserves it, or no drop` });
   for (const d of drops) if (!(d.to > d.from) || d.from < 0 || (L > 0 && d.to > L + 0.5)) out.push({ rule: "mix_beds", level: "fail", scene: "mix", t: r2(d.from), at: "mix.json", why: `drop ${d.from}–${d.to} s is not a span inside the film` });
   // the music's own edges inside spoken words (the times the mix reads: timed-script.json): a drop starting or ending
   // mid-word is an edit heard through the word. Effects are listed, not failed: they ride the picture's cuts, and the
