@@ -55,6 +55,13 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
      `Label`, `GlowCaption`). Do it the way the channel does: the colour goes on the world AROUND the subject — the backdrop, the
      frame, the brand's pattern — while the person or product stays black and white with deep blacks (`Tint` with a black, grey
      and white), so the subject stands out of its world. Parts of a film may change colour where the story turns.
+     How far it goes (2026-12-05, our test frames beside the channel's): colour the world, never the people — a face stays in its own
+     colours or black and white; real footage mostly keeps its own colours (the channel's films mix natural footage with the coloured
+     world, which lives on designed shots: backdrops, frames, title cards, logos); keep the contrast — deep blacks, bright whites, the
+     colour saturated in between, and the backdrop's texture (a pattern, paper, the brand's own) rather than a blurred wash; a whole
+     frame tinted only for a short moment. A montage of faces tinted green or a flat pink blur is our mistake, not the channel's look.
+     A chart or a line of words needs calm ground under it — a plain or patterned designed backdrop, or an area of the picture with
+     little detail; over a sharp busy picture it is lost (our test: a white line over a sharp pink building).
    - **lettering from the subject, in more than one voice**: the brand's own lettering or its nearest typeface for titles; a second
      family for names and roles on strips and plates (`Label`); a glowing word where a date or a phrase must land
      (`GlowCaption`, `flicker` for a buzzing neon); the channel mixes a small line with a huge one. Never the lettering of an
