@@ -87,10 +87,10 @@ export const WrapAround: React.FC<{ words: React.ReactNode; subject: React.React
 };
 
 /** A second real picture laid into the frame by its light (screen), masked to an area, faint: a face in the city lights. */
-export const DoubleExposure: React.FC<{ src: string; opacity: number; cx?: number; cy?: number; radius?: number; scale?: number; shiftX?: number; filter?: string }> = (p) => {
+export const DoubleExposure: React.FC<{ src: string; opacity: number; cx?: number; cy?: number; radius?: number; scale?: number; shiftX?: number; filter: string }> = (p) => {
   const { width: W } = useVideoConfig();
-  const m = `radial-gradient(ellipse at ${(p.cx ?? 0.6) * 100}% ${(p.cy ?? 0.45) * 100}%, #000 ${(p.radius ?? 0.4) * 50}%, transparent ${(p.radius ?? 0.4) * 155}%)`;
-  return <AbsoluteFill style={{ mixBlendMode: "screen", opacity: p.opacity, transform: `scale(${p.scale ?? 1.25}) translateX(${W * (p.shiftX ?? 0.12)}px)`, filter: p.filter ?? "grayscale(1) contrast(1.4) brightness(0.9)", maskImage: m, WebkitMaskImage: m }}>
+  const mask = `radial-gradient(ellipse at ${(p.cx ?? 0.6) * 100}% ${(p.cy ?? 0.45) * 100}%, #000 ${(p.radius ?? 0.4) * 50}%, transparent ${(p.radius ?? 0.4) * 155}%)`;
+  return <AbsoluteFill style={{ mixBlendMode: "screen", opacity: p.opacity, transform: `scale(${p.scale ?? 1.25}) translateX(${W * (p.shiftX ?? 0.12)}px)`, filter: p.filter, maskImage: mask, WebkitMaskImage: mask }}>
     <Img src={src(p.src)} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
   </AbsoluteFill>;
 };
@@ -106,21 +106,21 @@ export const Whip: React.FC<{ k: number; dir: "out" | "in"; side?: 1 | -1; blur?
 };
 
 /** Anamorphic flare: a thin streak with a hot core crossing the frame (screen-blended). Colours are the scene's light. */
-export const Flare: React.FC<{ x: number; y: number; w: number; op: number; light: string; core?: string }> = ({ x, y, w, op, light, core = "#ffffff" }) => op > 0.01 ? <div style={{ position: "absolute", left: x - w / 2, top: y, width: w, height: 6, background: `linear-gradient(90deg, transparent 0%, ${light} 40%, ${core} 50%, ${light} 60%, transparent 100%)`, filter: "blur(2px)", opacity: op, mixBlendMode: "screen", boxShadow: `0 0 40px 12px ${light}` }} /> : null;
+export const Flare: React.FC<{ x: number; y: number; w: number; op: number; light: string; core: string }> = ({ x, y, w, op, light, core }) => op > 0.01 ? <div style={{ position: "absolute", left: x - w / 2, top: y, width: w, height: 6, background: `linear-gradient(90deg, transparent 0%, ${light} 40%, ${core} 50%, ${light} 60%, transparent 100%)`, filter: "blur(2px)", opacity: op, mixBlendMode: "screen", boxShadow: `0 0 40px 12px ${light}` }} /> : null;
 
 /** A device with a lit screen (glass, bezel, a reflection), holding whatever is put in it; `glow` lights what is around. */
-export const Phone: React.FC<{ w: number; glow?: number; light?: string; children?: React.ReactNode }> = ({ w, glow = 1, light = "rgba(255,255,255,.35)", children }) => <div style={{ width: w, height: w * 2.05, borderRadius: w * 0.14, background: "linear-gradient(145deg, #3a3a3a, #0b0b0b 40%, #1d1d1d)", padding: w * 0.035, boxShadow: `0 ${w * 0.1}px ${w * 0.3}px rgba(0,0,0,.8), 0 0 ${w * 0.25 * glow}px ${light}`, position: "relative" }}>
-  <div style={{ width: "100%", height: "100%", borderRadius: w * 0.11, overflow: "hidden", background: "#0d0f0e", position: "relative" }}>{children}
+export const Phone: React.FC<{ w: number; glow?: number; light: string; body: string; screen: string; children?: React.ReactNode }> = ({ w, glow = 1, light, body, screen, children }) => <div style={{ width: w, height: w * 2.05, borderRadius: w * 0.14, background: `linear-gradient(145deg, ${body}, rgba(0,0,0,.55) 40%, ${body})`, padding: w * 0.035, boxShadow: `0 ${w * 0.1}px ${w * 0.3}px rgba(0,0,0,.8), 0 0 ${w * 0.25 * glow}px ${light}`, position: "relative" }}>
+  <div style={{ width: "100%", height: "100%", borderRadius: w * 0.11, overflow: "hidden", background: screen, position: "relative" }}>{children}
     <div style={{ position: "absolute", inset: 0, background: "linear-gradient(120deg, rgba(255,255,255,.18) 0%, rgba(255,255,255,0) 35%)", pointerEvents: "none" }} />
   </div>
-  <div style={{ position: "absolute", top: w * 0.06, left: "50%", width: w * 0.28, height: w * 0.05, marginLeft: -w * 0.14, borderRadius: w, background: "#000" }} />
+  <div style={{ position: "absolute", top: w * 0.06, left: "50%", width: w * 0.28, height: w * 0.05, marginLeft: -w * 0.14, borderRadius: w, background: screen }} />
 </div>;
 
 /** The shards of a pane of glass broken at (cx, cy), as triangles reaching past the frame. */
 export const shardsOf = (cx: number, cy: number, n: number, reach: number) => Array.from({ length: n }, (_, i) => { const a0 = (i / n) * Math.PI * 2 + rnd(i, 5) * 0.2, a1 = ((i + 1) / n) * Math.PI * 2 + rnd(i + 1, 5) * 0.2; return [[cx, cy], [cx + Math.cos(a0) * reach, cy + Math.sin(a0) * reach], [cx + Math.cos(a1) * reach, cy + Math.sin(a1) * reach]] as [[number, number], [number, number], [number, number]]; });
 
 /** Cracks spreading from the break point (k 0→1). */
-export const Cracks: React.FC<{ cx: number; cy: number; k: number; n?: number; color?: string }> = ({ cx, cy, k, n = 14, color = "rgba(255,255,255,.9)" }) => {
+export const Cracks: React.FC<{ cx: number; cy: number; k: number; n?: number; color: string }> = ({ cx, cy, k, n = 14, color }) => {
   const { width: W, height: H } = useVideoConfig();
   if (k <= 0) return null;
   return <svg width={W} height={H} style={{ position: "absolute", inset: 0 }}>{shardsOf(cx, cy, n, W * 1.6).map((tri, i) => <polyline key={i} points={`${cx},${cy} ${cx + (tri[1][0] - cx) * 0.4 * k + rnd(i, 7) * 20},${cy + (tri[1][1] - cy) * 0.4 * k} ${cx + (tri[1][0] - cx) * k},${cy + (tri[1][1] - cy) * k}`} fill="none" stroke={color} strokeWidth={2.5} />)}</svg>;
@@ -271,7 +271,7 @@ export const Parallax: React.FC<{ bg: string; cut?: string; box?: [number, numbe
   const plane = (child: React.ReactNode, depth: number, key: string) => <CameraPath key={key} keys={p.keys} depth={depth}><div style={{ position: "absolute", left: (W - fw) / 2, top: (H - fh) / 2, width: fw, height: fh }}>{child}</div></CameraPath>;
   const b = p.box ?? [0, 0, 1, 1];
   return <AbsoluteFill style={{ overflow: "hidden" }}>
-    {plane(<Img src={src(p.bg)} style={{ width: "100%", height: "100%", objectFit: "fill", filter: p.bgFilter ?? "blur(3px) brightness(0.82)", transform: "scale(1.22)" }} />, p.far ?? 0.55, "bg")} {/* the far plane is oversized so the camera never travels past its edge */}
+    {plane(<Img src={src(p.bg)} style={{ width: "100%", height: "100%", objectFit: "fill", filter: p.bgFilter ?? "blur(3px)", transform: "scale(1.22)" }} />, p.far ?? 0.55, "bg")} {/* the far plane is oversized so the camera never travels past its edge */}
     {p.extra ? plane(p.extra, ((p.far ?? 0.55) + (p.near ?? 1.35)) / 2, "mid") : null}
     {p.cut ? plane(<Img src={src(p.cut)} style={{ position: "absolute", left: `${b[0] * 100}%`, top: `${b[1] * 100}%`, width: `${b[2] * 100}%`, height: `${b[3] * 100}%`, filter: p.cutFilter ?? "drop-shadow(0 18px 30px rgba(0,0,0,.55))" }} />, p.near ?? 1.35, "cut") : null}
   </AbsoluteFill>;
@@ -296,18 +296,18 @@ export const PlaceLine: React.FC<{ text: string; sub?: string; at: number; x?: n
 
 /** A lit information board in a dark room (stock index, departures, scoreboard): glowing rows on a dot-pitch screen,
  *  seen at an angle; one row changes on cue (flickers, then shows its new text in its new colour). Your font and colours. */
-export const LedBoard: React.FC<{ rows: Array<{ name: string; value?: string; to?: string; toColor?: string }>; swapAt?: number; font: string; color: string; up?: string; down?: string; size?: number; columns?: number; tilt?: number }> = (p) => {
+export const LedBoard: React.FC<{ rows: Array<{ name: string; value?: string; to?: string; toColor?: string }>; swapAt?: number; font: string; color: string; up: string; down: string; room: string; panel: string; frame: string; size?: number; columns?: number; tilt?: number }> = (p) => {
   const t = useCurrentFrame() / useVideoConfig().fps;
   const sw = p.swapAt !== undefined ? interpolate(t, [p.swapAt, p.swapAt + 0.35], [0, 1], clamp) : 0;
   const flick = sw > 0 && sw < 1 ? (Math.floor(t * 30) % 2 ? 0.2 : 1) : 1;
-  return <AbsoluteFill style={{ background: "#04060a" }}>
+  return <AbsoluteFill style={{ background: p.room }}>
     <AbsoluteFill style={{ transform: `perspective(1600px) rotateY(${p.tilt}deg)`, transformOrigin: "30% 40%" }}>
-      <div style={{ position: "absolute", left: "8%", top: "6%", width: "84%", height: "90%", background: "#0a0c10", border: "6px solid #15181f", padding: "28px 40px", columnCount: p.columns ?? 2, columnGap: 80 }}>
+      <div style={{ position: "absolute", left: "8%", top: "6%", width: "84%", height: "90%", background: p.panel, border: `6px solid ${p.frame}`, padding: "28px 40px", columnCount: p.columns ?? 2, columnGap: 80 }}>
         {p.rows.map((r, i) => {
           const swapped = r.to !== undefined && sw >= 0.5;
           const c = swapped ? r.toColor ?? p.color : p.color;
           const v = r.value ?? "";
-          const vc = v.trim().startsWith("-") ? p.down ?? "#ff5a4a" : p.up ?? "#7dff8c";
+          const vc = v.trim().startsWith("-") ? p.down : p.up;
           return <div key={i} style={{ display: "flex", justifyContent: "space-between", fontFamily: p.font, fontWeight: 900, fontSize: p.size ?? 40, letterSpacing: "0.04em", color: c, textShadow: `0 0 12px ${c}, 0 0 30px ${c}`, opacity: r.to !== undefined ? flick : 0.92, padding: "4px 0" }}>
             <span>{swapped ? r.to : r.name}</span>{v ? <span style={{ color: vc, textShadow: "0 0 10px currentColor" }}>{v}</span> : null}
           </div>;
@@ -321,14 +321,14 @@ export const LedBoard: React.FC<{ rows: Array<{ name: string; value?: string; to
 
 /** A real photo printed and pinned into a scene (an evidence board, a wall), dropping in on cue, with a thread drawn
  *  to it. Put it over footage of the place it is pinned in. */
-export const PinnedPrint: React.FC<{ src: string; at: number; right?: number; top?: number; w?: number; pin: string; thread?: { from: [number, number] }; filter?: string }> = (p) => {
+export const PinnedPrint: React.FC<{ src: string; at: number; right?: number; top?: number; w?: number; pin: string; paper: string; thread?: { from: [number, number] }; filter: string }> = (p) => {
   const { fps, width: W, height: H } = useVideoConfig();
   const t = useCurrentFrame() / fps;
   const k = interpolate(t, [p.at, p.at + 0.4], [0, 1], { ...clamp, easing: EASE_OUT });
   const right = p.right ?? 0.09, top = p.top ?? 0.14, w = p.w ?? 0.26;
   return <>
-    <div style={{ position: "absolute", right: `${right * 100}%`, top: `${top * 100}%`, width: `${w * 100}%`, aspectRatio: "4 / 5", background: "#ececea", padding: "1.2%", transform: `rotate(${4 - k * 2}deg) translateY(${(1 - k) * -60}px)`, opacity: k, boxShadow: "0 30px 60px rgba(0,0,0,.7)" }}>
-      <div style={{ width: "100%", height: "100%", background: "#c9c9c4", overflow: "hidden" }}><Img src={src(p.src)} style={{ width: "120%", marginLeft: "-10%", filter: p.filter ?? "grayscale(1) contrast(1.3)" }} /></div>
+    <div style={{ position: "absolute", right: `${right * 100}%`, top: `${top * 100}%`, width: `${w * 100}%`, aspectRatio: "4 / 5", background: p.paper, padding: "1.2%", transform: `rotate(${4 - k * 2}deg) translateY(${(1 - k) * -60}px)`, opacity: k, boxShadow: "0 30px 60px rgba(0,0,0,.7)" }}>
+      <div style={{ width: "100%", height: "100%", background: p.paper, overflow: "hidden" }}><Img src={src(p.src)} style={{ width: "120%", marginLeft: "-10%", filter: p.filter }} /></div>
       <div style={{ position: "absolute", left: "48%", top: -10, width: 22, height: 22, borderRadius: 11, background: p.pin, boxShadow: "0 4px 6px rgba(0,0,0,.6)" }} />
     </div>
     {p.thread ? <svg width="100%" height="100%" style={{ position: "absolute", inset: 0 }} viewBox={`0 0 ${W} ${H}`}><path d={`M ${W * (1 - right - w / 2)} ${H * (top - 0.01)} Q ${W * 0.55} ${H * 0.24} ${W * p.thread.from[0]} ${H * p.thread.from[1]}`} stroke={p.pin} strokeWidth="4" fill="none" strokeDasharray={`${k * W} ${W * 2}`} /></svg> : null}
@@ -379,13 +379,13 @@ export const PressHeadline: React.FC<{ src: string; at: number; x: number; y: nu
 /** The film's signature object: one real object from THIS story (cut out), lit on a dark ground, with a surface whose
  *  content the scene controls (a terminal's screen, a phone, a ticket board, a stamp's face) — it returns two or three
  *  times and its meaning changes. `screen` is the surface quad in fractions of the cut-out (centre, size, rotation). */
-export const SignatureObject: React.FC<{ src: string; aspect: number; w: number; screen?: { cx: number; cy: number; w: number; h: number; rot: number }; text?: string; textAt?: number; dieAt?: number; color: string; font: string; size?: number; keys?: CamKey[]; ground?: string; blink?: boolean }> = (p) => {
+export const SignatureObject: React.FC<{ src: string; aspect: number; w: number; screen?: { cx: number; cy: number; w: number; h: number; rot: number }; text?: string; textAt?: number; dieAt?: number; color: string; font: string; size?: number; keys?: CamKey[]; ground: string; blink?: boolean }> = (p) => {
   const { fps, width: W } = useVideoConfig(); const t = useCurrentFrame() / fps;
   const c = camAt(p.keys ?? [{ t: 0, s: 1 }, { t: 3, s: 1.1 }], t);
   const on = interpolate(t, [p.textAt ?? 0.15, (p.textAt ?? 0.15) + 0.12], [0, 1], clamp) * (p.dieAt !== undefined ? interpolate(t, [p.dieAt, p.dieAt + 0.08, p.dieAt + 0.16, p.dieAt + 0.5], [1, 0.3, 0.8, 0], clamp) : 1);
   const bl = p.blink ? (Math.floor(t * 3) % 2 ? 1 : 0.55) : 1;
   const w = p.w * W, h = w / p.aspect;
-  return <AbsoluteFill style={{ background: p.ground ?? "radial-gradient(ellipse at 55% 45%, #1a2433 0%, #07090d 60%, #020305 100%)" }}>
+  return <AbsoluteFill style={{ background: p.ground }}>
     <AbsoluteFill style={{ transform: `translate(${c.x}%, ${c.y}%) scale(${c.s}) rotate(${c.r}deg)` }}>
       <div style={{ position: "absolute", left: "50%", top: "50%", width: w, height: h, transform: "translate(-50%, -50%)" }}>
         <Img src={src(p.src)} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", filter: "brightness(0.8) contrast(1.15) drop-shadow(0 50px 60px rgba(0,0,0,.85))" }} />
@@ -415,19 +415,19 @@ export const TravellingFigure: React.FC<{ text: string; at: number; path: Array<
 
 /** A wall of screens: every cell shows `before` (pictures or one video in the centre), then from `flipAt` the cells turn
  *  to `after` one by one from the centre out while the camera pulls back — one person everywhere, a name in every
- *  headline. `cells` 3–7 a side. */
-export const ScreenWall: React.FC<{ cells?: number; before: string[]; after: string[]; centreBefore?: string; centreAfter?: string; flipAt: number; keys?: CamKey[]; afterFilter?: string; beforeFilter?: string; glow?: string }> = (p) => {
+ *  headline. `cells` 3–7 a side. Ground and glow are the film's own. */
+export const ScreenWall: React.FC<{ cells?: number; before: string[]; after: string[]; centreBefore?: string; centreAfter?: string; flipAt: number; keys?: CamKey[]; afterFilter?: string; beforeFilter?: string; glow: string; ground: string }> = (p) => {
   const { fps } = useVideoConfig(); const t = useCurrentFrame() / fps;
   const n = p.cells ?? 5, w = 100 / n, gap = 0.7, mid = Math.floor(n / 2);
   const c = camAt(p.keys ?? [{ t: 0, s: 3 }, { t: p.flipAt - 0.1, s: 2.6 }, { t: p.flipAt + 1.6, s: 1.08 }], t);
   const isV = (f: string) => /\.(mp4|webm|mov)$/i.test(f);
   const pic = (f: string, filter?: string, from?: number) => isV(f) ? (from !== undefined ? <Sequence from={Math.round(from * fps)} layout="none"><OffthreadVideo src={src(f)} muted style={{ width: "100%", height: "100%", objectFit: "cover", filter }} /></Sequence> : <OffthreadVideo src={src(f)} muted style={{ width: "100%", height: "100%", objectFit: "cover", filter }} />) : <Img src={src(f)} style={{ width: "100%", height: "100%", objectFit: "cover", filter }} />;
-  return <AbsoluteFill style={{ background: "#020305", transform: `scale(${c.s}) translate(${c.x}%, ${c.y}%)` }}>
+  return <AbsoluteFill style={{ background: p.ground, transform: `scale(${c.s}) translate(${c.x}%, ${c.y}%)` }}>
     {Array.from({ length: n * n }).map((_, i) => {
       const cx = i % n, cy = Math.floor(i / n), centre = cx === mid && cy === mid;
       const flipped = t > p.flipAt + Math.hypot(cx - mid, cy - mid) * 0.18 + rnd(i, 7) * 0.15;
       const f = centre ? (flipped ? p.centreAfter ?? p.after[0]! : p.centreBefore ?? p.before[0]!) : (flipped ? p.after[Math.floor(rnd(i, 8) * p.after.length)]! : p.before[i % p.before.length]!);
-      return <div key={i} style={{ position: "absolute", left: `${cx * w + gap / 2}%`, top: `${cy * w + gap / 2}%`, width: `${w - gap}%`, height: `${w - gap}%`, overflow: "hidden", background: "#0b0d10", boxShadow: `0 0 30px ${p.glow ?? "rgba(255,255,255,.08)"}` }}>
+      return <div key={i} style={{ position: "absolute", left: `${cx * w + gap / 2}%`, top: `${cy * w + gap / 2}%`, width: `${w - gap}%`, height: `${w - gap}%`, overflow: "hidden", background: p.ground, boxShadow: `0 0 30px ${p.glow}` }}>
         {pic(f, flipped ? p.afterFilter : p.beforeFilter, centre && flipped ? p.flipAt : undefined)}
         <div style={{ position: "absolute", inset: 0, background: "repeating-linear-gradient(0deg, rgba(0,0,0,.22) 0 2px, rgba(0,0,0,0) 2px 4px)" }} />
       </div>;
@@ -441,7 +441,7 @@ export { DepthPlate } from "./depth";
  * picture, not the only one. It has no look of its own: font, size, case, colour and glow are required and come from
  * the film's world, set the way the channel set that kind of line. Times in seconds from the Sequence start.
  */
-export const GlowCaption: React.FC<{ text: string; at?: number; until?: number; x?: number; y?: number; size: number; font: string; weight?: number; color?: string; glow: string; upper: boolean; sub?: string; subFont?: string; subAt?: number; align?: "center" | "left" }> = (p) => {
+export const GlowCaption: React.FC<{ text: string; at?: number; until?: number; x?: number; y?: number; size: number; font: string; weight?: number; color: string; glow: string; upper: boolean; sub?: string; subFont?: string; subAt?: number; align?: "center" | "left" }> = (p) => {
   const f = useCurrentFrame(), { fps } = useVideoConfig();
   const t = f / fps, at = p.at ?? 0;
   const k = interpolate(t, [at, at + 0.45], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
@@ -451,20 +451,21 @@ export const GlowCaption: React.FC<{ text: string; at?: number; until?: number; 
   const ks = p.subAt !== undefined ? interpolate(t, [p.subAt, p.subAt + 0.35], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : k;
   return (
     <div style={{ position: "absolute", left: `${(p.x ?? 0.5) * 100}%`, top: `${(p.y ?? 0.5) * 100}%`, transform: `translate(${p.align === "left" ? "0" : "-50%"}, -50%) translateY(${(1 - k) * 18 - (t - at) * 3}px)`, textAlign: p.align ?? "center", opacity: g, whiteSpace: "nowrap" }}>
-      <div style={{ fontFamily: p.font, fontWeight: p.weight ?? 900, fontSize: size, lineHeight: 0.9, color: p.color ?? "#ffffff", letterSpacing: `${(1 - k) * 0.35 + 0.01}em`, filter: `blur(${(1 - k) * 14}px)`, opacity: k, textShadow: `0 0 ${size * 0.3}px ${glow}, 0 0 ${size * 0.07}px ${glow}, 0 6px 30px rgba(0,0,0,.6)`, textTransform: p.upper ? "uppercase" : "none" }}>{p.text}</div>
-      {p.sub ? <div style={{ fontFamily: p.subFont ?? p.font, fontWeight: 600, fontSize: size * 0.16, letterSpacing: "0.32em", color: p.color ?? "#ffffff", marginTop: size * 0.12, opacity: ks * 0.85, textTransform: p.upper ? "uppercase" : "none", textShadow: "0 2px 14px rgba(0,0,0,.95)" }}>{p.sub}</div> : null}
+      <div style={{ fontFamily: p.font, fontWeight: p.weight ?? 900, fontSize: size, lineHeight: 0.9, color: p.color, letterSpacing: `${(1 - k) * 0.35 + 0.01}em`, filter: `blur(${(1 - k) * 14}px)`, opacity: k, textShadow: `0 0 ${size * 0.3}px ${glow}, 0 0 ${size * 0.07}px ${glow}, 0 6px 30px rgba(0,0,0,.6)`, textTransform: p.upper ? "uppercase" : "none" }}>{p.text}</div>
+      {p.sub ? <div style={{ fontFamily: p.subFont ?? p.font, fontWeight: 600, fontSize: size * 0.16, letterSpacing: "0.32em", color: p.color, marginTop: size * 0.12, opacity: ks * 0.85, textTransform: p.upper ? "uppercase" : "none", textShadow: "0 2px 14px rgba(0,0,0,.95)" }}>{p.sub}</div> : null}
     </div>
   );
 };
 /** Footage dimmed so words over it read. `push` is the camera's scale range and is required: [1.12, 1.02] pulls out,
- *  [1.02, 1.12] pushes in — alternate it as the channel does. */
-export const DarkPlate: React.FC<{ src: string; video?: boolean; trim?: number; dim?: number; contrast?: number; push: [number, number]; len?: number; pos?: string }> = (p) => {
+ *  [1.02, 1.12] pushes in — alternate it as the channel does. How far it is dimmed is the film's: our films came out darker than the
+ *  channel's (2026-12-04), so there is no default. */
+export const DarkPlate: React.FC<{ src: string; video?: boolean; trim?: number; dim: number; contrast?: number; push: [number, number]; len?: number; pos?: string }> = (p) => {
   const f = useCurrentFrame(), { fps, durationInFrames } = useVideoConfig();
   const len = (p.len ?? durationInFrames / fps) * fps;
   const [s0, s1] = p.push;
   const sc = interpolate(f, [0, len], [s0, s1], { extrapolateRight: "clamp", easing: Easing.inOut(Easing.sin) });
-  const style: React.CSSProperties = { width: "100%", height: "100%", objectFit: "cover", objectPosition: p.pos ?? "50% 50%", transform: `scale(${sc})`, filter: `brightness(${p.dim ?? 0.55}) contrast(${p.contrast ?? 1.12}) saturate(0.9)` };
-  return <AbsoluteFill style={{ overflow: "hidden", background: "#000" }}>{p.video ? <OffthreadVideo src={src(p.src)} muted startFrom={Math.round((p.trim ?? 0) * fps)} style={style} /> : <Img src={src(p.src)} style={style} />}</AbsoluteFill>;
+  const style: React.CSSProperties = { width: "100%", height: "100%", objectFit: "cover", objectPosition: p.pos ?? "50% 50%", transform: `scale(${sc})`, filter: `brightness(${p.dim}) contrast(${p.contrast ?? 1.12}) saturate(0.9)` };
+  return <AbsoluteFill style={{ overflow: "hidden" }}>{p.video ? <OffthreadVideo src={src(p.src)} muted startFrom={Math.round((p.trim ?? 0) * fps)} style={style} /> : <Img src={src(p.src)} style={style} />}</AbsoluteFill>;
 };
 
 /**
@@ -472,14 +473,14 @@ export const DarkPlate: React.FC<{ src: string; video?: boolean; trim?: number; 
  * `room` is a real place of this film's own, blurred and dimmed behind the screen. Glow, tilt and the camera's scale
  * range are required: the film decides them.
  */
-export const RoomScreen: React.FC<{ src: string; video?: boolean; trim?: number; room: string; roomVideo?: boolean; glow: string; tilt: number; push: [number, number]; crop?: number; focus?: string }> = (p) => {
+export const RoomScreen: React.FC<{ src: string; video?: boolean; trim?: number; room: string; roomVideo?: boolean; glow: string; frame: string; tilt: number; push: [number, number]; crop?: number; focus?: string }> = (p) => {
   const f = useCurrentFrame(), { fps, durationInFrames } = useVideoConfig();
   const push = interpolate(f, [0, durationInFrames], p.push, clamp);
   const fill: React.CSSProperties = { width: "100%", height: "100%", objectFit: "cover" };
   return (
-    <AbsoluteFill style={{ background: "#000", perspective: 1800 }}>
+    <AbsoluteFill style={{ perspective: 1800 }}>
       <AbsoluteFill style={{ filter: "brightness(0.35) blur(6px)", transform: `scale(${push})` }}>{p.roomVideo ? <OffthreadVideo src={src(p.room)} muted style={fill} /> : <Img src={src(p.room)} style={fill} />}</AbsoluteFill>
-      <div style={{ position: "absolute", left: "15%", top: "10%", width: "68%", height: "64%", transform: `rotateY(${p.tilt}deg) rotateX(3deg) scale(${push})`, boxShadow: `0 0 90px ${p.glow}, 0 50px 120px rgba(0,0,0,.9)`, border: "14px solid #0b0c0e", borderRadius: 10, overflow: "hidden" }}>
+      <div style={{ position: "absolute", left: "15%", top: "10%", width: "68%", height: "64%", transform: `rotateY(${p.tilt}deg) rotateX(3deg) scale(${push})`, boxShadow: `0 0 90px ${p.glow}, 0 50px 120px rgba(0,0,0,.9)`, border: `14px solid ${p.frame}`, borderRadius: 10, overflow: "hidden" }}>
         {/* crop: zoom inside the screen (e.g. 1.35, focus "50% 0%") to frame out a broadcaster's burned-in caption or logo */}
         {p.video === false ? <Img src={src(p.src)} style={{ ...fill, filter: "brightness(0.9) contrast(1.1)", transform: `scale(${p.crop ?? 1})`, transformOrigin: p.focus ?? "50% 50%" }} /> : <OffthreadVideo src={src(p.src)} muted startFrom={Math.round((p.trim ?? 0) * fps)} style={{ ...fill, filter: "brightness(0.9) contrast(1.1)", transform: `scale(${p.crop ?? 1})`, transformOrigin: p.focus ?? "50% 50%" }} />}
         <AbsoluteFill style={{ background: "repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 2px, transparent 2px 4px)" }} />
