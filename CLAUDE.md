@@ -137,7 +137,13 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
    88–97 %, found only after two 35-minute renders.
 3. **Prefetch** (code): every scene's planned searches run at once into `downloads/<id>/PREFETCH.md`.
 4. **Scene builders** (one session per scene, 4 at once, `scene-builder.md`): find their pictures, build
-   `src/scenes/<id>.tsx` until `film-tools scene-check <id>` passes.
+   `src/scenes/<id>.tsx` until `film-tools scene-check <id>` passes. **A craft is not a design** (2026-12-05): a frame we build
+   is made from its channel twin (its plan `ref`) layer for layer — a ground that belongs to the subject, texture, light only
+   where the subject is, the hero big and cropped at the chest, words that state a fact — with this film's own material, then
+   judged beside the twin by clean judges (`film-tools frame-pair`; fix crafts rated 2+ under and every named defect, never
+   chase the score). The finish crafts (`LightPool`, `Bloom`, `Embers`, `Grain`, `Plane3D`, `Float`, `CleanEdge`) carry no
+   colour, amount or place of their own (`crafts-have-no-look`). Proof: our flat test intro (one cut-out on a red fill) rebuilt
+   from its twin scored 8 overall to the twin's 7 (`out/_crafts-finish/`).
 5. **Preflight, then render** (`preflight.ts`, `film-tools preflight`): every gate check that needs no render — the
    gate's own source checks (`gate.ts:sourceChecks`: fair use on screen, credits, licences listed, no AI, signature
    object, licences), type, foreign script, type look (stills must clear the bar by 0.02), dark frames, the referee,
@@ -213,7 +219,7 @@ look for every film or name an earlier film of ours as the model.
 `ref` (list / watch / similar / technique / beats — the channel's real shots, held-back films hidden; `beats` maps a twin film and sets ours beside it), `watch`, `press`,
 `clip` (≤ 8.5 s, muted, logged; a moment a recent film used is refused), `screenshot`, `commons`, `stock`,
 `stock-get`, `films` (public-domain), `credit`, `cutout`, `depth`, `render`, `referee`, `rank`, `scene-check`,
-`beds` / `sfx` (licensed and off cooldown only), `mix`, `type-check`, `type-look` (the gate's 60 times from stills), `world-check`, `blind` (`--no-judges` writes a judge packet for judges with no API key) / `blind-score`, `preflight` (no full render until it passes), `gate`, `benchmark` (the film against the best earlier one), `timing` (time per stage, first-pass rate), `predict-miss` (why a check passed preflight and failed the gate), `pictures` / `pictures-score` (pictures against their lines), `master` (the 2× upload master, only of the gated film and its source, compared with it frame by frame, on the owner's word), `taste` (thumbnail taste), `lesson`, `spend`.
+`beds` / `sfx` (licensed and off cooldown only), `mix`, `type-check`, `type-look` (the gate's 60 times from stills), `world-check`, `blind` (`--no-judges` writes a judge packet for judges with no API key) / `blind-score`, `preflight` (no full render until it passes), `gate`, `benchmark` (the film against the best earlier one), `timing` (time per stage, first-pass rate), `predict-miss` (why a check passed preflight and failed the gate), `pictures` / `pictures-score` (pictures against their lines), `master` (the 2× upload master, only of the gated film and its source, compared with it frame by frame, on the owner's word), `taste` (thumbnail taste), `frame-pair` / `frame-pair-score` (a built frame beside the channel frame it was built from, clean judges craft by craft), `lesson`, `spend`.
 
 ### Checks
 | Where | Checks |
@@ -286,7 +292,7 @@ master −12.5 LUFS, limiter, and up to three oversampled (4×) limiter passes a
   look has changed): crafts, recipes, blind and quality tests and the packaging agent all read that one list. **Only judges who know nothing
   count** (`tools/referee/clean-judge.json`, `clean.py`, `clean-judge.ts`): earlier judges were subagents that had read this file, so every
   verdict before 2026-12-03 is void (films: `PACKET` 3). Judges are agent type `Explore`, one packet each; a judge must say what it was
-  given, and each picture carries its letter. The gate needs both, on the exact file: `thumb_blind.py` (six judges: small in a feed and large) and
+  given, and each picture carries its letter. A judge whose only context is the app's own setup (its skill or tool list, the folder name) counts; anything about the project disqualifies it (owner, 2026-12-05). The gate needs both, on the exact file: `thumb_blind.py` (six judges: small in a feed and large) and
   `thumb_pair.py` (as well made, no defect). **Every film its own concept and layout, built in layers**: only the element no real picture gives is generated (`cutoutPrompt`, cut out, at most two images), the
   rest is real pictures. Whole generated scenes fail the blind test at full size; hand Uber's layered one passed both tests on one image. **The trained finish** (2026-12-03, `tools/cloud/style_train.py`
 through `apps/cli/src/dev/style-train.ts`): a LoRA on Qwen-Image-Edit trained on Modal from the channel's current thumbnails and their plain versions; it adds the finish and
