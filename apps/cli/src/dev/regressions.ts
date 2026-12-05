@@ -683,7 +683,7 @@ C = F.CRAFTS; key = {"ours": "A", "set": {"A": {"kind": "ours"}, "B": {"kind": "
 def ans(a, b): return json.dumps({"context": "none", "defects": {}, "scores": {"A": a, "B": b, "C": b}, "notes": {}})
 even = {c: 6 for c in C}; flat = dict(even, ground=3)
 w = F.verdict(key, [ans(flat, even)] * 3); o = F.verdict(key, [ans(even, even)] * 3)
-told = clean.problem('{"context": "CLAUDE.md"}') is not None
+told = clean.problem('{"context": "CLAUDE.md"}') is not None and clean.problem('{"context": "No CLAUDE.md, but I was given project notes about the film"}') is not None and clean.problem('{"context": "No CLAUDE.md or project notes; the session setup listed available skills and the working directory"}') is None
 im = Image.new("RGB", (1920, 1080), "white"); [im.putpixel((x, y), (0, 0, 0)) for x in range(0, 230, 2) for y in range(900, 1080, 2)]
 c = F.crop(im); px = c.getpixel((60, 690)); edge = 1920 * .04 > 1920 * .03
 print(w["ok"], w["weak"], o["ok"], told, 40 < px[0] < 230, edge)`;

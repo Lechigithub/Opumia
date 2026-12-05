@@ -1,6 +1,9 @@
 {
  "why": "2026-12-03: judges were session subagents that had loaded this project's instructions; they quoted our known faults and knew our film. Every verdict they gave is worthless, pass or fail. A judge must know nothing: agent type Explore (it loads no project notes), one packet each.",
  "agent": "Explore",
- "ask": "Before you open anything: were you given any project notes, instruction files (CLAUDE.md or similar), memory or earlier conversation about films, thumbnails or whoever made these? Put the answer in \"context\" in your JSON: \"none\", or name what you were given. An answer without it is thrown away.",
- "told": "CLAUDE\\.md|MEMORY\\.md|auto-memory|hand[- ]uber|project (instructions|notes) (say|mention|describe)"
+ "ask": "Before you open anything: were you given any project notes, instruction files (CLAUDE.md or similar), memory or earlier conversation about films, thumbnails or whoever made these? Put the answer in \"context\" in your JSON: \"none\", or name what you were given. The app's own setup (its general list of skills or tools, the working folder's name, tool instructions) is not project notes: say so if you like. An answer without it is thrown away.",
+ "told": "CLAUDE\\.md|MEMORY\\.md|auto-memory|hand[- ]uber|project (instructions|notes) (say|mention|describe)",
+ "app": "skills?|tools?|plugins?|working (directory|folder)|director(y|ies)|folder|servers?|commit|sign[- ]?off|system (prompt|setup|list)|session (setup|environment)|environment|descriptions?|names?",
+ "denies": "^\\s*(none|no|not|nothing|only (a|an|the|my)? ?(system|app|session|general|list)|i (was|were|had|got|read|received) (not|no|nothing|none))\\b",
+ "owner": "2026-12-05 (owner): a judge whose only context is the app's own setup (its skill or tool list, the folder name) counts — every judge sees that list and it says nothing of our films; anything about the project still disqualifies it"
 }
