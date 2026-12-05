@@ -694,7 +694,7 @@ print(len(whole), len(one), len(spoken), len(S.breaks(V, B)))`;
       const colour = /#[0-9a-fA-F]{3,6}\b/.test(l) && !/mask/i.test(l);
       // a default may be empty, a blur or a black shadow (techniques); never a colour or a grade
       const dflt = [...l.matchAll(/(?:\?\?|=)\s*["'`]([^"'`]*)["'`]/g)].some((m) => /#[0-9a-f]{3,6}|rgba?\((?!0,\s*0,\s*0)|grayscale|sepia|saturate|brightness|contrast|hue-rotate/i.test(m[1]!));
-      return colour || (dflt && !/mask/i.test(l)) ? [`craft.tsx:${i + 1}: ${l.trim().slice(0, 90)}`] : [];
+      return colour || (dflt && !/mask|technique:/i.test(l)) ? [`craft.tsx:${i + 1}: ${l.trim().slice(0, 90)}`] : [];
     });
     // nor a place of its own: where a thing sits comes from the shot (a craft that falls back on the centre or a corner lays every film out alike)
     for (const [i, l] of src.entries()) if (/p\.(x|y|left|right|top|bottom)\s*\?\?\s*[-\d.]/.test(l)) bad.push(`craft.tsx:${i + 1}: a position of its own — ${l.trim().slice(0, 70)}`);

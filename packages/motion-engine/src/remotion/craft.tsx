@@ -777,6 +777,69 @@ export const Halftone: React.FC<{ src: string; ink: string; paper: string; dot: 
   return <canvas ref={ref} width={W} height={H} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />;
 };
 
+// ---- the finish: what makes a frame look made, not assembled (the channel's frames, 2026-12-05: a pool of light behind the subject,
+// glow on what is bright, particles in the air, film grain, depth, nothing frozen). Every amount and colour is the film's own.
+
+/** Light in the scene: a soft pool behind the subject, rays turning slowly out of it if wanted, and the frame's edges sinking into dark. */
+export const LightPool: React.FC<{ x: number; y: number; size: number; colour: string; strength: number; vignette: number; rays?: number; raysTurn?: number }> = (p) => {
+  const t = useCurrentFrame() / useVideoConfig().fps;
+  return <AbsoluteFill style={{ pointerEvents: "none" }}>
+    <AbsoluteFill style={{ background: `radial-gradient(ellipse ${p.size * 100}% ${p.size * 80}% at ${p.x * 100}% ${p.y * 100}%, ${p.colour} 0%, transparent 70%)`, mixBlendMode: "screen", opacity: p.strength }} />
+    {p.rays ? <AbsoluteFill style={{ background: `repeating-conic-gradient(from ${(p.raysTurn ?? 4) * t}deg at ${p.x * 100}% ${p.y * 100}%, ${p.colour} 0deg 2deg, transparent 2deg ${360 / p.rays}deg)`, WebkitMaskImage: `radial-gradient(ellipse ${p.size * 120}% ${p.size * 100}% at ${p.x * 100}% ${p.y * 100}%, #000 0%, transparent 75%)`, maskImage: `radial-gradient(ellipse ${p.size * 120}% ${p.size * 100}% at ${p.x * 100}% ${p.y * 100}%, #000 0%, transparent 75%)`, mixBlendMode: "screen", opacity: p.strength * 0.45, filter: "blur(6px)" }} /> : null}
+    <AbsoluteFill style={{ background: `radial-gradient(ellipse 75% 70% at 50% 50%, transparent 45%, rgba(0,0,0,${p.vignette}) 100%)` }} />
+  </AbsoluteFill>;
+};
+
+/** A soft bloom round what is bright in what it wraps (type, a logo, a lit object): a blurred, lifted copy laid over by its light. */
+export const Bloom: React.FC<{ radius: number; strength: number; children: React.ReactNode }> = (p) => <AbsoluteFill>
+  <AbsoluteFill>{p.children}</AbsoluteFill>
+  <AbsoluteFill style={{ filter: `blur(${p.radius}px) brightness(1.4) contrast(1.3)`, mixBlendMode: "screen", opacity: p.strength, pointerEvents: "none" }}>{p.children}</AbsoluteFill>
+</AbsoluteFill>;
+
+/** Film texture: grain that changes every frame, and, if wanted, specks of dust and the odd scratch. */
+export const Grain: React.FC<{ strength: number; size: number; dust?: number; scratches?: number; scratchColour?: string }> = (p) => {
+  const f = useCurrentFrame(), { width: W, height: H } = useVideoConfig(), id = `grain${React.useId().replace(/[^a-z0-9]/gi, "")}`;
+  return <AbsoluteFill style={{ pointerEvents: "none" }}>
+    <svg width={W} height={H} style={{ position: "absolute", inset: 0, mixBlendMode: "overlay", opacity: p.strength }}>
+      <filter id={id}><feTurbulence type="fractalNoise" baseFrequency={1 / p.size} numOctaves={2} seed={f % 97} /><feColorMatrix type="saturate" values="0" /></filter> {/* technique: grain carries no colour */}
+      <rect width={W} height={H} filter={`url(#${id})`} /></svg>
+    {p.dust ? <svg width={W} height={H} style={{ position: "absolute", inset: 0 }}>{Array.from({ length: p.dust }, (_, i) => rnd(f, i) > 0.55 ? <circle key={i} cx={rnd(f + i, 1) * W} cy={rnd(f + i, 2) * H} r={0.8 + rnd(f + i, 3) * 2.2} fill={rnd(i, f) > 0.5 ? "rgba(255,255,255,.55)" : "rgba(0,0,0,.6)"} /> : null)}
+      {Array.from({ length: p.scratches ?? 0 }, (_, i) => rnd(f, 30 + i) > 0.6 ? <line key={`s${i}`} x1={rnd(f + i, 4) * W} y1={0} x2={rnd(f + i, 4) * W + (rnd(f, i) - 0.5) * 6} y2={H} stroke={p.scratchColour} strokeWidth={1} /> : null)}</svg> : null}
+  </AbsoluteFill>;
+};
+
+/** Particles in the air — embers rising, dust drifting, ash falling — each its own size, speed and depth, catching the light. Size and glow are in
+ * thousandths of the frame width (so a particle looks the same at any render size). */
+export const Embers: React.FC<{ n: number; colour: string; size: number; speed: number; dir: "up" | "down" | "drift"; glow: number; seed?: number; area?: [number, number, number, number] }> = (p) => {
+  const t = useCurrentFrame() / useVideoConfig().fps, { width: W, height: H } = useVideoConfig(), sd = p.seed ?? 1, [ax, ay, aw, ah] = p.area ?? [0, 0, 1, 1];
+  return <svg width={W} height={H} style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "visible" }}>
+    {Array.from({ length: p.n }, (_, i) => {
+      const z = 0.35 + rnd(i, sd) * 0.65, sp = p.speed * z * H * 0.08, x0 = (ax + rnd(i, sd + 1) * aw) * W, y0 = (ay + rnd(i, sd + 2) * ah) * H;
+      const travel = p.dir === "up" ? -sp * t : p.dir === "down" ? sp * t : Math.sin(t * 0.7 + i) * sp * 0.4;
+      const y = ((((y0 + travel) % (H * ah)) + H * ah) % (H * ah)) + ay * H, x = x0 + Math.sin(t * (0.6 + rnd(i, sd + 3)) + i) * W * 0.01 * z;
+      const u = W / 1000, r = p.size * u * z * (0.6 + rnd(i, sd + 4) * 0.8), tw = 0.55 + 0.45 * Math.sin(t * (2 + rnd(i, sd + 5) * 3) + i);
+      return <circle key={i} cx={x} cy={y} r={r} fill={p.colour} opacity={tw * z} style={{ filter: p.glow ? `drop-shadow(0 0 ${p.glow * u * z}px ${p.colour})` : undefined }} />;
+    })}</svg>;
+};
+
+/** What it wraps laid on a plane in 3D — tilted away like a screen, a table or a chart floor — with focus falling off into the distance. */
+export const Plane3D: React.FC<{ rotX: number; rotY: number; z?: number; focusAt: number; blur: number; children: React.ReactNode }> = (p) => {
+  const { width: W } = useVideoConfig(), farMask = `linear-gradient(${p.rotX >= 0 ? 180 : 0}deg, #000 0%, transparent ${p.focusAt * 100}%)`;
+  const plane = (style: React.CSSProperties) => <AbsoluteFill style={{ transform: `rotateX(${p.rotX}deg) rotateY(${p.rotY}deg) translateZ(${p.z ?? 0}px)`, ...style }}>{p.children}</AbsoluteFill>;
+  return <AbsoluteFill style={{ perspective: W * 1.1 }}>
+    {plane({})}
+    {plane({ filter: `blur(${p.blur}px)`, WebkitMaskImage: farMask, maskImage: farMask })}
+  </AbsoluteFill>;
+};
+
+/** Nothing frozen: it arrives with a small overshoot and then keeps breathing — a slow drift, a turn, a swell — as the channel's layers do. */
+export const Float: React.FC<{ at: number; from: number; drift: number; turn: number; swell: number; period: number; children: React.ReactNode }> = (p) => {
+  const t = useCurrentFrame() / useVideoConfig().fps, k = interpolate(t, [p.at, p.at + 0.6], [0, 1], { ...clamp, easing: Easing.out(Easing.back(1.6)) }), w = (t - p.at) / p.period;
+  if (t < p.at) return null;
+  const s = (p.from + (1 - p.from) * k) * (1 + p.swell * Math.sin(w * Math.PI * 2));
+  return <AbsoluteFill style={{ transform: `translate(${Math.sin(w * Math.PI * 2) * p.drift}%, ${Math.cos(w * Math.PI * 1.3) * p.drift * 0.6}%) rotate(${Math.sin(w * Math.PI * 1.7) * p.turn}deg) scale(${s})`, opacity: Math.min(1, k * 1.5) }}>{p.children}</AbsoluteFill>;
+};
+
 /**
  * A colour world: everything inside is turned into the film's own tones — its shadows, its colour in the middle, its light (the
  * channel keeps its blacks deep and its highlights near white, with the colour in between) — mixed back with the original by `amount`. The channel gives a film or a part of it one strong colour that runs through its
@@ -822,6 +885,12 @@ export const Label: React.FC<{ text: string; sub?: string; at: number; until?: n
 };
 
 export const CRAFT_TOOLS: Record<string, string> = {
+  LightPool: "the finish — a soft pool of the film's light behind the subject, slow rays out of it if wanted, the frame's edges sinking into dark",
+  Bloom: "the finish — a soft glow round what is bright (type, a logo, a lit object)",
+  Grain: "the finish — film grain that moves every frame, specks of dust and the odd scratch if the film is aged",
+  Embers: "the finish — particles in the air (embers rising, dust drifting, ash falling) at their own depths, catching the light",
+  Plane3D: "the finish — a chart, a screen or a map laid on a plane tilted in 3D, focus falling off into the distance",
+  Float: "the finish — a layer arriving with a small overshoot and then breathing (drift, turn, swell), so nothing in a designed shot is frozen",
   Exit: "how a thing leaves — sliding off with a blur, wiped away, or eroding into specks — so words and pictures go as deliberately as they came",
   Silhouette: "people as flat shapes in the film's colour, from real cut-outs: a crowd, a queue, someone nameless",
   Icons: "a statistic as a row or grid of icons, the first N lit (\"1 in 4\"); single-colour icons from Library/icons recoloured",

@@ -86,6 +86,15 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
    - **where things sit comes from each picture**, never from a corner kept for them: a name beside the person, a figure in the
      open space the shot leaves, a date where the eye arrives. The crafts carry no place of their own; two shots of yours with every
      word in the same spots are a template, whatever their colours.
+   - **the finish: a made frame, not an assembled one** (2026-12-05: our crafts read flat beside the channel's frames — one layer,
+     nothing moving, no light). The channel's built frames have a ground that is mostly dark with its colour only where the light
+     falls (`LightPool`: a pool behind the subject, rays only where something is revealed, edges sinking into dark), glow on what is
+     bright (`Bloom` round type, a logo, a lit object), something in the air (`Embers`: sparks, dust, ash — what the scene's world
+     would hold), texture (`Grain`), depth (`Plane3D` for a chart or screen laid back with focus falling off, a blurred backdrop
+     behind a sharp subject) and nothing frozen (`Float`: arrives, then keeps breathing). Every colour and amount is the film's: the
+     light's colour from the subject, particles that belong to the story (no sparks in a calm scene). Not every frame: footage
+     already has its own light and texture; the finish is for the frames we build. Two of our films finished the same way (the
+     same rays, the same embers in every intro) is a template.
 5. **Write `WORLD.md`:** the world in words — where its colours and type come from (the subject's own brand, product
    and documents), grade, type (one strong family with real size range), texture,
    how words sit in the picture, the hand-overs the film uses, the signature object and where it returns
