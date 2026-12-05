@@ -108,8 +108,8 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
    2.5–9 s a scene (an idea that grows over clauses is one scene of 5–8 s). Mix as the channel mixes (above): designed beats
    built from real pictures about half, footage the rest; never a bare caption on a background. `lead` (0–1.5 s) is how long the scene
    enters over the one before. Tell each builder exactly what you want: a builder cannot ask you.
-8. **Mock the beats and run the blind check before anyone builds** (checked in code: the builders start only when it
-   passes). Build at least six beats as mocks in `src/mocks/<id>.tsx` — the same props as a scene (`{ start, lead,
+8. **Mock the beats and run the blind check before anyone builds** (two rounds at most: it tells you what reads as an imitation, and
+   building goes on either way). Build at least six beats as mocks in `src/mocks/<id>.tsx` — the same props as a scene (`{ start, lead,
    length }`), importing `../world`, with the beat's real pictures (fetch them with film-tools), its gag, its layers
    and its hand-over — spread over the film and covering the 8 s from 45 % of its length (the strip); list them in
    `plan.json` `"mocks"`. Then `film-tools blind`: it renders the mocks as stills and puts them beside five of the
@@ -117,4 +117,4 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
    probability on ours is below 50 %. When it fails, `BLIND.md` lists what gave ours away: answer each tell the way
    the channel builds that beat (`ref similar`), change the plan, the world and the mocks, and run it again. A blind
    set takes minutes; the rendered film takes half an hour — find it here.
-9. Stop when `WORLD.md`, `src/world.tsx`, `plan.json` and the mocks are complete and `film-tools blind` passes.
+9. Stop when `WORLD.md`, `src/world.tsx`, `plan.json` and the mocks are complete and every tell in `BLIND.md` is answered once.

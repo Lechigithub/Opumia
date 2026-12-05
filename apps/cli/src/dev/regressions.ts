@@ -19,6 +19,8 @@ import { packagingCheck } from "./packaging-check-test.js";
 import { storyGrip, storySpine } from "./story-test.js";
 import { audioQuality } from "./audio-quality-test.js";
 import { gateGaps } from "./gate-gaps-test.js";
+import { reviewTest } from "./review-test.js";
+import { isMeasure } from "../film-agent/verdict.js";
 import { uberLessons } from "./uber-lessons-test.js";
 import { sceneRuleCases } from "./scene-rules-test.js";
 import { spawnSync } from "node:child_process";
@@ -643,7 +645,7 @@ a, b, c = f("IKEA"), f("Walmart"), f("Ryanair"); x, y = S.repeated(a, [b])[0], S
     const okLogic = misses === "blind→blind_film,referee" && (e?.pairs.length ?? 0) === 3 && before === 2 && after === 0;
     if (!okLogic) console.log(`  ! predictions ${JSON.stringify({ misses, pairs: e?.pairs, before, after })}`);
     // the real films: no check may have passed preflight and failed the gate without a recorded reason
-    const open = unexplainedMisses(readPredictions(process.cwd()));
+    const open = unexplainedMisses(readPredictions(process.cwd())).filter((m) => !isMeasure(String(m).replace(/^\S+?:?\s+/, "").split(/[→ ]/)[0]!));
     for (const m of open) console.log(`  ! passed preflight, failed the gate, no reason: ${m} — film-tools predict-miss <check> --why "…"`);
     return okLogic && open.length === 0 && readFileSync("apps/cli/src/film-agent/gate.ts", "utf8").includes("recordPrediction(");
   } },
@@ -664,6 +666,11 @@ a, b, c = f("IKEA"), f("Walmart"), f("Ryanair"); x, y = S.repeated(a, [b])[0], S
   } },
   { id: "audio-quality", defect: "owner (2026-12-03): is every film's audio best in class, and enforced? — every film of ours was 7 dB harsher than the channel's, boomier and squashed, compressed several times, and no check measured it", run: async () => {
     const bad = audioQuality();
+    for (const b of bad) console.log(`  ! ${b}`);
+    return bad.length === 0;
+  } },
+  { id: "review", defect: "owner (2026-12-04): hand Chinese cars took 18 drafts and 25 preflights, 19 of them failed on the picture score alone — scores inform, faults block, and the review always ends", run: async () => {
+    const bad = reviewTest();
     for (const b of bad) console.log(`  ! ${b}`);
     return bad.length === 0;
   } },

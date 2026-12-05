@@ -35,7 +35,7 @@
 6. **Render, then watch it beside the reference.** `film-tools render`, `film-tools mix`, then
    `film-tools watch film_16x9.mp4 0 20 --ref <film> <from>` (12 frames a second, words, hits, cuts). Ask: does it
    look and feel like the channel here? If not, why not — then fix the cause.
-7. **Measure, then gate.** `film-tools type-check`, `film-tools world-check`, `film-tools gate`. The gate must pass.
+7. **Watch and listen, then gate.** `film-tools review` (two rounds of three fixes at most), then `film-tools gate`: FAIL lines stop the film, NOTE lines never do.
 8. **Review and learn.** Write REVIEW.md (what worked, what failed, the root cause, what you would do first next
    time), and add 1–3 lessons to your memory with `film-tools lesson "…"`.
 

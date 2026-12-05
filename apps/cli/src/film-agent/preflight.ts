@@ -19,6 +19,7 @@ import { burntShare, darkBar, litShare } from "./scene-check.js";
 import { gateTimes, typeLookFrames } from "./blind.js";
 import { sampleTimes } from "./sample-times.js";
 import { missingAnswers } from "./provenance.js";
+import { blocks, noFaults, verdictWord } from "./verdict.js";
 import { versionOf } from "./plan.js";
 import { pictureStamp, recordStage, sourceStamp } from "../../../../packages/motion-engine/src/hand/stamp.js";
 
@@ -231,14 +232,14 @@ function filmFrame(f: string): string {
 export const PREFLIGHT_REQUIRED = ["scene_rules", "story", "fair_use", "sources", "licences_listed", "no_ai", "sound_licensed", "foreign_text", "type", "asset_text", "type_look", "voice_seams", "voice_timing", "current_draft", "pauses", "dark_frames", "burnt_frames", "referee", "source_mix", "transition_pops", "repeated_pictures", "crafts", "blind"] as const;
 function finish(o: { job: string }, checks: GateCheck[], stamp: string, t0: number, whole = false): { pass: boolean; checks: GateCheck[]; stamp: string; seconds: number } {
   if (whole) checks.push(...missingAnswers(checks, PREFLIGHT_REQUIRED));
-  const pass = checks.length > 0 && checks.every((c) => c.pass);
+  const pass = noFaults(checks);
   const seconds = Math.round((Date.now() - t0) / 1000);
-  const fails = checks.filter((c) => !c.pass).map((c) => c.id);
+  const fails = checks.filter(blocks).map((c) => c.id);
   const json = path.join(o.job, "PREFLIGHT.json");
   writeFileSync(`${json}.tmp`, JSON.stringify({ pass, stamp, picture: pictureStamp(o.job), fails, seconds, at: new Date().toISOString(), checks }, null, 1));
   renameSync(`${json}.tmp`, json);
   recordStage(o.job, { stage: "preflight", pass, fails, seconds, wallS: seconds, checks: Object.fromEntries(checks.map((c) => [c.id, c.pass])) });
-  const md = [`# Preflight — ${pass ? "PASS: the full render may start" : "FAIL: fix these before any full render"}`, "", `${checks.length} checks in ${seconds} s, sources ${stamp}. The gate runs the same checks on the finished film, plus loudness, the mix and the encoded length.`, "", ...checks.map((c) => `- **${c.pass ? "PASS" : "FAIL"} ${c.id}** — ${c.detail}`), ""].join("\n");
+  const md = [`# Preflight — ${pass ? "PASS: the full render may start" : "FAIL: fix these before any full render"}`, "", `${checks.length} checks in ${seconds} s, sources ${stamp}. The gate runs the same checks on the finished film, plus loudness, the mix and the encoded length.`, "", "FAIL stops the render; NOTE is a measure off the channel's range: reported, never chased (verdict.ts).", "", ...checks.map((c) => `- **${verdictWord(c)} ${c.id}** — ${c.detail}`), ""].join("\n");
   writeFileSync(path.join(o.job, "PREFLIGHT.md"), md);
   return { pass, checks, stamp, seconds };
 }

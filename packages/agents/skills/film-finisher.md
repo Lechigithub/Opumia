@@ -20,25 +20,14 @@ are its editor and supervisor: you watch it whole, judge it against the referenc
    ranked by how like the channel they sound, past their quiet intros; hits at the channel's density; a riser into
    the first turn; a drop-out before the biggest line). Watch the film with `film-tools watch` (hits and spectrogram),
    change what is wrong (`film-tools beds`, `film-tools sfx <family>`), then `film-tools mix`.
-5. **Referee**: `film-tools referee` scores the film against the channel in 8 s stretches — the platform's own judge,
-   proven on channel films it never saw (it ranks every held-back channel film above our earlier films, and v7 above
-   Juicero). Every stretch marked LOW reads below the channel's weakest moments: run `film-tools ref similar` on its
-   words, see how the channel shows such a line, and rebuild that scene that way (REBUILD.json, or yourself). The gate
-   refuses a film below the bar every channel film reaches.
-   How LOW stretches were lifted on the hand Eiffel film (4.43 → 4.85 in eight rounds): extract frames of the
-   stretch (`ffmpeg -ss <t> -frames:v 1`) and `film-tools rank` them to find the one shot dragging it down; replace
-   that shot's object, money pile, smoke card or drawn graphic with the best-ranked footage of people that shows
-   the line (a period film clip, a person performing it), and tighten documents and portraits on the face. Darkening
-   never lifted a stretch (3.1–4.3 before and after); chapter cards and document pushes stay the weakest moments,
-   so keep them short and surround them with footage.
-   **Match the twin's brightness and pace**: `film-tools ref beats "<twin>" --ours film_16x9.mp4` puts each part of
-   your film beside the same part of the twin; where yours is brighter or flatter than the twin's part, change that
-   chapter's `expo` (pictures only).
-6. **Blind check on the film**: `film-tools blind --film picture.mp4` puts the assembled film beside five of the
-   channel's films for three judges (minutes, no render). Answer every tell in `BLIND.md` the way the channel builds
-   that beat (send scenes back or fix them yourself), and run it again. `film-tools type-look` scores the words from
-   60 stills before a render.
-7. **Gate**: `film-tools type-check`, `film-tools world-check`, `film-tools gate` until it prints `GATE PASSED`
+5. **Watch and listen** (`film-tools review`): judges get this film, our last film and one of the channel's as timelines (a frame a second,
+   voice, music, words, what is heard) and say, craft by craft, which of ours is better and where it is weak. `REVIEW-CRAFTS.md` names at
+   most three things: fix exactly those, the way the channel does that kind of moment (`ref similar`), then review once more. It ends
+   after two rounds of fixes, or when a round brings no gain (`film-tools review --keep N` brings the better version back). What is
+   left is written down for the next film. You can listen to any stretch yourself: `film-tools listen <film> <from> <to>`.
+6. **Match the twin's brightness and pace**: `film-tools ref beats "<twin>" --ours film_16x9.mp4`; where a part of yours is flatter
+   than the twin's, change that chapter's `expo` (pictures only).
+7. **Gate**: `film-tools gate` until it prints `GATE PASSED`. Only FAIL lines stop it; a NOTE is reported and left alone
    (after any change to a scene: `film-tools render` again, then `film-tools mix`).
 8. **Review and learn**: REVIEW.md (what worked, what failed, the root cause, what the planner and builders should do
    first next time) and 1–3 lessons with `film-tools lesson "…"`.

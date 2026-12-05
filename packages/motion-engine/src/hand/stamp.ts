@@ -62,6 +62,14 @@ export function preflightBlock(job: string): string | null {
   return null;
 }
 
+export const DRAFTS_MAX = 4;
+/** Why another whole-film draft may not start (null when one is left). */
+export function draftBlock(job: string): string | null {
+  let n = 0;
+  try { for (const l of readFileSync(path.join(job, "stages.jsonl"), "utf8").split("\n")) { if (!l.trim()) continue; const x = JSON.parse(l) as { stage?: string; frames?: string }; if (x.stage === "draft" && (x.frames ?? "all") === "all") n++; } } catch { /* none yet */ }
+  return n >= DRAFTS_MAX ? `${n} whole-film drafts made already (at most ${DRAFTS_MAX}) — use film-tools sample for one minute, or render the film` : null;
+}
+
 /** One line per stage a film went through (render, preflight, gate, blind): what it cost and what it caught. The
  *  benchmark ledger is built from these (hand Uber: five full renders, most defects found by the gate — nothing
  *  recorded it, so "beat the last film" could not be measured). */

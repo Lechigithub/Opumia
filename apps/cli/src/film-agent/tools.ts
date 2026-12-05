@@ -118,6 +118,13 @@ function refTechnique(q: string, n: number) {
   }
 }
 
+/** The judges' packets, and what the scorer needs to read their answers. */
+function writePackets(ps: Array<{ dir: string; key: Record<string, string> }>, film: string, kind: "film" | "sample") {
+  ensure(path.join(JOB, "review"));
+  writeFileSync(path.join(JOB, "review", "asked.json"), JSON.stringify({ film, kind, packets: ps.map((p) => ({ key: p.key })) }, null, 1));
+  console.log(`${ps.length} packets, one judge each (agent type Explore, told only: read JUDGE.md in its folder and do what it says):\n${ps.map((p) => p.dir).join("\n")}\nSave each answer, then: film-tools review-score <answer 1> … <answer 4>`);
+}
+
 async function main() {
   switch (cmd) {
     case "help": case undefined: {
@@ -474,7 +481,7 @@ async function main() {
       // refuses to start until it passes for the current sources (PREFLIGHT.md says what to fix)
       const { preflight } = await import("./preflight.js");
       const r = await preflight({ root: ROOT, job: JOB, channel: CHANNEL, log: (s) => console.log(s) });
-      for (const c of r.checks) console.log(`${c.pass ? "PASS" : "FAIL"} ${c.id}: ${c.detail}`);
+      { const { verdictLine } = await import("./verdict.js"); for (const c of r.checks) console.log(verdictLine(c)); }
       console.log(r.pass ? `PREFLIGHT PASSED in ${r.seconds} s — the full render may start` : `PREFLIGHT FAILED in ${r.seconds} s — fix the FAIL lines (PREFLIGHT.md), then run it again; no full render until it passes`);
       process.exitCode = r.pass ? 0 : 2;
       return;
@@ -514,10 +521,64 @@ async function main() {
       process.exitCode = r.ok && picturesCheck(JOB).pass ? 0 : 2;
       return;
     }
+    case "listen": {
+      // what a stretch of a film sounds like, in words: film-tools listen film_16x9.mp4 60 120
+      const [f, t0, t1] = args.filter((a) => !a.startsWith("--"));
+      if (!f || !t1) { console.log("film-tools listen <film> <from> <to>  (seconds; a picture of it lands in stills/)"); return; }
+      const w = path.join(ensure(path.join(JOB, "stills")), "listen-words.json"), out = path.join(JOB, "stills", `listen_${t0}-${t1}.jpg`);
+      writeFileSync(w, JSON.stringify(jread<{ segments?: Array<{ words: Array<{ word: string; startS: number; endS: number }> }> }>(path.join(JOB, "timed-script.json"), {}).segments?.flatMap((s) => s.words.map((x) => ({ word: x.word, start: x.startS, end: x.endS }))) ?? []));
+      const r = spawnSync(process.env.OPUMIA_PY ?? path.join(process.env.HOME ?? "", "lechi_tts/venv/bin/python"), ["-I", path.join(ROOT, "tools/referee/ears.py"), "watch", path.resolve(JOB, f), t0!, t1, out, "--words", w], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26 });
+      console.log(r.status === 0 ? `${readFileSync(out.replace(/\.jpg$/, ".txt"), "utf8")}${out}` : `could not listen: ${(r.stderr ?? "").slice(-300)}`);
+      process.exitCode = r.status === 0 ? 0 : 1;
+      return;
+    }
+    case "sample": {
+      // one minute of the film, finished and watched before the rest is built (owner, 2026-12-04: 18 drafts of a whole film were
+      // spent finding what one minute shows): film-tools sample [--at S] [--no-judges]
+      const { renderSample } = await import("./sample.js"), rv = await import("./review.js");
+      const s = renderSample({ root: ROOT, job: JOB, ...(opt("--at") ? { at: Number(opt("--at")) } : {}), log: (x) => console.log(x) });
+      if ("error" in s) { console.log(s.error); process.exitCode = 1; return; }
+      console.log(s.file);
+      if (args.includes("--render-only")) return;
+      const ps = rv.reviewPackets({ root: ROOT, job: JOB, film: s.file, sample: { from: s.from }, log: (x) => console.log(x) });
+      writePackets(ps, s.file, "sample");
+      return;
+    }
+    case "review": {
+      // the platform watches and listens to its own film beside our last one and the channel's (review.ts). It ends after two
+      // rounds of fixes. --keep N puts a round's source back
+      const rv = await import("./review.js");
+      if (opt("--keep")) { console.log(rv.keepRound(JOB, Number(opt("--keep")))); return; }
+      if (args.includes("--next")) { console.log(rv.nextFilmNote(ROOT, JOB) || "nothing left by an earlier film"); return; }
+      const { filmPath } = await import("./plan.js");
+      const cand = [opt("--film") ? path.resolve(JOB, opt("--film")!) : "", path.join(JOB, "draft_mix.mp4"), filmPath(JOB)].filter((f) => f && existsSync(f));
+      const film = opt("--film") ? cand[0] : cand.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+      if (!film) { console.log("no film to review — film-tools render --draft, then mix"); process.exitCode = 1; return; }
+      const d = rv.decide(rv.reviewRounds(JOB));
+      if (d.next === "done" && !args.includes("--again")) { console.log(`the review of this film is over: ${d.why}`); return; }
+      writePackets(rv.reviewPackets({ root: ROOT, job: JOB, film, log: (x) => console.log(x) }), film, "film");
+      return;
+    }
+    case "review-score": {
+      // the judges' answers, one file each in the packets' order
+      const rv = await import("./review.js"), { judgeProblem } = await import("./clean-judge.js");
+      const st = jread<{ film?: string; kind?: "film" | "sample"; packets?: Array<{ key: Record<string, "ours" | "last" | "channel"> }> }>(path.join(JOB, "review", "asked.json"), {});
+      const files = args.filter((a) => !a.startsWith("--"));
+      if (!st.packets || !files.length) { console.log("film-tools review-score <answer 1> … <answer 4>"); process.exitCode = 1; return; }
+      const answers = files.flatMap((f, i) => {
+        const t = readFileSync(path.resolve(JOB, f), "utf8"), known = judgeProblem(t), a = known ? null : rv.parseReview(t, st.packets![i]?.key ?? {});
+        if (!a) console.log(`not counted: judge ${i + 1} ${known ?? "did not score every film on every craft"}`);
+        return a ? [a] : [];
+      });
+      if (answers.length < 3) { console.log("too few answers count: ask fresh judges (agent type Explore)"); process.exitCode = 1; return; }
+      rv.scoreReview({ root: ROOT, job: JOB, film: st.film!, answers, kind: st.kind ?? "film" });
+      console.log(readFileSync(path.join(JOB, "REVIEW-CRAFTS.md"), "utf8"));
+      return;
+    }
     case "gate": {
       const { filmGate } = await import("./gate.js");
       const r = await filmGate({ root: ROOT, job: JOB, channel: CHANNEL });
-      for (const c of r.checks) console.log(`${c.pass ? "PASS" : "FAIL"} ${c.id}: ${c.detail}`);
+      { const { verdictLine } = await import("./verdict.js"); for (const c of r.checks) console.log(verdictLine(c)); }
       console.log(r.pass ? "GATE PASSED" : "GATE FAILED — fix the FAIL lines and run the gate again");
       process.exitCode = r.pass ? 0 : 2;
       return;

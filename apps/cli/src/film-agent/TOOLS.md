@@ -67,18 +67,26 @@ Eight of the channel's films are held back for the referee and never shown here.
   `blind/film/round-N/` (the set; `key.json` says which letter is ours — the set itself never does). The type look
   also runs on the same stills. The plan goes to the builders only when this passes. `--no-judges` builds the set only
   and writes a judge packet outside the project (frames, strips, transcripts and the brief — no key), for judges who
-  know nothing of the project (agent type Explore); `film-tools blind-score <answer1> <answer2> <answer3>` then scores their answers. **Preflight needs
-  a passing blind verdict (mocks or stills) and the gate one on the current `picture.mp4`** (`--film picture.mp4`).
+  know nothing of the project (agent type Explore); `film-tools blind-score <answer1> <answer2> <answer3>` then scores their answers. The verdict
+  is reported, never a reason to stop or loop.
   `--source` (a hand film): the film's own source rendered as stills at exactly the times the channel's films are
   sampled at — the mocks before any full render.
 - `film-tools type-look` — the gate's type look from 60 stills of the assembled film (the gate's own sample times),
   no full render: words set like an earlier film of ours are caught in minutes.
+- `film-tools sample [--at S]` — one finished minute (draft size, with its sound) in about 2½ minutes, and packets for judges who watch
+  and listen to it. Do this before any whole-film draft: at most four whole-film drafts exist (`--more "<fault>"` for one found late).
+- `film-tools review` — the platform watches and listens to the film beside our last one, with a channel film as the standard: what to fix
+  (three things at most), or DONE. It ends after two rounds of fixes. `review-score <answers>` reads the judges; `--keep N` brings a
+  round's source back; `--next` says what the last film left to improve.
+- `film-tools listen <film> <from> <to>` — what a stretch sounds like, in words (the music's mood and how far it sits under the voice, how
+  the voice moves, the sounds), and the same as a picture.
 - `film-tools preflight` — every gate check that needs no full render (fair use on screen, credits, licences listed, no
   AI, signature object, licences, type, foreign script, dark frames, the picture referee, the source mix, a passing
   blind check) on the source and on stills at the gate's
   own sample times, in minutes. **A full film render refuses to start until it passes for the current sources**; fix
   what PREFLIGHT.md names, then run it again. Must print PREFLIGHT PASSED before `film-tools render` of the whole film.
-- `film-tools gate` — the hard rules, the source mix and the blind verdict on the current picture. Must print GATE PASSED.
+- `film-tools gate` — the hard rules on the finished film. Must print GATE PASSED. FAIL stops the film; NOTE is a score off the
+  channel's range: reported, never chased.
 - `film-tools master [--scale 2] [--part 150] [--concurrency 4]` — the upload master, made only after the gate passes
   and only when the owner asks (it is slow: about 10 s of render per film second): the film rendered again at twice
   the size in 150 s parts (resumable), joined without re-encoding, the gated mix under it, Rec.709 tagged, checked

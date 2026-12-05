@@ -114,16 +114,13 @@ the narration is paid for, the planner's mock beats before any builder starts (`
 2. **Real material first**: documents, archive photos and real footage of the people; period feature-film clips for
    the scenes nobody filmed; people-stock that performs the line; objects and graphics last (ranked 3.1–4.5).
 3. **Rank before placing** (`film-tools rank`): every candidate, every round.
-4. **Stills before renders, preflight before the full render**: 30–40 still points on contact sheets catch most faults
-   in minutes; `film-tools preflight` then runs every gate check that needs no render, and the full render refuses to
-   start until it passes (a full render of six minutes takes 25–35 minutes; hand Uber needed five, the gate finding
-   on the finished film what preflight finds in minutes). Fix what PREFLIGHT.md names, run it again, then render once.
-   Preflight also needs a passing blind check (mocks or stills judged among five channel films) and the source mix:
-   the measures are floors, the judges are the question "would the reference make this?" — ask it before any render.
+4. **In order, each settled before the next: script, voice, pictures, one minute, the film.** Every line has its real picture, checked
+   against its line, before anything is rendered. Then `film-tools sample`: one minute, finished with its sound and watched, in minutes.
+   Fix what it shows everywhere in the film, then `film-tools preflight` and one render. At most four whole-film drafts exist.
+   **FAIL stops the film; NOTE is a score off the channel's range: read it, never chase it.** Never swap a picture that shows its line
+   for one that scores higher (one film spent 16 hours and 25 preflights doing that).
 5. **Lift weak stretches with the story's own footage, never with grade or generic stock**: film, TV and press of the
-   named people and events (within fair use) or the subject's own things. Stock of anonymous people lifts the referee
-   and gets the film picked out (hand Uber: 53 % stock frames, three of three judges); the gate's source mix allows
-   generic stock only as far as the channel's own films use it.
+   named people and events (within fair use) or the subject's own things.
 6. **Score the thumbnail** with `film-tools taste`: many variants, keep the highest.
 
 ## How you work (never get stuck)

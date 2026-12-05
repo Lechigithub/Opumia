@@ -11,6 +11,11 @@ retired the old pipeline is `docs/PLATFORM-AUDIT.md`. History is never instructi
 - **The one question behind every decision: how would the reference make this?** It covers the story angle, title,
   script, structure, scenes, words, cut, sound, thumbnail and cover. Answer it from the channel's twin (the nearest
   story turn), then make ours that way. Measures and scores are floors, never the designer.
+- **What "perfect" means** (owner, 2026-12-04): story and script, voice and sound, pictures, grade, style and treatment are right, the channel's
+  crafts are used the way the channel uses them, the film is not a template, and it **beats our last film**. Never a number to reach. Faults
+  block a film (broken sound, a wrong picture or fact, slop, a copyright risk); scores are reported and never chased
+  (`film-agent/verdict.ts`). At most two rounds of fixes, three things each; the rest goes to the next film. The owner is not in the
+  approval loop: the platform watches and listens itself (`film-tools review`).
 - **Match the reference style 1:1**, using everything the reference uses where available: how it writes and
   structures, its typefaces, layouts, grades, cutting, sound, thumbnail and title formulas. Any topic is open.
 - **Originality between our films** = vary what the channel varies between its own films, as much as it does —
@@ -117,6 +122,14 @@ Code: `apps/cli/src/film-agent/`. The default spend limit scales with length (to
    `source` (film/TV/advert/press first; stock only where its `ref` channel shot is stock), `ref` (the channel shot it
    is built like), `gag` of real cut-outs (or none, why), `layers` and `transition`; `palette.from` / `fonts.from` name
    the subject's own things. The planner mocks ≥ 6 beats in `src/mocks/<id>.tsx`.
+1b. **How a film moves now** (2026-12-04; hand Chinese cars took 16 h, 18 drafts and 25 preflights, 19 failed on the picture score alone):
+   script → voice → a real picture for every line → **one finished minute** (`film-tools sample`, 2½ min: built, watched, its lessons
+   written into WORLD.md before the other scenes are built) → the film → **review** (`review.ts`, `tools/referee/ears.py`): four judges
+   get our film and our last one as timelines (a frame a second, voice, music, words, what is heard), a channel film as the standard. The
+   ears (music mood, how far under the voice, the voice's movement, sounds) are local; held out AUC 0.86 dark–hopeful, 0.92
+   calm–driving; through a narration 8 of 11 moods right (ambiguous tunes miss). **Limit, proven** (`dev/review-control.ts`): the judges
+   rank our own films and find weak moments, but with a real channel film posing as ours eight of eight preferred ours — so distance from
+   the channel decides nothing. Where the text below says a measure must pass, it is now a NOTE (the list is `verdict.ts:MEASURES`).
 2b. **Blind check** (`blind.ts:runBlind`, `film-tools blind`): the mocks as 12 stills + an 8 s strip + a script
    excerpt among five channel films (anonymised, equal timestamps), three Sonnet judges; the builders start only when
    ours is not a majority's first pick and the median probability on it is < 50 % (3 rounds with the planner, then

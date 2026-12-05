@@ -1,5 +1,6 @@
 // The film agent's gate: the hard rules, checked in code before a film counts as done (no model calls).
 import { contentId } from "./provenance.js";
+import { blocks, noFaults } from "./verdict.js";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, renameSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -18,7 +19,7 @@ export function ledgers<T>(job: string, kind: "credits" | "fair-use"): T[] {
   return all;
 }
 /** What the gate must have answered before a film can pass. */
-export const GATE_REQUIRED = ["film", "story", "colour", "loudness", "music_level", "audio_quality", "foreign_text", "type", "fair_use", "sources", "licences_listed", "no_ai", "not_the_channels_own", "signature_object", "sound_licensed", "referee", "type_look", "source_mix", "voice_pace", "voice_seams", "voice_timing", "voice_words", "pauses", "pictures", "blind_film", "crafts", "integrity", "transition_pops", "repeated_pictures", "upload_kit", "review", "made_from", "scene_rules"] as const;
+export const GATE_REQUIRED = ["film", "story", "colour", "loudness", "music_level", "audio_quality", "foreign_text", "type", "fair_use", "sources", "licences_listed", "no_ai", "not_the_channels_own", "signature_object", "sound_licensed", "referee", "type_look", "source_mix", "voice_pace", "voice_seams", "voice_timing", "voice_words", "pauses", "pictures", "blind_film", "crafts", "integrity", "transition_pops", "repeated_pictures", "upload_kit", "review", "craft_review", "made_from", "scene_rules"] as const;
 export interface GateCheck { id: string; pass: boolean; detail: string }
 const jread = <T>(f: string, d: T): T => { try { return JSON.parse(readFileSync(f, "utf8")) as T; } catch { return d; } };
 const AI = /\b(ai[- ]generated|generative|midjourney|dall-?e|stable diffusion|firefly|higgsfield|sora|runway|imagen|flux|gpt[- ]?image|chatgpt images?|nano ?banana|gemini image|kling|veo ?\d|seedream|seedance|ideogram|recraft|leonardo\.ai|hailuo|wan ?2\.\d|grok image|qwen image)\b/i;
@@ -169,6 +170,8 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
 
   { const { storyCheck } = await import("./story-check.js"), s = storyCheck(o.root, o.job); add("story", s.pass, s.detail); }
   { const { picturesCheck } = await import("./pictures.js"); const p = picturesCheck(o.job); add("pictures", p.pass, p.detail); }
+  // somebody watched and listened to it, beside our last film and the channel's, and the review is over (never a score)
+  { const { reviewCheck } = await import("./review.js"), r = reviewCheck(o.job); add("craft_review", r.pass, r.detail); }
   // the thumbnail beside a 16:9 film passed its own blind test, as this exact file (a rejected render used to be kept as it)
   if (fr.aspect === "16:9") {
     const t = thumbnailCheck(o.root, o.job);
@@ -182,10 +185,10 @@ export async function filmGate(o: { root: string; job: string; channel: string; 
     const { sceneRules, rulesDetail } = await import("./scene-rules.js"), sr = sceneRules(o.job);
     add("scene_rules", sr.pass && sr.scenes > 0, sr.scenes ? rulesDetail(sr) : "no shots could be read from the film's source: none of its shot rules were checked");
     checks.push(...missingAnswers(checks, GATE_REQUIRED));
-    if (o.record !== false) recordGate(o.job, checks.every((c) => c.pass));
+    if (o.record !== false) recordGate(o.job, noFaults(checks));
   }
-  const pass = checks.every((c) => c.pass);
-  if (o.record !== false) (await import("../../../../packages/motion-engine/src/hand/stamp.js")).recordStage(o.job, { stage: "gate", pass, fails: checks.filter((c) => !c.pass).map((c) => c.id), wallS: Math.round((Date.now() - t0) / 1000), checks: Object.fromEntries(checks.map((c) => [c.id, c.pass])) });
+  const pass = noFaults(checks);
+  if (o.record !== false) (await import("../../../../packages/motion-engine/src/hand/stamp.js")).recordStage(o.job, { stage: "gate", pass, fails: checks.filter(blocks).map((c) => c.id), wallS: Math.round((Date.now() - t0) / 1000), checks: Object.fromEntries(checks.map((c) => [c.id, c.pass])) });
   // what preflight said about the same checks (a check that passed preflight and failed here needs a recorded reason)
   if (o.record !== false) (await import("./benchmark.js")).recordPrediction(o.root, o.job);
   if (pass && o.record !== false && so) {

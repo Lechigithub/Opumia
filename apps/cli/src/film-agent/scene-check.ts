@@ -6,6 +6,7 @@ import path from "node:path";
 import { readPlan, sceneWindow, STUB, FPS, mediaRefs, screenSeconds } from "./plan.js";
 import { builderProcess } from "./process.js";
 import type { GateCheck } from "./gate.js";
+import { noFaults } from "./verdict.js";
 
 /** A command run without blocking the event loop. */
 export function runAsync(bin: string, args: string[], cwd: string): Promise<{ status: number | null; stdout: string; stderr: string }> {
@@ -177,5 +178,5 @@ export async function sceneCheck(job: string, id: string, o: { render?: boolean 
     try { mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, JSON.stringify({ n })); } catch { /* not counted */ }
     if (n >= 4 && failing.every((c) => SCORE.has(c.id))) for (const c of failing) { c.pass = true; c.detail = `ACCEPTED after ${n} checks (the score did not move): ${c.detail} — the finisher sees this scene's score; stop tuning it`; }
   }
-  return { pass: checks.every((c) => c.pass), checks };
+  return { pass: noFaults(checks), checks };
 }

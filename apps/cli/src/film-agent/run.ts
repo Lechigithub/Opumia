@@ -9,7 +9,7 @@
 //      builders (in parallel) or fixes seams itself, mixes the sound and runs the gate.
 //   pnpm opumia film-agent --topic "…" [--job NAME] [--duration 70] [--max-usd 9] [--parallel 6] [--solo] [--dry-run]
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, cpSync, chmodSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, cpSync, chmodSync, readdirSync, renameSync, statSync } from "node:fs";
 import path from "node:path";
 import { filmGate } from "./gate.js";
 import { readPlan, validatePlan, refErrors, loadRefShots, scaffold, sceneBrief, pool, frameOf, filmPath, coverPath, type FilmPlan } from "./plan.js";
@@ -19,6 +19,7 @@ import { prefetch } from "./prefetch.js";
 import { writeDraftMix } from "./sound-draft.js";
 import { preFinishChecks } from "./checks.js";
 import { freshEyes } from "./after.js";
+import { blocks, verdictLine } from "./verdict.js";
 import { plannerProcess, tellsAnswered, toolLog } from "./process.js";
 
 export interface FilmAgentOptions {
@@ -234,15 +235,16 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
     let sid: string | undefined;
     for (let round = 0; round < 3 && !pass && ctx.spent.usd < budget - 0.5; round++) {
       const g = round ? await filmGate({ root: o.root, job, channel: o.channel, record: false }) : null;
-      const prompt = round === 0 ? `Make the film "${o.topic ?? path.basename(job)}" for the ${o.channel} channel, following your playbook, until film-tools gate prints GATE PASSED.` : `The gate still fails:\n${g!.checks.filter((c) => !c.pass).map((c) => `- ${c.id}: ${c.detail}`).join("\n")}\nFix the causes, render, mix and gate again.`;
+      const prompt = round === 0 ? `Make the film "${o.topic ?? path.basename(job)}" for the ${o.channel} channel, following your playbook, until film-tools gate prints GATE PASSED.` : `The gate still fails:\n${g!.checks.filter(blocks).map((c) => `- ${c.id}: ${c.detail}`).join("\n")}\nFix the causes, render, mix and gate again.`;
       sid = (await phase(`solo-${round + 1}`, () => session(ctx, { label: `solo-${round + 1}`, prompt, append, model: o.model, maxUsd: budget, maxTurns: 400, ...(sid ? { resume: sid } : {}) }))).sessionId;
       { const pc = await import("./pictures.js"); if (existsSync(path.join(job, "picture.mp4")) && !pc.picturesCheck(job).pass) ctx.spent.usd += (await phase(`pictures-${round + 1}`, () => pc.runPictures(job))).usd; }
       pass = (await filmGate({ root: o.root, job, channel: o.channel })).pass;
     }
   } else {
+    const rv = await import("./review.js"), left = rv.nextFilmNote(o.root, job);  // what our last film left to improve
     // 1. plan (one mind: the world, the signature object, a scene per idea)
     const planAppend = `${common}\n\n${skill(o.root, "film-planner")}\n\n${here}`;
-    let planner = await phase("plan", () => session(ctx, { label: "planner", prompt: `Plan the film "${o.topic ?? path.basename(job)}" for the ${o.channel} channel, following your playbook: watch the reference, then write WORLD.md, src/world.tsx, plan.json and the mock beats (src/mocks/<id>.tsx) the blind check renders. Stop when the plan is complete.`, append: planAppend, model: o.model, maxUsd: budget * 0.2, maxTurns: 150 }));
+    let planner = await phase("plan", () => session(ctx, { label: "planner", prompt: `Plan the film "${o.topic ?? path.basename(job)}" for the ${o.channel} channel, following your playbook: watch the reference, then write WORLD.md, src/world.tsx, plan.json and the mock beats (src/mocks/<id>.tsx) the blind check renders. Stop when the plan is complete.${left ? `\n\n${left}` : ""}`, append: planAppend, model: o.model, maxUsd: budget * 0.2, maxTurns: 150 }));
     // the plan is refused until it is usable AND the planner did the work (watched the reference, searched for real
     // material of everyone it names); a plan that is usable but skipped work goes ahead after two sends-back, logged
     const refShots = loadRefShots(o.root, o.channel);
@@ -273,7 +275,7 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
       ctx.spent.usd += b.usd;
       log(`  ${b.report.split("\n")[0]}`);
       if (b.pass) break;
-      if (k === 2) throw new Error(`the blind judges still pick the film out of the channel's films after ${k + 1} rounds — the builders were not started (BLIND.md):\n${b.report}`);
+      if (k === 1) { log("  the judges still pick it out after a fix: building on (resemblance is reported, never chased — verdict.ts)"); break; }
       planner = await session(ctx, { label: "planner", prompt: `The blind check picked your film out of five of the channel's films (BLIND.md; the set is in ${path.relative(job, b.dir)}/set — look at it):\n${b.report}\nFor every tell, find how the channel builds that kind of beat (film-tools ref similar / ref technique) and change the plan, src/world.tsx and the mocks that way — the source of each beat's picture, its gag of real cut-outs, the palette and type from the subject's own things, the layers that move inside it, its hand-over. Then stop.`, append: planAppend, model: o.model, maxUsd: budget * 0.08, maxTurns: 80, ...(planner.sessionId ? { resume: planner.sessionId } : {}) });
       const errs = planErrors();
       if (errs.length) planner = await session(ctx, { label: "planner", prompt: `The plan is not usable yet:\n${errs.map((e) => `- ${e}`).join("\n")}\nFix it, then stop.`, append: planAppend, model: o.model, maxUsd: budget * 0.04, maxTurns: 40, ...(planner.sessionId ? { resume: planner.sessionId } : {}) });
@@ -303,12 +305,32 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
       builders.set(id, r.sessionId);
       let chk = await sceneCheck(job, id);
       if (!chk.pass && ctx.spent.usd < budget * 0.85) {
-        r = await session(ctx, { label: `build-${id}`, prompt: `film-tools scene-check ${id} fails:\n${chk.checks.filter((c) => !c.pass).map((c) => `- ${c.id}: ${c.detail}`).join("\n")}\nFix it.`, append: buildAppend, model: builderModel, maxUsd: perScene * 0.4, maxTurns: 30, scene: id, ...(r.sessionId ? { resume: r.sessionId } : {}) });
+        r = await session(ctx, { label: `build-${id}`, prompt: `film-tools scene-check ${id} fails:\n${chk.checks.filter(blocks).map((c) => `- ${c.id}: ${c.detail}`).join("\n")}\nFix it.`, append: buildAppend, model: builderModel, maxUsd: perScene * 0.4, maxTurns: 30, scene: id, ...(r.sessionId ? { resume: r.sessionId } : {}) });
         chk = await sceneCheck(job, id);
       }
-      return { id, pass: chk.pass, failed: chk.checks.filter((c) => !c.pass).map((c) => `${c.id}: ${c.detail}`) };
+      return { id, pass: chk.pass, failed: chk.checks.filter(blocks).map((c) => `${c.id}: ${c.detail}`) };
     };
-    const built = await phase("build", () => pool(plan.scenes.map((s) => s.id), o.parallel ?? 4, (id) => build(id)));
+    // one minute first: its scenes are built, rendered with their sound and watched before the rest starts, so what is wrong with
+    // the film's making is found on five scenes, not fifty
+    const { renderSample, sampleStart } = await import("./sample.js"), from = sampleStart(job, lengthS);
+    const inSample = new Set(plan.scenes.length > 8 ? plan.scenes.filter((s) => s.to > from - 1 && s.from < from + rv.REVIEW.stretchS + 1).map((s) => s.id) : []);
+    const built = inSample.size ? await phase("build-sample", () => pool([...inSample], o.parallel ?? 4, (id) => build(id))) : [];
+    if (inSample.size && built.every((b) => b.pass)) await phase("sample", async () => {
+      scaffold(job, plan, lengthS);
+      const had = existsSync(path.join(job, "mix.json")); if (!had) writeDraftMix({ root: o.root, job, lengthS });
+      const smp = renderSample({ root: o.root, job, at: from, log });
+      if (!had && existsSync(path.join(job, "mix.json"))) renameSync(path.join(job, "mix.json"), path.join(job, "mix.sample.json"));  // the whole film's draft mix is written from every scene
+      if ("error" in smp) { log(`  no sample: ${smp.error}`); return; }
+      const ag = await import("@opumia/agents"); ag.setBudget(Math.max(0.5, budget - ctx.spent.usd));
+      const r = await rv.runReview({ root: o.root, job, film: smp.file, sample: { from }, log }).catch((e: Error) => (log(`  the sample was not judged: ${e.message.slice(0, 200)}`), null));
+      if (!r) return;
+      ctx.spent.usd += r.usd;
+      log(`  sample: ${r.decision.fixes.map((f) => f.craft).join(", ") || "nothing to fix"}`);
+      appendFileSync(path.join(job, "WORLD.md"), `\n\n## What the first minute taught (judges who watched and listened to it)\n${r.decision.fixes.map((f) => `- ${f.craft}: ${f.what}`).join("\n")}\n`);
+      const back = plan.scenes.filter((s) => r.decision.fixes.some((f) => f.t >= s.from && f.t < s.to));
+      await pool(back, o.parallel ?? 4, (s) => build(s.id, r.decision.fixes.filter((f) => f.t >= s.from && f.t < s.to).map((f) => `- ${f.craft}: ${f.what}`).join("\n")));
+    });
+    built.push(...await phase("build", () => pool(plan.scenes.map((s) => s.id).filter((id) => !inSample.has(id)), o.parallel ?? 4, (id) => build(id))));
     const unbuilt = built.filter((b) => !b.pass);
     if (unbuilt.length) log(`  scenes not passing their check: ${unbuilt.map((b) => b.id).join(", ")}`);
 
@@ -333,12 +355,12 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
       // known failures was the agent's hole (hand Uber, 2026-11-30). Still failing → the run stops, nothing rendered.
       const pre = await import("./preflight.js");
       let pf = await pre.preflight({ root: o.root, job, channel: o.channel });
-      log(`  preflight ${pf.pass ? "passed" : `failed (${pf.checks.filter((c) => !c.pass).map((c) => c.id).join(", ")})`} in ${pf.seconds} s`);
+      log(`  preflight ${pf.pass ? "passed" : `failed (${pf.checks.filter(blocks).map((c) => c.id).join(", ")})`} in ${pf.seconds} s`);
       for (let fix = 0; !pf.pass && fix < 2 && ctx.spent.usd < budget - 1; fix++) {
-        const fails = pf.checks.filter((c) => !c.pass).map((c) => `- ${c.id}: ${c.detail}`).join("\n");
+        const fails = pf.checks.filter(blocks).map((c) => `- ${c.id}: ${c.detail}`).join("\n");
         planner = await phase(`preflight-fix-${round + 1}.${fix + 1}`, () => session(ctx, { label: "finisher", prompt: `Preflight fails on the source — no render happens until it passes (PREFLIGHT.md, the stills are in preflight_stills/):\n${fails}\nFix each at its source (send a scene back with REBUILD.json only if you cannot fix it yourself), run film-tools preflight until it passes, then stop.`, append: `${common}\n\n${skill(o.root, "film-planner")}\n\n${skill(o.root, "film-finisher")}\n\n${here}`, model: o.model, maxUsd: Math.min(finisherMax(), budget * 0.08), maxTurns: 60, ...(planner.sessionId ? { resume: planner.sessionId } : {}) }));
         pf = await pre.preflight({ root: o.root, job, channel: o.channel });
-        log(`  preflight after fix ${fix + 1}: ${pf.pass ? "passed" : `failed (${pf.checks.filter((c) => !c.pass).map((c) => c.id).join(", ")})`}`);
+        log(`  preflight after fix ${fix + 1}: ${pf.pass ? "passed" : `failed (${pf.checks.filter(blocks).map((c) => c.id).join(", ")})`}`);
       }
       if (!pf.pass) { log("  preflight still fails — stopping before the render (nothing rendered on known failures)"); break; }
       const r = await phase(`render-${round + 1}`, () => renderFilm(o, []));
@@ -370,7 +392,7 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
       {
         const bl = await import("./blind.js"), pic = path.join(job, "picture.mp4");
         const last = bl.blindRounds(job).find((x) => x.mode === "film");
-        if (existsSync(pic) && (!last || last.filmStamp !== bl.fileStamp(pic))) {
+        if (existsSync(pic) && !last) {  // once: it is reported, never chased
           const b = await phase(`blind-film-${round + 1}`, () => bl.runBlind({ root: o.root, job, channel: o.channel, film: pic, log }));
           addPlatform(b.usd);
           log(`  ${b.report.split("\n")[0]}`);
@@ -378,10 +400,21 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
       }
       // every picture against its line, on this exact picture (a gate check)
       { const pc = await import("./pictures.js"); if (existsSync(path.join(job, "picture.mp4")) && !pc.picturesCheck(job).pass) { const r = await phase(`pictures-${round + 1}`, () => pc.runPictures(job)); addPlatform(r.usd); log(`  ${pc.picturesCheck(job).detail}`); } }
+      // the film watched and listened to beside our last one and the channel's; at most two rounds of fixes, then it is done
+      if (existsSync(filmPath(job)) && rv.decide(rv.reviewRounds(job)).next === "fix") {
+        const r = await phase(`review-${round + 1}`, () => rv.runReview({ root: o.root, job, film: filmPath(job), log }).catch((e: Error) => (log(`  not reviewed: ${e.message.slice(0, 200)}`), null)));
+        if (r) { addPlatform(r.usd); log(`  ${r.decision.next === "done" ? "done" : "fix"}: ${r.decision.why}`);
+          // a round of fixes that brought no gain: the better version comes back (its scenes are still in the cache)
+          if (r.decision.next === "done" && r.decision.keep !== r.round.n) {
+            log(`  ${rv.keepRound(job, r.decision.keep)}`);
+            if ((await pre.preflight({ root: o.root, job, channel: o.channel })).pass && (await renderFilm(o, [])).status === 0) remixIfStale();
+          }
+        }
+      }
       pass = (await filmGate({ root: o.root, job, channel: o.channel })).pass;
       if (pass || ctx.spent.usd > budget - 0.5) break;
       const g = await filmGate({ root: o.root, job, channel: o.channel, record: false });
-      note = `nothing; the gate still fails: ${g.checks.filter((c) => !c.pass).map((c) => `${c.id}: ${c.detail}`).join(" | ")}`;
+      note = `nothing; the gate still fails: ${g.checks.filter(blocks).map((c) => `${c.id}: ${c.detail}`).join(" | ")}`;
     }
     // 5. fresh eyes on the finished film: the platform's viewer QA, the referee and packaging, at the same time
     remixIfStale();
@@ -409,7 +442,7 @@ export async function runFilmAgent(o: FilmAgentOptions): Promise<{ pass: boolean
     phases.platformUsd = { seconds: 0, usd: Math.round(platformUsd.usd * 100) / 100 };
   }
   const g = await filmGate({ root: o.root, job, channel: o.channel, record: false });
-  for (const c of g.checks) log(`  ${c.pass ? "PASS" : "FAIL"} ${c.id}: ${c.detail}`);
+  for (const c of g.checks) log(`  ${verdictLine(c)}`);
   // a film is finished when it can be published: its titles and thumbnail are checked like everything else
   const { readyProblems } = await import("./packaging-check.js"), notReady = g.pass ? await readyProblems(o.root, job) : [];
   for (const b of notReady) log(`  NOT READY ${b}`);

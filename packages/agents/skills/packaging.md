@@ -55,7 +55,11 @@ only current thumbnails; their numbers are the truth.
 - **The face is an airbrushed portrait**: real likeness, smooth skin with only the big creases, highlights burnt to white, deep shadows, sharp hair,
   a thin light edge.
 - **The brand's real logo or sign is big behind the head**, split or partly covered by it, solid and lit like an object in the scene.
-- **The story's object is in the hero's hand or under their chin**: a bleeding card, a banana, a pill, a shoe, a light bulb.
+- **The story's object is big beside or under the hero**: a bleeding card, a banana, a pill, a shoe. Plan it without a hand: a generated
+  hand came out with four fingers and judges still scored it 8 of 10. A flaw you can see is a reject, whatever the score. Count fingers.
+- **Or no person at all: the story's real product turned into the villain** (the owner's favourite so far: a real BYD with headlights for
+  eyes standing on the crushed Ford and Tesla logos, the flag and fire behind). Made from one real front-on photo and the real logo files,
+  one fix pass that names each flaw, then the trained finish. Every element is something the viewer knows at a glance.
 - **Danger in the picture**: something is wrong, broken, at stake. What carries it comes from THIS story (Emma: a failed "I'm not a robot" box). Cash, fire
   and blood are the channel's easy choices, never a default: the crafts check refuses any of them an earlier thumbnail of ours already shows (`same_elements.py`).
 - **Loud, bright, several colours**: complementary colours edge to edge, hard local contrast over everything. Never one dark tone.

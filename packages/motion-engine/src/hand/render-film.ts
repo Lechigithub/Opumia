@@ -40,6 +40,12 @@ if (!arg("--stills") && !arg("--entry") && !draft && !process.argv.includes("--p
   if (block && !skip) { console.error(`render refused: ${block}\n(to render anyway, say why: --no-preflight "<reason>")`); process.exit(3); }
   if (block && skip) { const { appendFileSync } = await import("node:fs"); appendFileSync(path.join(job, "PREFLIGHT_SKIPPED.log"), `${new Date().toISOString()} ${skip} — ${block}\n`); console.log(`preflight skipped: ${skip}`); }
 }
+// a whole-film draft is for looking at a finished idea, not for tuning: hand Chinese cars took 18 (owner, 2026-12-04). One, one for
+// each round of fixes, one for a fault found late; anything more says why
+if (draft && !arg("--stills") && !arg("--entry") && !arg("--frames") && !arg("--range") && !process.argv.includes("--plan")) {
+  const { draftBlock } = await import("./stamp.js"), b = draftBlock(job);
+  if (b && !arg("--more")) { console.error(`draft refused: ${b}\n(for a fault found late, say which: --more "<the fault>")`); process.exit(3); }
+}
 // what this render draws, taken before it starts: an edit made while it runs must not be counted as drawn
 const { pictureStamp, fileId } = await import("./stamp.js");
 const drawnFrom = pictureStamp(job);
