@@ -91,6 +91,16 @@ code). You build one scene, to the plan, in the film's world, as well as the cha
    the images. For motion: `film-tools render` writes `scene_<id>.mp4`; `film-tools watch scene_<id>.mp4 …`.
    Fix what is wrong: wrong footage, a stranger for a named person, unreadable or crowded words, a dead frame, a
    frame too dark to see anything in (`too_dark` — dim the plate less or pick footage with a lit subject).
+   **A frame you build (not footage) is made from its twin, layer for layer.** Open your beat's `ref` frame and write in
+   your notes what it is built of, back to front: the ground (a picture that belongs to the subject — its place, its
+   documents, its brand, its logo huge and faded — never a flat fill or a plain gradient), texture (smoke, paper, grain),
+   the light (where it falls, what stays dark), the hero (how big, where the frame crops it — at the chest or shoulders, never a head floating on its neck; how its edge is cut — `CleanEdge`; how the light finds it),
+   the words (what they say: a fact, not only a name; their sizes against each other; where the open space is) and what is in
+   the air. Then build yours with the same stack from this film's own material, its own colours and type. Our test intro was
+   one clean cut-out on a red fill; its twin had five layers, and three judges of three rated our ground under the channel's.
+   Then `film-tools frame-pair <id>`: three clean judges (agent type Explore, one each) rate your frame beside the twin and the
+   channel's frames most like it, craft by craft. Fix the crafts they rate 2+ under and every defect they name (a halo, words
+   off the frame, a soft picture) — then go on. Never chase the score.
 7. **Check**: `film-tools scene-check <id>` must print `SCENE <id> PASSED` (each check takes about 45 s — fix
    everything it names before running it again). The referee's score is decided by the footage: when it fails, change
    the footage, never nudge brightness, contrast or zoom to lift it (agent Juicero: dozens of checks spent that way,

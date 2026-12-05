@@ -113,6 +113,14 @@ Eight of the channel's films are held back for the referee and never shown here.
 A scene builder works in its own scene's mode: what it brings in is named `<id>_…` and recorded in its own
 ledgers, and the tools refuse a video moment, stock clip or Commons photo another scene already uses.
 
+## Is a built frame as well made as the channel's?
+- `film-tools frame-pair <scene id> [still.jpg]` — a still of your scene (its middle, or the one you name) beside its plan
+  `ref` frame and the channel's two built frames most like it, anonymised (`judges/frame-<id>/`). Ask three fresh judges
+  (agent type Explore, one packet each) to read `JUDGE.md` and the pictures; save each answer.
+- `film-tools frame-pair-score <scene id> <answer1> <answer2> <answer3>` — craft by craft (ground, depth, light, hero,
+  type, texture, finish): the crafts a majority rate 2+ under the channel's, and every defect they name. Fix those; the
+  score itself is never the aim.
+
 ## Memory and money
 - `film-tools lesson "<one lesson>" --check <check id>` — saved to your memory for every later film, with the check
   that enforces it (a gate, preflight, scene-check or regression id); `--open "<why>"` when no check exists yet. A

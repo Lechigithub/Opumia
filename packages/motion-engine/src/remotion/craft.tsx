@@ -832,6 +832,19 @@ export const Plane3D: React.FC<{ rotX: number; rotY: number; z?: number; focusAt
   </AbsoluteFill>;
 };
 
+/** A clean cut-out edge: the matte pulled in by `choke` pixels and softened by `soft`, so no pale fringe or halo of the old
+ *  background shows round hair, ears and shoulders (three of three judges named the halo on our test intro, 2026-12-05). */
+export const CleanEdge: React.FC<{ choke: number; soft: number; children: React.ReactNode }> = (p) => {
+  const id = `edge${React.useId().replace(/[^a-z0-9]/gi, "")}`;
+  return <AbsoluteFill>
+    <svg width="0" height="0" style={{ position: "absolute" }}><filter id={id} x="-5%" y="-5%" width="110%" height="110%">
+      <feMorphology in="SourceAlpha" operator="erode" radius={p.choke} result="in" /><feGaussianBlur in="in" stdDeviation={p.soft} result="matte" />
+      <feComposite in="SourceGraphic" in2="matte" operator="in" />
+    </filter></svg>
+    <AbsoluteFill style={{ filter: `url(#${id})` }}>{p.children}</AbsoluteFill>
+  </AbsoluteFill>;
+};
+
 /** Nothing frozen: it arrives with a small overshoot and then keeps breathing — a slow drift, a turn, a swell — as the channel's layers do. */
 export const Float: React.FC<{ at: number; from: number; drift: number; turn: number; swell: number; period: number; children: React.ReactNode }> = (p) => {
   const t = useCurrentFrame() / useVideoConfig().fps, k = interpolate(t, [p.at, p.at + 0.6], [0, 1], { ...clamp, easing: Easing.out(Easing.back(1.6)) }), w = (t - p.at) / p.period;
@@ -887,6 +900,7 @@ export const Label: React.FC<{ text: string; sub?: string; at: number; until?: n
 export const CRAFT_TOOLS: Record<string, string> = {
   LightPool: "the finish — a soft pool of the film's light behind the subject, slow rays out of it if wanted, the frame's edges sinking into dark",
   Bloom: "the finish — a soft glow round what is bright (type, a logo, a lit object)",
+  CleanEdge: "a cut-out's edge pulled in and softened so no halo or fringe of its old background shows",
   Grain: "the finish — film grain that moves every frame, specks of dust and the odd scratch if the film is aged",
   Embers: "the finish — particles in the air (embers rising, dust drifting, ash falling) at their own depths, catching the light",
   Plane3D: "the finish — a chart, a screen or a map laid on a plane tilted in 3D, focus falling off into the distance",

@@ -674,6 +674,25 @@ a, b, c = f("IKEA"), f("Walmart"), f("Ryanair"); x, y = S.repeated(a, [b])[0], S
     for (const b of bad) console.log(`  ! ${b}`);
     return bad.length === 0;
   } },
+  { id: "frame-pair", defect: "owner (2026-12-05): our crafts read flat beside the channel's frames — a craft is not a design; our test intro was one cut-out on a red fill where its twin had five layers, and nothing judged a built frame beside the channel frame it was built from", run: async () => {
+    // a craft a majority rate 2+ under the channel is named; a frame as good passes; a judge who names project notes is not counted;
+    // the channel's logo corner is blurred on every frame and the words near the edge survive (an 8 % crop cut them)
+    const py = `import sys, json; sys.path.insert(0, "tools/referee"); import frame_pair as F, clean
+from PIL import Image
+C = F.CRAFTS; key = {"ours": "A", "set": {"A": {"kind": "ours"}, "B": {"kind": "real"}, "C": {"kind": "real"}}}
+def ans(a, b): return json.dumps({"context": "none", "defects": {}, "scores": {"A": a, "B": b, "C": b}, "notes": {}})
+even = {c: 6 for c in C}; flat = dict(even, ground=3)
+w = F.verdict(key, [ans(flat, even)] * 3); o = F.verdict(key, [ans(even, even)] * 3)
+told = clean.problem('{"context": "CLAUDE.md"}') is not None
+im = Image.new("RGB", (1920, 1080), "white"); [im.putpixel((x, y), (0, 0, 0)) for x in range(0, 230, 2) for y in range(900, 1080, 2)]
+c = F.crop(im); px = c.getpixel((60, 690)); edge = 1920 * .04 > 1920 * .03
+print(w["ok"], w["weak"], o["ok"], told, 40 < px[0] < 230, edge)`;
+    const r = spawnSync(process.env.OPUMIA_PY ?? `${process.env.HOME}/lechi_tts/venv/bin/python`, ["-I", "-c", py], { encoding: "utf8" });
+    const wired = /case "frame-pair"/.test(readFileSync("apps/cli/src/film-agent/tools.ts", "utf8")) && /frame-pair/.test(readFileSync("packages/agents/skills/scene-builder.md", "utf8"));
+    const ok = (r.stdout ?? "").trim() === "False ['ground'] True True True True" && wired;
+    if (!ok) console.log(`  ! frame pair: ${(r.stdout || r.stderr || "").slice(-300)}`);
+    return ok;
+  } },
   { id: "sound-breaks", defect: "owner (2026-12-04): hand Chinese cars was posted with the music breaking off for half a second at 11:42 — pause checks count a rate, and a marked drop-out was excused from all of them", run: async () => {
     // smooth music with one hole in the narrator's pause is a break; the same hole under speech, rhythmic holes and whole music are not
     const py = `import sys, numpy as np; sys.path.insert(0, "tools/referee"); import sound_breaks as S

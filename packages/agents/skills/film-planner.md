@@ -95,6 +95,10 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
      light's colour from the subject, particles that belong to the story (no sparks in a calm scene). Not every frame: footage
      already has its own light and texture; the finish is for the frames we build. Two of our films finished the same way (the
      same rays, the same embers in every intro) is a template.
+   - **a built frame is made from its twin, layer for layer** (2026-12-05: a craft is not a design). The beat's `ref` is
+     the channel frame it is built like; its `layers` name the same stack the twin has, with this film's material: a ground
+     that belongs to the subject (its place, its documents, its logo huge and faded), texture, where the light falls, the
+     hero's size and crop, words that state a fact in sizes that lead the eye. Mock the frames that carry the film this way.
 5. **Write `WORLD.md`:** the world in words — where its colours and type come from (the subject's own brand, product
    and documents), grade, type (one strong family with real size range), texture,
    how words sit in the picture, the hand-overs the film uses, the signature object and where it returns

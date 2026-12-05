@@ -521,6 +521,33 @@ async function main() {
       process.exitCode = r.ok && picturesCheck(JOB).pass ? 0 : 2;
       return;
     }
+    case "frame-pair": {
+      // a built frame beside the channel frame it was built from (its plan "ref") and two more of that film's built frames, for
+      // clean judges: is ours as well made, craft by craft (ground, depth, light, hero, type, texture, finish)?
+      const sc = args[0] ?? SCENE, plan = JSON.parse(readFileSync(path.join(JOB, "plan.json"), "utf8")) as { scenes: Array<{ id: string; from: number; to: number; ref?: string }> };
+      const s = plan.scenes.find((x) => x.id === sc);
+      if (!s?.ref) { console.log(`film-tools frame-pair <scene id> [still.jpg] — the scene needs its plan "ref" (the channel shot it is built like)`); process.exitCode = 1; return; }
+      let still = args[1] ? path.resolve(JOB, args[1]) : undefined;
+      if (!still) {
+        const mid = ((s.from + s.to) / 2).toFixed(2), d = path.join(JOB, "stills", `fp_${sc}`);
+        spawnSync("npx", ["tsx", path.join(ROOT, "packages/motion-engine/src/hand/render-film.ts"), JOB, "--stills", mid, "--stills-dir", d], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26, env: { ...process.env, OPUMIA_ROOT: ROOT } });
+        still = readdirSync(d, { recursive: true }).map(String).filter((f) => f.endsWith(".jpg")).map((f) => path.join(d, f))[0];
+      }
+      if (!still || !existsSync(still)) { console.log("no still of the scene — film-tools render --stills <seconds>"); process.exitCode = 1; return; }
+      const r = spawnSync(PY, ["-I", path.join(ROOT, "tools/referee/frame_pair.py"), "build", still, s.ref, path.join(JOB, "judges", `frame-${sc}`)], { cwd: ROOT, encoding: "utf8" });
+      console.log((r.stdout + r.stderr).trim());
+      console.log(`then: film-tools frame-pair-score ${sc} <answer1> <answer2> <answer3>`);
+      process.exitCode = r.status ?? 1;
+      return;
+    }
+    case "frame-pair-score": {
+      const sc = args[0], files = args.slice(1).map((f) => path.resolve(JOB, f));
+      if (!sc || files.length < 3) { console.log("film-tools frame-pair-score <scene id> <answer1> <answer2> <answer3>"); process.exitCode = 1; return; }
+      const r = spawnSync(PY, ["-I", path.join(ROOT, "tools/referee/frame_pair.py"), "score", path.join(JOB, "judges", `frame-${sc}.key.json`), ...files], { cwd: ROOT, encoding: "utf8" });
+      console.log((r.stdout + r.stderr).trim());
+      process.exitCode = r.status ?? 1;
+      return;
+    }
     case "listen": {
       // what a stretch of a film sounds like, in words: film-tools listen film_16x9.mp4 60 120
       const [f, t0, t1] = args.filter((a) => !a.startsWith("--"));
@@ -717,7 +744,7 @@ void statSync; void dur; void pos;
 // and block the agent's shell (found live on 2026-11-26: screenshots that saved their image and never exited)
 // every command's working time goes to stages.jsonl (film-tools timing), except the stages that record their own
 const SELF_TIMED = new Set(["render", "preflight", "gate", "timing", "benchmark", "spend", "help", "lesson", "predict-miss"]);
-const VERDICT = new Set(["scene-check", "type-check", "type-look", "world-check"]);
+const VERDICT = new Set(["scene-check", "type-check", "type-look", "world-check", "frame-pair-score"]);
 const T0 = Date.now();
 try { await main(); } finally {
   const wallS = Math.round((Date.now() - T0) / 1000);
