@@ -88,6 +88,20 @@ the narration is paid for, the planner's mock beats before any builder starts (`
   (pictures, grade, type, sound) is matched and the shape is the short's. The referee and type bands are long-form
   16:9: on a 9:16 film the referee read 4.11 where the channel's own film cropped to 9:16 reads 4.64, and burned
   captions put words on ~90 % of frames — judge a short against the cropped channel film, not the 16:9 bar.
+- **16:9 is not a short: no running captions.** The channel's long films do not subtitle their lines. Words come as a designed
+  key phrase in the picture (a fact, a name, a figure, "STABLE AND NORMAL"), built as it is spoken, held, then cleared — on some
+  lines, not every line, and seldom along the bottom (a line there 1 % of the time, 2.3 % at most). Hand Chinese cars set a
+  phrase on 75 of its 91 sentences, words entering 6.7 times a minute (the channel 5.5) and along the bottom 6 % of the time
+  (owner, 2026-12-05). `low_text_share` and `text_entries_per_min` in the comparison measure it against the channel.
+- **Smooth and steady, never rushed** (owner, 2026-12-05): the channel's pictures keep gliding — an aerial drifting, a plane
+  coming at us, a photo breathing, a blurred logo turning — at about a tenth of the screen a second (0.10–0.12 across its films), and it cuts on the word.
+  Hand Chinese cars had the channel's pace (jolts a minute and time in motion inside its range) but whipped into half its shots
+  (52 % of the joins in its body, the channel's 8–22 %): a lurch into every other picture. And its moves crept at 0.064 screens a
+  second, slower than the channel's slowest film, so its pictures felt parked. A whip is kept for a turn or a jump in place or time (the plan refuses more than
+  the channel's busiest film); every other shot is a cut on the word, carried by the shot's own movement. Stills and built frames
+  move at the channel's speed (`Float`, a drift, a push or a pull — it pulls out as often as it pushes in), not a creep.
+  The comparison measures it over the whole film, as the channel's films are read: `moving_share`, `motion_speed`,
+  `lurches_per_min`, `jolts_per_min`, `piled_share`.
 - **Long films:** the script carries chapters; each chapter opens on a scene marked `"chapter"` (the channel's
   chapter card, about every 3 minutes), checked in code. Length never changes the craft: the same rules hold for a
   60 s film and a 30 min one.

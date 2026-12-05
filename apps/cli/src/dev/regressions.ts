@@ -693,6 +693,26 @@ print(w["ok"], w["weak"], o["ok"], told, 40 < px[0] < 230, edge)`;
     if (!ok) console.log(`  ! frame pair: ${(r.stdout || r.stderr || "").slice(-300)}`);
     return ok;
   } },
+  { id: "smooth-steady", defect: "owner (2026-12-05): 'are our films smooth and steady instead of feeling rushed?' — hand Chinese cars had the channel's pace but whipped into half its shots (52 % in its body, the channel 8–22 %), its moves crept at 0.064 screens a second (the channel 0.10–0.12), and its caption phrases sat along the bottom 6 % of the time (the channel 1 %)", run: async () => {
+    // a gliding picture reads as gliding, still pictures hit by jumps read as jolts and lurch-free stillness; a plan that whips into
+    // half its beats is refused; the skills say it
+    const d = mkdtempSync(path.join(tmpdir(), "steady-")), glide = path.join(d, "glide.mp4"), jolt = path.join(d, "jolt.mp4");
+    const src = "testsrc2=size=1280x720:rate=1,trim=end_frame=1,loop=-1:1:0,fps=24";
+    spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", src, "-t", "12", "-vf", "crop=640:360:x='20+t*30':y=100,scale=640:360", "-pix_fmt", "yuv420p", glide]);
+    spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", src, "-t", "12", "-vf", "crop=640:360:x='if(lt(mod(t\,1)\,0.5)\,0\,600)':y='if(lt(mod(t\,1.5)\,0.75)\,0\,300)',scale=640:360", "-pix_fmt", "yuv420p", jolt]);
+    const py = `import sys, json; sys.path.insert(0, "tools/referee"); import crafts as K
+g = K.steady("${glide}", 0, 12); j = K.steady("${jolt}", 0, 12)
+print(json.dumps([g["moving_share"] > 0.6, j["moving_share"] < 0.2, j["jolts_per_min"] > g["jolts_per_min"] + 30, j["piled_share"] > g["piled_share"]]))`;
+    const r = spawnSync(process.env.OPUMIA_PY ?? `${process.env.HOME}/lechi_tts/venv/bin/python`, ["-I", "-c", py], { encoding: "utf8" });
+    const { validatePlan } = await import("../film-agent/plan.js");
+    const beat = (i: number, kind: string) => ({ id: `s${String(i + 1).padStart(2, "0")}`, from: i * 5, to: i * 5 + 5, words: "w", idea: "i", seen: "s", transition: { kind } });
+    const whippy = validatePlan({ world: "x", signatureObject: "the real ledger", scenes: Array.from({ length: 10 }, (_, i) => beat(i, i % 2 ? "whip pan" : "cut on the word")) } as never, 50, 50).some((e) => /whip in/.test(e));
+    const calm = validatePlan({ world: "x", signatureObject: "the real ledger", scenes: Array.from({ length: 10 }, (_, i) => beat(i, i === 3 ? "whip pan" : "cut on the word")) } as never, 50, 50).some((e) => /whip in/.test(e));
+    const skills = /no running captions/.test(readFileSync("packages/agents/skills/film-agent.md", "utf8")) && /Keep it gliding/.test(readFileSync("packages/agents/skills/scene-builder.md", "utf8"));
+    const ok = (r.stdout ?? "").trim() === "[true, true, true, true]" && whippy && !calm && skills;
+    if (!ok) console.log(`  ! smooth: ${(r.stdout || r.stderr || "").slice(-300)} whippy ${whippy} calm ${calm} skills ${skills}`);
+    return ok;
+  } },
   { id: "sound-breaks", defect: "owner (2026-12-04): hand Chinese cars was posted with the music breaking off for half a second at 11:42 — pause checks count a rate, and a marked drop-out was excused from all of them", run: async () => {
     // smooth music with one hole in the narrator's pause is a break; the same hole under speech, rhythmic holes and whole music are not
     const py = `import sys, numpy as np; sys.path.insert(0, "tools/referee"); import sound_breaks as S

@@ -101,6 +101,10 @@ code). You build one scene, to the plan, in the film's world, as well as the cha
    Then `film-tools frame-pair <id>`: three clean judges (agent type Explore, one each) rate your frame beside the twin and the
    channel's frames most like it, craft by craft. Fix the crafts they rate 2+ under and every defect they name (a halo, words
    off the frame, a soft picture) — then go on. Never chase the score.
+   **Keep it gliding.** Every shot of yours moves all the way through at the channel's pace — footage by its own movement, a still
+   or a built frame by a drift, push or pull (`Float`) that covers about a tenth of the screen a second, not a creep — and is
+   joined by a cut on the word; a whip only where the plan marks a turn.
+   Words in a 16:9 film are a designed key phrase, never a running caption along the bottom.
 7. **Check**: `film-tools scene-check <id>` must print `SCENE <id> PASSED` (each check takes about 45 s — fix
    everything it names before running it again). The referee's score is decided by the footage: when it fails, change
    the footage, never nudge brightness, contrast or zoom to lift it (agent Juicero: dozens of checks spent that way,

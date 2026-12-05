@@ -79,7 +79,7 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
      bars sweeping one picture into the next (`BarWipe`); a hand-drawn arrow or circle on the thing that matters (`Scribble`); a message
      typed out (`Typewriter`); two rivals or a before and after side by side (`Split`); where things happened on a real map
      (`MapPins`, Library/maps); photos as torn paper (`TornPaper`); a reveal by focus (`RackFocus`); a neon ring round a face or logo
-     (`NeonFrame`); words lighting up as spoken (`Karaoke`); a newspaper print of a photo (`Halftone`). Made by combining: a crumpled
+     (`NeonFrame`); words lighting up as spoken (`Karaoke` — a short's caption, or one quoted line in a long film, never every line); a newspaper print of a photo (`Halftone`). Made by combining: a crumpled
      paper ground is `Tint` over a Library/overlays/paper texture; a handwritten note is a handwriting typeface with a `Scribble`
      arrow; a skyline backdrop is a gradient with `Silhouette`; a false-colour shot is `Tint` with its tones reversed. Use one where
      the story asks for it, never because it exists: the channel uses each in some films, and none in every film.

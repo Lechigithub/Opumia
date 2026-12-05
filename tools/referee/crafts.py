@@ -34,6 +34,12 @@ SCENE = 0.39
 WHERE = {}; T0 = [0.0]
 def note(key, item): WHERE.setdefault(key, []).append(item)
 WHY = {
+    "moving_share": "share of 12 fps steps inside shots where the whole picture shifts (phase correlation) faster than 0.02 screens a second — the channel's pictures keep gliding",
+    "motion_speed": "median speed of that glide, screens a second",
+    "lurches_per_min": "steps inside shots where the picture's motion changes by more than 1.5 screens/s², a minute",
+    "jolts_per_min": "cuts plus bursts of fast change that are not cuts (whips, slams, flashes), a minute",
+    "piled_share": "share of 4 s windows (1 s apart) with three or more jolts — where: their starts",
+    "low_text_share": "share of 2 s samples showing a line of 3+ words entirely in the lowest 30 % of the frame (a running caption) — where: their times",
     "share_dip": "cuts whose 9-frame window falls below 4 % luma (a dip to black) while the cut frame is lit — of all cuts",
     "share_flash": "cuts whose window peaks 25 % brighter than 5 frames before — of all cuts",
     "share_whip": "cuts preceded by 3 frames of fast change (> 45 % of the cut's, peak > 0.05) — of all cuts",
@@ -335,6 +341,75 @@ def music_character(b):
     return {"music_tempo": float(np.atleast_1d(tempo)[0]), "music_brightness_hz": float(np.median(cent))}
 
 
+# ---- smooth and steady (owner, 2026-12-05: "are our films smooth and steady instead of feeling rushed?" — hand Chinese cars cut
+# at the channel's pace, but half its joins were whips (the channel's 8–22 %), its moves crept at 0.064 screens a second (the channel 0.10–0.12), and its
+# caption phrases sat along the bottom 6 % of the time against the channel's 1 %)
+SW_, SH_, SFPS = 192, 108, 12
+_HANN = np.outer(np.hanning(SH_), np.hanning(SW_)).astype(np.float32)
+
+
+def _grey_frames(f, t0, t1):
+    """streamed, never the whole film in memory"""
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{t1 - t0:.2f}", "-i", f, "-vf", f"fps={SFPS},scale={SW_}:{SH_},format=gray", "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
+    n = SW_ * SH_
+    while True:
+        b = p.stdout.read(n)
+        if len(b) < n: break
+        yield np.frombuffer(b, np.uint8).astype(np.float32).reshape(SH_, SW_) / 255
+    p.wait()
+
+
+def _shift(a, b):
+    A = np.fft.fft2((a - a.mean()) * _HANN); B = np.fft.fft2((b - b.mean()) * _HANN)
+    R = A * np.conj(B); R /= np.abs(R) + 1e-6
+    r = np.fft.ifft2(R).real; i = np.unravel_index(np.argmax(r), r.shape)
+    # the peak to a fraction of a pixel (a parabola through it and its neighbours): whole pixels made speed come in steps of
+    # 1/16 of a screen a second, so the channel's band was 0.125–0.127 and ours read as exactly half (2026-12-05)
+    def sub(line, k):
+        a, b, c = line[(k - 1) % len(line)], line[k], line[(k + 1) % len(line)]; d = a - 2 * b + c
+        return k + (0.5 * (a - c) / d if abs(d) > 1e-9 else 0.0)
+    py, px = sub(r[:, i[1]], i[0]), sub(r[i[0], :], i[1])
+    dy, dx = [x if x <= s / 2 else x - s for x, s in zip((py, px), r.shape)]
+    return dx / SW_, dy / SH_, float(r.max())
+
+
+def steady(f, t0, t1):
+    """how the picture moves: share of time it glides inside a shot, how fast, lurches (motion that changes by 1.5 screens/s² in
+    a frame), jolts (cuts and bursts of fast change) a minute and how often three or more bunch into 4 s"""
+    prev = None; D, V, C = [], [], []
+    for g in _grey_frames(f, t0, t1):
+        if prev is not None:
+            D.append(float(np.abs(g - prev).mean())); dx, dy, c = _shift(g, prev); V.append((dx, dy)); C.append(c)
+        prev = g
+    if len(D) < 5 * SFPS: return {}
+    D = np.array(D); V = np.array(V); C = np.array(C); n = len(D); mins = n / SFPS / 60; med = np.median(D) + 1e-6
+    cut = (D > max(0.08, 6 * med)) & (D >= np.maximum(np.roll(D, 1), np.roll(D, -1)))
+    near = np.convolve(cut.astype(float), np.ones(5), "same") > 0
+    busy = (D > 3 * med) & ~near
+    burst = np.diff(np.concatenate([[0], busy.astype(int)])) == 1
+    ok = ~near & (C > 0.08)
+    sp = np.hypot(V[:, 0], V[:, 1]) * SFPS
+    acc = np.full(n, np.nan); acc[1:] = np.hypot(np.diff(V[:, 0]), np.diff(V[:, 1])) * SFPS * SFPS
+    acc[~(ok & np.roll(ok, 1))] = np.nan
+    moving = ok & (sp > 0.02)
+    ev = cut.astype(int) + burst.astype(int); w = 4 * SFPS
+    win = np.array([ev[i:i + w].sum() for i in range(0, n - w, SFPS)])
+    for i in np.where(win >= 3)[0][::8]: note("piled_share", round(T0[0] + i, 1))
+    return {"moving_share": float(moving.mean()), "motion_speed": float(np.median(sp[moving])) if moving.any() else 0.0,
+            "lurches_per_min": float((np.nan_to_num(acc) > 1.5).sum() / mins), "jolts_per_min": float((cut.sum() + burst.sum()) / mins),
+            "piled_share": float((win >= 3).mean())}
+
+
+def running_captions(pairs, times):
+    """share of samples with a subtitle-like line: three or more words, every box in the lowest 30 % of the frame"""
+    rows = ocr([a for a, _ in pairs]); low = 0
+    for (a, _), t in zip(pairs, times):
+        bx = [x for x in rows.get(a, []) if len(re.sub(r"[^A-Za-z]", "", x.get("text", ""))) >= 2]
+        if bx and all(x["y0"] > 0.7 for x in bx) and sum(len(x["text"].split()) for x in bx) >= 3:
+            low += 1; note("low_text_share", round(t, 1))
+    return {"low_text_share": low / max(1, len(pairs))}
+
+
 def group(cache_key, name, fn):
     k = os.path.join(CACHE, f"{cache_key}-{name}.json")
     if cache_key and os.path.exists(k): return json.load(open(k))
@@ -378,6 +453,10 @@ def measure(f, t0, t1, words, cache_key=None):
     res.update(group(cache_key, "text_motion", lambda: text_motion([(a, b) for a, b, _ in pairs()], minutes)))
     res.update(group(cache_key, "emphasis", lambda: emphasis(st()[0], words, t0)))
     res.update(group(cache_key, "music_character", lambda: music_character(st()[1])))
+    # pace is read over the WHOLE film, ours and the channel's alike: a channel film's first five minutes (the window of the other
+    # measures) jolt twice as often as its body (47 a minute against 23), so ours, read whole, looked calm beside them (2026-12-05)
+    res.update(group(cache_key, "steady-whole-subpx", lambda: steady(f, 0.0, dur(f) - 1)))
+    res.update(group(cache_key, "captions", lambda: running_captions([(a, b) for a, b, _ in pairs()], [t for _, _, t in pairs()])))
     return res
 
 
@@ -417,7 +496,7 @@ WORDS = {"transitions_per_min": "transitions a minute", "share_hard": "share of 
          "brightness": "brightness", "saturation": "saturation", "contrast": "contrast", "late_darkening": "darkening from first to last quarter", "hue_spread": "spread of hues", "saturation_spread": "spread of saturation between shots",
          "face_share": "share of frames with a face", "face_size": "size of the largest face", "text_share": "share of frames with words", "screen_words_per_min": "words on screen a minute", "words_synced": "on-screen words also spoken within 4 s", "kinetic_text": "share of words that move",
          "sfx_whoosh_per_min": "whooshes a minute", "sfx_impact_per_min": "impacts a minute", "sfx_boom_per_min": "booms and rumbles a minute", "sfx_riser_per_min": "risers and drones a minute", "sfx_other_per_min": "other hits a minute", "sfx_total_per_min": "sound hits a minute",
-         "music_changes_per_min": "music changes a minute", "silences_per_min": "full silences a minute", "wpm": "narration words a minute", "wipe_per_min": "wipes a minute", "shaped_per_min": "shaped wipes (tears, ink) a minute", "burn_per_min": "burns and light leaks a minute", "moving_layers_share": "share of time with layers moving over the shot (cut-outs, graphics)", "layer_moves_per_min": "layer moves (gags) a minute", "text_entries_per_min": "words entering a minute", "text_scaling": "share of words animating in", "word_loudness_spread_db": "narrator emphasis: loudness spread across words (dB)", "word_pitch_spread_st": "narrator emphasis: pitch spread across words (semitones)", "music_tempo": "music tempo (bpm)", "music_brightness_hz": "music brightness (Hz)", "pause_p50": "typical pause (s)", "pause_p90": "long pause (s)", "sentence_words": "words a sentence", "pitch_range_st": "voice pitch range (semitones)"}
+         "music_changes_per_min": "music changes a minute", "silences_per_min": "full silences a minute", "wpm": "narration words a minute", "wipe_per_min": "wipes a minute", "shaped_per_min": "shaped wipes (tears, ink) a minute", "burn_per_min": "burns and light leaks a minute", "moving_layers_share": "share of time with layers moving over the shot (cut-outs, graphics)", "layer_moves_per_min": "layer moves (gags) a minute", "text_entries_per_min": "words entering a minute", "text_scaling": "share of words animating in", "word_loudness_spread_db": "narrator emphasis: loudness spread across words (dB)", "word_pitch_spread_st": "narrator emphasis: pitch spread across words (semitones)", "music_tempo": "music tempo (bpm)", "music_brightness_hz": "music brightness (Hz)", "pause_p50": "typical pause (s)", "pause_p90": "long pause (s)", "sentence_words": "words a sentence", "pitch_range_st": "voice pitch range (semitones)", "moving_share": "share of time the picture glides inside a shot", "motion_speed": "how fast the picture glides (screens a second)", "lurches_per_min": "lurches a minute (motion that changes suddenly)", "jolts_per_min": "jolts a minute (cuts and bursts of fast change)", "piled_share": "share of 4 s stretches with 3+ jolts", "low_text_share": "share of time with a running caption at the bottom"}
 
 
 def check(f, words_json, as_json):
@@ -427,6 +506,8 @@ def check(f, words_json, as_json):
         ts = json.load(open(words_json))
         words = [(w["word"], w["startS"], w["endS"]) for s in ts.get("segments", []) for w in s.get("words", [])]
     m = measure(f, 0.0, dur(f), words)
+    wh = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", f], capture_output=True, text=True).stdout.strip().split(",")
+    if len(wh) == 2 and int(wh[1]) > int(wh[0]): m.pop("low_text_share", None)   # a vertical short carries its words as captions
     gaps = []
     for k, v in m.items():
         b = band.get(k)

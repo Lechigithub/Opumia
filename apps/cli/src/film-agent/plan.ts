@@ -218,6 +218,13 @@ export const transitionKind = (k: string) => {
 };
 /** The share of beats one hand-over may take (the channel's commonest, the hard cut, is 66 % of its labelled shots). */
 export const TRANSITION_MAX_SHARE = 0.8;
+/** The most of a film's hand-overs that may be whips: the channel's own top film (share of whip transitions, p90 over its films,
+ *  `data/referee/magnates-media-crafts.json`; 0.37 when unbuilt). Hand Chinese cars whipped into 41 of 67 shots (52 % in its body, the
+ *  channel's 8–22 %): a lurch into every other picture, though its pace was the channel's — it felt rushed (owner, 2026-12-05). */
+export function whipMaxShare(): number {
+  try { return (JSON.parse(readFileSync(path.join(process.env.OPUMIA_ROOT ?? process.cwd(), "data/referee/magnates-media-crafts.json"), "utf8")) as { band: Record<string, { p90: number }> }).band["share_whip"]?.p90 ?? 0.37; }
+  catch { return 0.37; }
+}
 /** Beats built on the narration's own words as a gag of real cut-outs: at least this share (the channel: 26 % of stretches). */
 export const GAG_MIN_SHARE = 0.25;
 const GENERIC_LOOK = /^(?:\s*(?:a|an|the|dark|moody|cinematic|documentary|noir|neutral|classic|modern|bold|clean|minimal|warm|cold|cool|gritty|premium|elegant|corporate|news|house|our|film|look|style|palette|colou?rs?|tones?|grade|and|with|,|-))+\s*$/i;
@@ -259,7 +266,9 @@ export function beatErrors(plan: FilmPlan): string[] {
   }
   if (sc.length >= 5) {
     const top = [...kinds].sort((a, b) => b[1] - a[1])[0];
-    if (top && top[1] / sc.length > TRANSITION_MAX_SHARE) e.push(`transitions: "${top[0]}" hands over ${top[1]} of ${sc.length} beats — the channel's commonest hand-over (the hard cut) is 66 % of its shots; join beats the way its ref shots are joined (whips, shaped wipes, ink, burns, flashes)`);
+    if (top && top[1] / sc.length > TRANSITION_MAX_SHARE) e.push(`transitions: "${top[0]}" hands over ${top[1]} of ${sc.length} beats — the channel's commonest hand-over (the hard cut) is 66 % of its shots; join beats the way its ref shots are joined (mostly cuts on the word, then shaped wipes, ink, burns, flashes, the odd whip)`);
+    const whips = kinds.get("whip") ?? 0, wmax = whipMaxShare();
+    if (whips / sc.length > wmax) e.push(`transitions: ${whips} of ${sc.length} beats whip in (${Math.round((whips / sc.length) * 100)} %) — the channel's busiest film whips into ${Math.round(wmax * 100)} % of its shots, its typical film 17 %; a whip is a lurch, kept for a turn or a jump in place or time — cut on the word instead, and let the shot's own movement carry into the next`);
     if (gags / sc.length < GAG_MIN_SHARE) e.push(`gags: ${gags} of ${sc.length} beats carry a visual gag of real cut-outs — the channel builds a picture on the line's own words in about a quarter of its stretches or more (a coffin with a halo for "1996", a hand drawing the mascot); plan at least ${Math.ceil(sc.length * GAG_MIN_SHARE)}`);
   }
   return e;
