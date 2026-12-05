@@ -687,7 +687,7 @@ print(len(whole), len(one), len(spoken), len(S.breaks(V, B)))`;
     if (!ok) console.log(`  ! sound breaks: ${(r.stdout || r.stderr || "").slice(-200)}`);
     return ok;
   } },
-  { id: "crafts-have-no-look", defect: "owner (2026-12-05): nothing may be built that makes our films look alike — eight shared crafts drew their own colours (black grounds, a white photo border, green and red numbers, a darkening) whenever a film left them out", run: async () => {
+  { id: "crafts-have-no-look", defect: "owner (2026-12-05): nothing may be built that makes our films look alike, in colour or in layout — eight shared crafts drew their own colours (black grounds, a white photo border, green and red numbers, a darkening) whenever a film left them out", run: async () => {
     // a shared craft never carries a colour or a grade of its own: no colour in its code but a mask's, no default for a colour, a filter or a grade
     const src = readFileSync(process.env.CRAFT_FILE ?? "packages/motion-engine/src/remotion/craft.tsx", "utf8").split("\n");
     const bad = src.flatMap((l, i) => {
@@ -696,6 +696,10 @@ print(len(whole), len(one), len(spoken), len(S.breaks(V, B)))`;
       const dflt = [...l.matchAll(/(?:\?\?|=)\s*["'`]([^"'`]*)["'`]/g)].some((m) => /#[0-9a-f]{3,6}|rgba?\((?!0,\s*0,\s*0)|grayscale|sepia|saturate|brightness|contrast|hue-rotate/i.test(m[1]!));
       return colour || (dflt && !/mask/i.test(l)) ? [`craft.tsx:${i + 1}: ${l.trim().slice(0, 90)}`] : [];
     });
+    // nor a place of its own: where a thing sits comes from the shot (a craft that falls back on the centre or a corner lays every film out alike)
+    for (const [i, l] of src.entries()) if (/p\.(x|y|left|right|top|bottom)\s*\?\?\s*[-\d.]/.test(l)) bad.push(`craft.tsx:${i + 1}: a position of its own — ${l.trim().slice(0, 70)}`);
+    // nor a grade written into it (PhotoPrint darkened and warmed every print)
+    for (const [i, l] of src.entries()) if (!/technique:/.test(l) && /filter:\s*["'`][^"'`$]*(sepia|saturate|hue-rotate|brightness\(0|grayscale)/.test(l)) bad.push(`craft.tsx:${i + 1}: a grade of its own — ${l.trim().slice(0, 70)}`);
     for (const b of bad) console.log(`  ! a craft with a look of its own — ${b}`);
     return bad.length === 0;
   } },

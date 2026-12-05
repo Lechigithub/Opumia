@@ -59,6 +59,9 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
      family for names and roles on strips and plates (`Label`); a glowing word where a date or a phrase must land
      (`GlowCaption`, `flicker` for a buzzing neon); the channel mixes a small line with a huge one. Never the lettering of an
      earlier film of ours.
+   - **where things sit comes from each picture**, never from a corner kept for them: a name beside the person, a figure in the
+     open space the shot leaves, a date where the eye arrives. The crafts carry no place of their own; two shots of yours with every
+     word in the same spots are a template, whatever their colours.
 5. **Write `WORLD.md`:** the world in words — where its colours and type come from (the subject's own brand, product
    and documents), grade, type (one strong family with real size range), texture,
    how words sit in the picture, the hand-overs the film uses, the signature object and where it returns
