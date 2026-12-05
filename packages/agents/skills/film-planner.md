@@ -63,6 +63,10 @@ film must be in your plan and in `src/world.tsx`. Then you return as the finishe
      a sliding film strip (`Frames`) — instead of each filling the frame; a company's real logo arrives the moment it enters the story
      (`LogoReveal`: growing, assembling from slices, or catching the film's light); a flash of the film's light carries one picture
      into the next where a beat should hit (`FlashCut` — the channel's quarter of joins; ours were one in twenty, with half of them whips).
+   - **figures that move, brands in 3D, runs that build**: a rise, a fall or a comparison from the fact sheet can draw itself on
+     the voice (`Chart`, real figures only); a company's real logo can stand as a solid object in the film's light (`Solid3D` from
+     `@craft3d`, made from the logo's own SVG — Wikimedia Commons holds most); a list or a pile-up can run as a montage that speeds up
+     (`Montage`). Our shots ran 4.5 s where the channel's run 2.4: a montage is one of its ways to move faster.
    - **where things sit comes from each picture**, never from a corner kept for them: a name beside the person, a figure in the
      open space the shot leaves, a date where the eye arrives. The crafts carry no place of their own; two shots of yours with every
      word in the same spots are a template, whatever their colours.

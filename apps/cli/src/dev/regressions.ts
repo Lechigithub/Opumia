@@ -689,7 +689,7 @@ print(len(whole), len(one), len(spoken), len(S.breaks(V, B)))`;
   } },
   { id: "crafts-have-no-look", defect: "owner (2026-12-05): nothing may be built that makes our films look alike, in colour or in layout — eight shared crafts drew their own colours (black grounds, a white photo border, green and red numbers, a darkening) whenever a film left them out", run: async () => {
     // a shared craft never carries a colour or a grade of its own: no colour in its code but a mask's, no default for a colour, a filter or a grade
-    const src = readFileSync(process.env.CRAFT_FILE ?? "packages/motion-engine/src/remotion/craft.tsx", "utf8").split("\n");
+    const src = (process.env.CRAFT_FILE ? [process.env.CRAFT_FILE] : ["packages/motion-engine/src/remotion/craft.tsx", "packages/motion-engine/src/remotion/solid.tsx"]).flatMap((f) => readFileSync(f, "utf8").split("\n"));
     const bad = src.flatMap((l, i) => {
       const colour = /#[0-9a-fA-F]{3,6}\b/.test(l) && !/mask/i.test(l);
       // a default may be empty, a blur or a black shadow (techniques); never a colour or a grade

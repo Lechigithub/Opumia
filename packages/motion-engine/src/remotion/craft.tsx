@@ -545,6 +545,58 @@ export const LogoReveal: React.FC<{ src: string; x: number; y: number; w: number
 };
 
 /**
+ * A chart that draws itself on the voice: a line that runs out point by point, or bars that grow one after another, each value
+ * labelled as it lands — how the channel shows a rise, a fall or a comparison. Real figures only (from the fact sheet). Where it sits,
+ * its size, colours, typeface and how far it is drawn are the film's.
+ */
+export const Chart: React.FC<{ kind: "line" | "bars"; values: number[]; labels?: string[]; x: number; y: number; w: number; h: number; at: number; len: number; stroke: string; fill: string; axis: string; text: string; font: string; size: number; format?: (v: number) => string; max?: number }> = (p) => {
+  const f = useCurrentFrame(), { fps, width: W, height: H } = useVideoConfig(), t = f / fps;
+  const k = interpolate(t, [p.at, p.at + p.len], [0, 1], { ...clamp, easing: EASE_IN_OUT });
+  if (t < p.at - 0.05) return null;
+  const w = p.w * W, h = p.h * H, n = p.values.length, top = p.max ?? Math.max(...p.values) * 1.1;
+  const X = (i: number) => (n === 1 ? w / 2 : (i / (n - 1)) * w), Y = (v: number) => h - (v / top) * h;
+  const fmt = p.format ?? ((v: number) => v.toLocaleString("en-US"));
+  const shown = k * (n - 1);
+  const label = (i: number, v: number, cx: number, cy: number) => { const o = interpolate(shown, [i - 0.15, i + 0.1], [0, 1], clamp); return o > 0 ? <text key={`l${i}`} x={cx} y={cy - p.size * 0.5} textAnchor="middle" fontFamily={p.font} fontWeight={800} fontSize={p.size} fill={p.text} opacity={o}>{fmt(v)}</text> : null; };
+  const base = <line x1={0} y1={h} x2={w} y2={h} stroke={p.axis} strokeWidth={3} />;
+  const xs = (p.labels ?? []).map((l, i) => <text key={`x${i}`} x={p.kind === "bars" ? ((i + 0.5) / n) * w : X(i)} y={h + p.size * 1.3} textAnchor="middle" fontFamily={p.font} fontWeight={600} fontSize={p.size * 0.7} fill={p.axis}>{l}</text>);
+  let body: React.ReactNode;
+  if (p.kind === "line") {
+    const pts = p.values.map((v, i) => [X(i), Y(v)] as const), whole = Math.floor(shown), part = shown - whole;
+    const drawn = pts.slice(0, whole + 1).map(([a, b]) => `${a},${b}`);
+    if (whole < n - 1) { const [a0, b0] = pts[whole]!, [a1, b1] = pts[whole + 1]!; drawn.push(`${a0 + (a1 - a0) * part},${b0 + (b1 - b0) * part}`); }
+    const tip = drawn.at(-1)!.split(",").map(Number);
+    body = <><polygon points={`0,${h} ${drawn.join(" ")} ${tip[0]},${h}`} fill={p.fill} /><polyline points={drawn.join(" ")} fill="none" stroke={p.stroke} strokeWidth={8} strokeLinejoin="round" strokeLinecap="round" />
+      <circle cx={tip[0]} cy={tip[1]} r={12} fill={p.stroke} />{pts.map(([a, b], i) => (i <= shown + 0.05 ? label(i, p.values[i]!, a, b) : null))}</>;
+  } else {
+    const bw = (w / n) * 0.62;
+    body = <>{p.values.map((v, i) => { const g = interpolate(shown, [i - 0.4, i + 0.4], [0, 1], { ...clamp, easing: EASE_OUT }), bh = (v / top) * h * g, cx = ((i + 0.5) / n) * w;
+      return <g key={i}><rect x={cx - bw / 2} y={h - bh} width={bw} height={bh} fill={p.stroke} />{g > 0.95 ? label(i, v, cx, h - bh) : null}</g>; })}</>;
+  }
+  return <svg style={{ position: "absolute", left: p.x * W, top: p.y * H, overflow: "visible" }} width={w} height={h}>{base}{body}{xs}</svg>;
+};
+
+/**
+ * A fast montage: real pictures one after another, each shorter than the last (from `first` to `last` seconds), so the run builds —
+ * how the channel lists, piles up or speeds into a turn. Cuts are hard, or a flash of the film's light. Which pictures, their grade
+ * and the pace are the film's. Times in seconds from the Sequence start.
+ */
+export const Montage: React.FC<{ items: Array<{ src: string; video?: boolean; trim?: number; pos?: string }>; first: number; last: number; filter: string; flash?: string; push?: number }> = (p) => {
+  const f = useCurrentFrame(), { fps } = useVideoConfig(), t = f / fps, n = p.items.length;
+  const durs = p.items.map((_, i) => p.first + (p.last - p.first) * (n === 1 ? 0 : i / (n - 1)));
+  let start = 0, i = 0;
+  while (i < n - 1 && t >= start + durs[i]!) { start += durs[i]!; i++; }
+  const it = p.items[i]!, local = t - start, d = durs[i]!;
+  const sc = 1 + (p.push ?? 0.06) * (local / d);
+  const style: React.CSSProperties = { width: "100%", height: "100%", objectFit: "cover", objectPosition: it.pos ?? "50% 50%", transform: `scale(${sc})`, filter: p.filter };
+  const fl = p.flash && i > 0 ? interpolate(local, [0, 0.05, 0.16], [0.9, 0.7, 0], clamp) : 0;
+  return <AbsoluteFill style={{ overflow: "hidden" }}>
+    {it.video ? <OffthreadVideo key={i} src={src(it.src)} muted startFrom={Math.round((it.trim ?? 0) * fps)} style={style} /> : <Img key={i} src={src(it.src)} style={style} />}
+    {fl > 0.01 ? <AbsoluteFill style={{ background: p.flash, opacity: fl }} /> : null}
+  </AbsoluteFill>;
+};
+
+/**
  * A colour world: everything inside is turned into the film's own tones — its shadows, its colour in the middle, its light (the
  * channel keeps its blacks deep and its highlights near white, with the colour in between) — mixed back with the original by `amount`. The channel gives a film or a part of it one strong colour that runs through its
  * pictures, frames and titles (Chanel magenta, Gucci green, Tencent red on black); our films ran one brown grade over everything
@@ -589,6 +641,9 @@ export const Label: React.FC<{ text: string; sub?: string; at: number; until?: n
 };
 
 export const CRAFT_TOOLS: Record<string, string> = {
+  Chart: "a line or bars drawing themselves on the voice, each value labelled as it lands — a rise, a fall, a comparison, with the fact sheet's real figures; place, size, colours and type are the film's",
+  Montage: "real pictures in a run, each shorter than the last, hard cuts or flashes of the film's light — a list, a pile-up, a speeding into a turn",
+  Solid3D: "a company's real logo (its SVG) made solid in 3D — extruded, lit by the film's light, turning or flying in (from \"@craft3d\") — the channel's 3D logos; the logo's own colours, never redrawn",
   Frames: "real photos in cells — a row, a grid, or a 35 mm film strip that slides — brought in one after another: a contact sheet, a wall of prints, the people of a story side by side; place, cell shape, border, grade and sprocket colour are the film's",
   LogoReveal: "a company's real logo arriving — growing out of a blur with a bloom, assembling from slices, or catching a sweep of the film's light — the moment a brand enters the story; the real file, never redrawn",
   Tint: "a colour world: footage, photos and frames turned into the film's own tones (shadow, its colour in the middle, light) and mixed back by an amount — give a film or one of its parts one strong colour from its subject, the way the channel does; never the colours of an earlier film of ours",
